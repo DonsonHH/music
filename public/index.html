@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101017"><title>Donson Music · 私人音乐室与精选歌单</title>
+<meta name="description" content="听 Donson Studio 的六首原创器乐和精选歌曲，打开沉浸播放器，让封面光影伴着歌词流动。">
+<meta property="og:title" content="Donson Music · 私人音乐室与精选歌单">
+<meta property="og:description" content="从《海岸公路》到《深蓝回声》，选一首歌，听完今天的日落。">
+<meta property="og:type" content="website">
+<link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/style.css">
+<link rel="preload" href="/art/sunset.webp" as="image" media="(min-width:761px)">
+<link rel="preload" href="/thumb/sunset.webp" as="image" media="(max-width:760px)">
+</head><body>
+<div id="shell">
+<aside id="rail">
+  <button class="brand" data-view="home"><img src="/mark.svg" alt="">Donson<span>Music</span></button>
+  <nav id="nav"></nav>
+  <section id="playlistNav"></section>
+  <div id="sideFoot"></div>
+</aside>
+<button id="shade" aria-label="关闭菜单" data-do="close"></button>
+<div id="rightPane">
+  <header>
+    <div id="arrows"></div>
+    <form id="search" role="search"><span data-icon="search"></span><input id="query" placeholder="搜索歌曲、歌手或专辑" aria-label="搜索歌曲、歌手或专辑" maxlength="100" autocomplete="off" type="search"><kbd>/</kbd></form>
+    <div id="account"></div>
+  </header>
+  <main id="content"></main>
+</div>
+</div>
+<section id="stage" aria-label="沉浸播放" hidden>
+  <div class="aurora"><i></i><i></i><i></i></div>
+  <div class="stageTop"><button class="ic" data-do="collapse" aria-label="收起播放器" data-icon="down"></button><span id="stageLabel">正在播放</span><button class="ic" data-do="expand" aria-label="切换全屏" data-icon="expand"></button></div>
+  <div class="scene"><div class="sleeve" id="sleeve"></div><div id="verses" tabindex="0" aria-label="歌词"></div></div>
+</section>
+<footer id="player">
+  <div id="now"></div>
+  <div class="transport">
+    <div id="controls"></div>
+    <div class="timeline"><time id="elapsed">0:00</time><input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度"><time id="duration">0:00</time></div>
+  </div>
+  <div id="tools"></div>
+</footer>
+<aside id="queue" hidden></aside>
+<dialog id="modal"></dialog>
+<div id="notice" role="status" hidden></div>
+<audio id="audio" crossorigin="use-credentials" preload="none"></audio>
+<script type="module" src="/app.js"></script>
+</body></html>

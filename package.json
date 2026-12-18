@@ -1,0 +1,8 @@
+{
+  "name":"donson-music",
+  "private":true,
+  "type":"module",
+  "scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs","qa":"node test/browser.mjs"},
+  "engines":{"node":">=22.16"},
+  "devDependencies":{"playwright":"1.63.0"}
+}

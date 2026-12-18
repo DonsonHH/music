@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "tracks": [
+    {
+      "id": "coast",
+      "title": "海岸公路",
+      "artist": "Donson Studio",
+      "source": "./audio/coast.mp3",
+      "durationSeconds": 75
+    },
+    {
+      "id": "morning",
+      "title": "晨光",
+      "artist": "Donson Studio",
+      "source": "./audio/morning.mp3",
+      "durationSeconds": 71
+    },
+    {
+      "id": "evening",
+      "title": "晚风",
+      "artist": "Donson Studio",
+      "source": "./audio/evening.mp3",
+      "durationSeconds": 81
+    },
+    {
+      "id": "radio",
+      "title": "橘子汽水",
+      "artist": "Donson Studio",
+      "source": "./audio/radio.mp3",
+      "durationSeconds": 62
+    },
+    {
+      "id": "summit",
+      "title": "山野来信",
+      "artist": "Donson Studio",
+      "source": "./audio/summit.mp3",
+      "durationSeconds": 58
+    },
+    {
+      "id": "tide",
+      "title": "深蓝回声",
+      "artist": "Donson Studio",
+      "source": "./audio/tide.mp3",
+      "durationSeconds": 86
+    }
+  ]
+}

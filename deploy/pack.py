@@ -1,0 +1,37 @@
+"""Produce an explicit runtime allowlist. Never include local state, browser fixtures or credentials."""
+from pathlib import Path
+import hashlib,tarfile,io,os,datetime
+root=Path(__file__).resolve().parents[1]
+out=root/'.cache'/'build'
+out.mkdir(parents=True,exist_ok=True)
+binary=Path(os.environ.get('MUSIC_DL_BIN',root/'.cache'/'release'/'music-dl'))
+digest=lambda b:hashlib.sha256(b).hexdigest()
+if digest(binary.read_bytes())!='b15fb86e25712e138d630b1cf2c63f42c5595df1e6e7c95a3b4d69630189bf25':
+ raise ValueError('Unexpected go-music-dl Linux ARM64 binary')
+art='coast evening morning radio summit tide'.split()
+names=['server.mjs','src/upstream.mjs','src/files.mjs','src/selections.mjs','src/page.mjs',
+       'public/index.html','public/style.css','public/app.js','public/icons.js','public/mark.svg',
+       'deploy/donson-music.service','deploy/donson-music-source.service']
+names+=['starter/audio/'+x+'.mp3' for x in art]
+names+=['public/'+kind+'/'+x+'.webp' for kind in ('art','thumb') for x in art+['sunset']]
+files={n:root/n for n in names}
+files.update({'bin/music-dl':binary,'bin/LICENSE':binary.parent/'LICENSE'})
+def pack(path,files):
+ with tarfile.open(out/path,'w:gz',compresslevel=5) as tf:
+  lines=[]
+  for name,p in files.items():
+   if not p.is_file() or p.is_symlink():raise ValueError(name)
+   external=name in ('bin/music-dl','bin/LICENSE') and p.resolve().parent==binary.resolve().parent
+   if not (external or p.resolve().is_relative_to(root)):raise ValueError(name)
+   b=p.read_bytes()
+   if name.endswith(('.mjs','.service','.html','.js','.css','.svg')):b=b.replace(b'\r\n',b'\n')
+   lines.append(digest(b)+'  '+name)
+   ti=tarfile.TarInfo(name);ti.mode=0o755 if name=='bin/music-dl' else 0o644;ti.size=len(b);tf.addfile(ti,io.BytesIO(b))
+  manifest=('\n'.join(lines)+'\n').encode()
+  ti=tarfile.TarInfo('SHA256SUMS');ti.mode=0o644;ti.size=len(manifest);tf.addfile(ti,io.BytesIO(manifest))
+ return digest(manifest)
+if __name__=='__main__':
+ tag=datetime.date.today().strftime('%Y%m%d')+'-'+pack('release.tar.gz',files)[:10]
+ pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs')})
+ (out/'tag.txt').write_text(tag)
+ print(tag,len(files),'files',digest((out/'release.tar.gz').read_bytes()))

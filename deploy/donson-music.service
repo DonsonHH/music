@@ -1,0 +1,39 @@
+[Unit]
+Description=Donson Music
+Wants=donson-music-source.service
+After=network.target donson-music-source.service
+ConditionPathExists=/opt/donson-music/current/server.mjs
+
+[Service]
+Type=simple
+User=dmusic
+Group=dmusic
+WorkingDirectory=/opt/donson-music/current
+ExecStart=/usr/bin/node --max-old-space-size=128 server.mjs
+Environment=NODE_ENV=production PORT=9451 MUSIC_ORIGIN=https://music.example.com
+Environment=MUSIC_DL_URL=http://127.0.0.1:37783/music MUSIC_DATA_DIR=/var/lib/donson-music
+EnvironmentFile=/etc/donson-music.env
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/donson-music
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=256M
+CPUQuota=80%
+TasksMax=64
+LimitNOFILE=2048
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

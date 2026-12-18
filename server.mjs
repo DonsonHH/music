@@ -1,0 +1,240 @@
+import {createServer} from 'node:http';
+import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
+import {isIP} from 'node:net';
+import {createWriteStream,readFileSync,writeFileSync,renameSync,mkdirSync,existsSync,realpathSync} from 'node:fs';
+import {unlink,rename} from 'node:fs/promises';
+import {join,dirname} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {pipeline} from 'node:stream/promises';
+import {MusicDL,relay} from './src/upstream.mjs';
+import {selections} from './src/selections.mjs';
+import {buildPage} from './src/page.mjs';
+import {sendFile,validAudio,mp3Duration} from './src/files.mjs';
+
+const root=dirname(fileURLToPath(import.meta.url));
+const token=()=>randomBytes(24).toString('base64url');
+const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
+const clean=(s,max=120)=>typeof s==='string'?s.trim().slice(0,max):'';
+function json(res,data,status=200){
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});
+  res.end(JSON.stringify(data));
+}
+async function body(req,limit=550000){
+  if(!req.headers['content-type']?.startsWith('application/json'))fail(415,'请求格式错误');
+  const buffers=[];let n=0;
+  for await(const b of req){if((n+=b.length)>limit)fail(413,'内容过长');buffers.push(b)}
+  try{const data=JSON.parse(Buffer.concat(buffers));if(data&&typeof data==='object'&&!Array.isArray(data))return data}catch{}
+  fail(400,'请求格式错误');
+}
+function ownerKey(folder){
+  const file=join(folder,'owner-key.txt');
+  if(!existsSync(file))writeFileSync(file,token()+'\n',{mode:0o600,flag:'wx'});
+  return readFileSync(file,'utf8').trim();
+}
+const digest=s=>createHash('sha256').update(s).digest();
+export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'private'),password=process.env.MUSIC_PASSWORD,
+  username=process.env.MUSIC_USERNAME||'owner',
+  passwordDigest=process.env.MUSIC_PASSWORD_SHA256,
+  upstream=process.env.MUSIC_DL_URL||'http://127.0.0.1:37783/music',origin=process.env.MUSIC_ORIGIN}={}){
+  mkdirSync(join(folder,'files'),{recursive:true,mode:0o700});
+  if(origin&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw Error('无效的站点来源');
+  const raw=passwordDigest?null:(password||ownerKey(folder));
+  if(passwordDigest?!/^[a-f\d]{64}$/i.test(passwordDigest):Buffer.byteLength(raw)<12)throw Error('请检查站主口令');
+  const secret=passwordDigest?Buffer.from(passwordDigest,'hex'):digest(raw);
+  if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
+  const account=digest(username);
+  const dl=new MusicDL(upstream,process.env.MUSIC_DL_SESSION);
+  const servePage=buildPage(root);
+  const sessions=new Map(),hits=new Map(),failed=new Map(),tickets=new Map();
+  let streams=0,images=0,searches=0;
+  const db=join(folder,'library.json');
+  let state=existsSync(db)?JSON.parse(readFileSync(db,'utf8')):{tracks:{},likes:[],lists:[]};
+  function update(change){
+    const next=structuredClone(state);
+    change(next);
+    writeFileSync(db+'.new',JSON.stringify(next),{mode:0o600});
+    renameSync(db+'.new',db);state=next;
+  }
+  const all=()=>[...selections.map(t=>({...t,public:state.tracks[t.id]?.public??true})),...Object.values(state.tracks).filter(t=>t.source!=='studio')];
+  function info(t,owner){
+    const {id,title,artist,album,duration,source}=t;
+    return {id,title,artist,album,duration,source,public:t.public,
+      cover:source==='studio'?'/art/'+id+'.webp':t.image?'/api/cover/'+id:'/art/radio.webp',
+      ...(owner?{saved:!!state.tracks[id]||source==='studio'}:{})};
+  }
+  const server=createServer(async(req,res)=>{
+    const controller=new AbortController(),signal=controller.signal;
+    res.once('close',()=>{if(!res.writableFinished)controller.abort()});
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    try{
+      const host=req.headers.host||'';
+      const here=origin||'http://'+host;
+      if(origin?host!==new URL(origin).host:!/^((127\.0\.0\.1)|localhost)(:\d+)?$/.test(host))fail(403,'地址不匹配');
+      if(origin&&req.headers['x-forwarded-proto']!=='https'){
+        if(req.headers['x-forwarded-proto']==='http'&&['GET','HEAD'].includes(req.method)){
+          res.writeHead(308,{Location:origin+'/'});return res.end();
+        }
+        fail(403,'请使用 HTTPS');
+      }
+      if(origin)res.setHeader('Strict-Transport-Security','max-age=86400');
+      if(req.headers['sec-fetch-site']==='cross-site'&&req.headers['sec-fetch-mode']!=='navigate')fail(403,'请在本站操作');
+      const {pathname:path,searchParams:params}=new URL(req.url,here);
+      const write=req.method==='POST';
+      if(!write&&!['GET','HEAD'].includes(req.method))fail(405,'不支持的请求');
+      if(write&&(req.headers.origin!==here||req.headers['x-donson']!=='1'))fail(403,'请在本站操作');
+      const sid=req.headers.cookie?.match(origin?/(?:^|;\s*)__Host-dm=([\w-]+)/:/(?:^|;\s*)dm=([\w-]+)/)?.[1];
+      const owner=(sessions.get(sid)||0)>Date.now();
+      const secure=here.startsWith('https:')?'; Secure':'';
+      const setSession=(id,ttl)=>res.setHeader('Set-Cookie',(origin?'__Host-dm=':'dm=')+id+'; HttpOnly; Path=/; SameSite=Strict; Max-Age='+ttl+secure);
+      if(!write&&path==='/api/session')return json(res,{owner,remaining:owner?sessions.get(sid)-Date.now():0});
+      if(!write&&path==='/api/library'){
+        return json(res,{owner,tracks:all().filter(t=>owner||t.public).map(t=>info(t,owner)),...(owner?{remaining:sessions.get(sid)-Date.now(),likes:state.likes,lists:state.lists}:{})});
+      }
+      if(write&&path==='/api/login'){
+        const ip=origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
+        const credentials=await body(req,2048);
+        const nameValid=timingSafeEqual(digest(clean(credentials.username,128)),account);
+        const passwordValid=timingSafeEqual(digest(typeof credentials.password==='string'?credentials.password:''),secret);
+        const attempts=(failed.get(ip)||[]).filter(when=>when>Date.now()-60000);
+        if(attempts.length>=8)fail(429,'请稍后再试');
+        if(!nameValid||!passwordValid){
+          if(failed.size>=4096&&!failed.has(ip))failed.delete(failed.keys().next().value);
+          attempts.push(Date.now());failed.set(ip,attempts);fail(401,'用户名或密码不正确')
+        }
+        failed.delete(ip);
+        const id=token();
+        for(const [key,expires] of sessions)if(expires<=Date.now())sessions.delete(key);
+        sessions.delete(sid);sessions.set(id,Date.now()+43200000);setSession(id,43200);return json(res,{ok:true});
+      }
+      if(write&&path==='/api/logout'){sessions.delete(sid);setSession('',0);return json(res,{ok:true})}
+      if(!write&&path==='/api/search'){
+        const q=clean(params.get('q'),100);
+        if(!q)return json(res,[]);
+        if(!owner){
+          const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s()·]/g,'');
+          return json(res,all().filter(t=>t.public&&normalize([t.title,t.artist,t.album].join(' ')).includes(normalize(q))).map(t=>info(t,false)));
+        }
+        if(/[:/\\]|www\.|[\x00-\x1f]/i.test(q))fail(400,'请输入歌名或歌手');
+        if(searches>=4)fail(429,'搜索繁忙，请稍后重试');
+        searches++;
+        let found;
+        try{found=await dl.search(q,signal)}finally{searches--}
+        for(const t of found){hits.delete(t.id);hits.set(t.id,t)}
+        while(hits.size>1600)hits.delete(hits.keys().next().value);
+        return json(res,found.map(t=>info(state.tracks[t.id]||t,true)));
+      }
+      const lookup=id=>all().find(t=>t.id===id)||(owner?hits.get(id):null);
+      if(write&&path==='/api/listen'){
+        if(!owner)fail(401,'请先登录');
+        const {id}=await body(req);
+        if(!lookup(id))fail(404,'曲目不存在');
+        for(const [k,v] of tickets)if(v.expires<=Date.now()||!sessions.has(v.sid))tickets.delete(k);
+        const key=token();
+        if(tickets.size>=200)tickets.delete(tickets.keys().next().value);
+        tickets.set(key,{id,sid,expires:Date.now()+3600000});
+        return json(res,{key});
+      }
+      const media=path.match(/^\/api\/(audio|lyrics|cover|active)\/([\w-]+)$/);
+      if(!write&&media){
+        const [,kind,id]=media;
+        const ticket=kind==='audio'&&tickets.get(params.get('key'));
+        const canListen=ticket&&ticket.id===id&&ticket.expires>Date.now()&&sessions.get(ticket.sid)>Date.now();
+        const t=lookup(id)||(canListen?hits.get(id):null);
+        if(!t||(!owner&&!canListen&&!t.public))fail(404,'曲目不存在');
+        if(kind==='active')return json(res,{source:dl.active(t).source,failed:dl.failed(t)});
+        if(kind==='lyrics'){
+          const lrc=t.file?t.lrc||'':await dl.lyrics(t,signal);
+          return json(res,{lrc});
+        }
+        if(kind==='cover'){
+          if(!t.image)fail(404,'没有封面');
+          if(images>=24)fail(429,'封面繁忙');
+          images++;try{return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true)}finally{images--}
+        }
+        if(t.file)return await sendFile(req,res,join(t.source==='studio'?join(root,'starter','audio'):join(folder,'files'),t.file),true);
+        if(req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
+        if(streams>=8)fail(429,'当前播放人数较多，请稍后再试');
+        streams++;
+        try{
+          const stream=await dl.stream(t,req.headers.range,signal,params.get('retry')===dl.active(t).source&&(owner||canListen));
+          return await relay(stream,res,req.method==='HEAD');
+        }finally{streams--}
+      }
+      if(write&&!owner)fail(401,'请先登录');
+      if(write&&path==='/api/upload'){
+        const id='l-'+token(),ext=params.get('ext'),title=clean(params.get('title')),artist=clean(params.get('artist'))||'未知歌手';
+        if(!title||!['mp3','m4a','wav','aac','flac','ogg'].includes(ext))fail(400,'请选择支持的音频格式');
+        const len=Number(req.headers['content-length']);
+        if(!len||len>200*1024**2)fail(413,'单个音频请控制在 200 MB 以内');
+        const file=id+'.'+ext,dest=join(folder,'files',file);
+        try{
+          await pipeline(req,createWriteStream(dest+'.part',{flags:'wx',mode:0o600}));
+          if(!await validAudio(dest+'.part',ext))fail(400,'音频格式与扩展名不符');
+          let duration=Number(params.get('duration'));
+          if(!Number.isFinite(duration)||duration<=0)duration=ext==='mp3'?await mp3Duration(dest+'.part'):0;
+          await rename(dest+'.part',dest);
+          const t={id,title,artist,album:'本地补录',duration:Math.min(86400,duration),source:'local',file,public:false};
+          try{update(s=>s.tracks[id]=t)}catch{await unlink(dest);fail(500,'曲库写入失败，未保留本次补录')}
+          return json(res,info(t,true));
+        }finally{await unlink(dest+'.part').catch(()=>{})}
+      }
+      if(write&&path==='/api/track'){
+        const {id,action,value}=await body(req);
+        const t=lookup(id);if(!t)fail(404,'请重新搜索这首歌');
+        update(s=>{
+          let v={...t};
+          if(action==='visibility'&&typeof value==='boolean')v.public=value;
+          else if(action==='lyrics'&&v.source==='local')v.lrc=clean(value,120000);
+          else if(action==='like'&&typeof value==='boolean'){
+            s.likes=s.likes.filter(x=>x!==id);if(value)s.likes.unshift(id);
+          }else if(action==='remove'&&v.source!=='studio'){
+            delete s.tracks[id];s.likes=s.likes.filter(x=>x!==id);
+            for(const list of s.lists)list.ids=list.ids.filter(x=>x!==id);
+            return;
+          }else if(action!=='save')fail(400,'操作无效');
+          s.tracks[id]=v;
+        });
+        if(action==='remove'&&t.source==='local'){
+          try{await unlink(join(folder,'files',t.file))}catch(e){if(e.code!=='ENOENT')fail(500,'已从曲库移除，但磁盘副本清理失败')}
+        }
+        return json(res,{ok:true});
+      }
+      if(write&&path==='/api/lists'){
+        const {name,id,track,remove}=await body(req);
+        update(s=>{
+          if(!id&&clean(name,32))s.lists.push({name:clean(name,32),id:'p-'+token(),ids:[]});
+          else{
+            const list=s.lists.find(l=>l.id===id);
+            if(!list)fail(404,'歌单不存在');
+            if(remove&&!track)s.lists=s.lists.filter(l=>l.id!==id);
+            else{
+              const t=lookup(track);if(!t)fail(404,'曲目不存在');
+              list.ids=list.ids.filter(x=>x!==track);
+              if(!remove){list.ids.push(track);s.tracks[track]=t}
+            }
+          }
+        });
+        return json(res,{ok:true});
+      }
+      if(!write&&(path==='/'||path==='/index.html'))return servePage(req,res);
+      if(!write&&/^\/(app\.js|icons\.js|style\.css|mark\.svg|(?:art|thumb)\/[a-z]+\.webp)$/.test(path)){
+        if(/^\/(art|thumb)\//.test(path)||path==='/mark.svg')res.setHeader('Cache-Control','public, max-age=86400');
+        return await sendFile(req,res,join(root,'public',path));
+      }
+      fail(404,'未找到');
+    }catch(e){
+      if(res.headersSent||res.destroyed)return res.destroy();
+      if(e.code==='ENOENT')return json(res,{error:'未找到'},404);
+      json(res,{error:e.status?e.message:'暂时无法连接音乐源，请稍后再试'},e.status||502);
+    }
+  });
+  server.requestTimeout=180000;server.headersTimeout=15000;server.maxConnections=256;
+  return server;
+}
+if(process.argv[1]&&existsSync(process.argv[1])&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
+  const s=buildServer();s.listen(Number(process.env.PORT||37820),'127.0.0.1',()=>console.log('Donson Music http://127.0.0.1:'+s.address().port));
+}

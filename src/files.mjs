@@ -1,0 +1,53 @@
+import {stat,open} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {pipeline} from 'node:stream/promises';
+import {extname} from 'node:path';
+
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
+  '.mp3':'audio/mpeg','.wav':'audio/wav','.flac':'audio/flac','.ogg':'audio/ogg','.m4a':'audio/mp4','.aac':'audio/aac','.webp':'image/webp','.svg':'image/svg+xml'};
+export async function sendFile(req,res,file,media=false){
+  const {size}=await stat(file);
+  let start=0,end=size-1;
+  res.setHeader('Content-Type',types[extname(file)]);
+  if(media)res.setHeader('Accept-Ranges','bytes');
+  if(media&&req.headers.range){
+    const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+    if(match){
+      start=match[1]?Number(match[1]):Math.max(0,size-Number(match[2]));
+      if(match[1]&&match[2])end=Math.min(end,Number(match[2]));
+    }
+    if(!match||start>end||start>=size){
+      res.writeHead(416,{'Content-Range':'bytes */'+size});return res.end();
+    }
+    res.statusCode=206;
+    res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size);
+  }
+  res.setHeader('Content-Length',end-start+1);
+  if(req.method==='HEAD')return res.end();
+  await pipeline(createReadStream(file,{start,end}),res);
+}
+
+// Some WebKit media backends cannot probe a Blob. Read only the first MP3 frame.
+export async function mp3Duration(file){
+  const handle=await open(file,'r');
+  try{
+    const b=Buffer.alloc(256);
+    await handle.read(b,0,10,0);
+    const offset=b.toString('ascii',0,3)==='ID3'?10+b.subarray(6,10).reduce((v,x)=>v*128+(x&127),0):0;
+    const {bytesRead}=await handle.read(b,0,b.length,offset);
+    if(bytesRead<64||b[0]!==255||(b[1]&254)!==250)return 0;
+    const rate=[44100,48000,32000][(b[2]>>2)&3],pos=4+((b[3]>>6)===3?17:32)+(b[1]&1?0:2);
+    if(!rate||!['Xing','Info'].includes(b.toString('ascii',pos,pos+4))||!(b.readUInt32BE(pos+4)&1))return 0;
+    const secs=Math.round(b.readUInt32BE(pos+8)*1152/rate);
+    return secs<=86400?secs:0;
+  }finally{await handle.close()}
+}
+export async function validAudio(file,ext){
+  const handle=await open(file,'r');
+  const b=Buffer.alloc(16);
+  try{await handle.read(b)}finally{await handle.close()}
+  const s=b.toString('latin1');
+  return {mp3:s.startsWith('ID3')||(b[0]===255&&(b[1]&224)===224),flac:s.startsWith('fLaC'),
+    ogg:s.startsWith('OggS'),wav:s.startsWith('RIFF')&&s.slice(8,12)==='WAVE',m4a:s.slice(4,8)==='ftyp',
+    aac:b[0]===255&&(b[1]&240)===240}[ext];
+}

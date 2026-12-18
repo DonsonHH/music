@@ -1,0 +1,14 @@
+private/
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.cache/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+HANDOFF.MD
+REVIEW.md
+test/live.mjs

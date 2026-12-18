@@ -1,0 +1,33 @@
+[Unit]
+Description=Donson Music private resolver
+After=network.target
+PartOf=donson-music.service
+
+[Service]
+Type=simple
+User=dmusic-src
+Group=dmusic-src
+WorkingDirectory=/var/lib/donson-music-source
+ExecStart=/opt/donson-music/current/bin/music-dl web --desktop --no-browser --port 37783
+Environment=HOME=/var/lib/donson-music-source GOMAXPROCS=2 GOMEMLIMIT=128MiB
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/donson-music-source
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+MemoryMax=320M
+CPUQuota=100%
+TasksMax=80
+LimitNOFILE=2048
+StandardOutput=null
+StandardError=null
