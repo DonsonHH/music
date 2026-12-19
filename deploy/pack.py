@@ -10,6 +10,8 @@ if digest(binary.read_bytes())!='b15fb86e25712e138d630b1cf2c63f42c5595df1e6e7c95
  raise ValueError('Unexpected go-music-dl Linux ARM64 binary')
 art='coast evening morning radio summit tide'.split()
 names=['server.mjs','src/upstream.mjs','src/files.mjs','src/selections.mjs','src/page.mjs',
+       'src/sources.mjs','src/platforms.mjs','src/vendor/qrcode.cjs','src/vendor/LICENSE.qrcode','public/settings.js',
+       'deploy/donson-music-owner.service','deploy/private_bridge.py',
        'public/index.html','public/style.css','public/app.js','public/icons.js','public/mark.svg',
        'deploy/donson-music.service','deploy/donson-music-source.service']
 names+=['starter/audio/'+x+'.mp3' for x in art]
@@ -32,6 +34,6 @@ def pack(path,files):
  return digest(manifest)
 if __name__=='__main__':
  tag=datetime.date.today().strftime('%Y%m%d')+'-'+pack('release.tar.gz',files)[:10]
- pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs')})
+ pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs','test/isolation.test.mjs')})
  (out/'tag.txt').write_text(tag)
  print(tag,len(files),'files',digest((out/'release.tar.gz').read_bytes()))

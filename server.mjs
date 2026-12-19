@@ -6,7 +6,11 @@ import {unlink,rename} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {pipeline} from 'node:stream/promises';
-import {MusicDL,relay} from './src/upstream.mjs';
+import {relay} from './src/upstream.mjs';
+import {sources} from './src/sources.mjs';
+import {platformAccess} from './src/platforms.mjs';
+import {stat} from 'node:fs/promises';
+import {extname} from 'node:path';
 import {selections} from './src/selections.mjs';
 import {buildPage} from './src/page.mjs';
 import {sendFile,validAudio,mp3Duration} from './src/files.mjs';
@@ -35,6 +39,8 @@ const digest=s=>createHash('sha256').update(s).digest();
 export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'private'),password=process.env.MUSIC_PASSWORD,
   username=process.env.MUSIC_USERNAME||'owner',
   passwordDigest=process.env.MUSIC_PASSWORD_SHA256,
+  ownerUpstream=process.env.MUSIC_OWNER_DL_URL||'http://127.0.0.1:37784/music',
+  ownerSocket=process.env.MUSIC_OWNER_SOCKET||'',ownerSession=process.env.MUSIC_OWNER_DL_SESSION||'',
   upstream=process.env.MUSIC_DL_URL||'http://127.0.0.1:37783/music',origin=process.env.MUSIC_ORIGIN}={}){
   mkdirSync(join(folder,'files'),{recursive:true,mode:0o700});
   if(origin&&(!origin.startsWith('https://')||new URL(origin).origin!==origin))throw Error('无效的站点来源');
@@ -43,10 +49,19 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   const secret=passwordDigest?Buffer.from(passwordDigest,'hex'):digest(raw);
   if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
   const account=digest(username);
-  const dl=new MusicDL(upstream,process.env.MUSIC_DL_SESSION);
+  const pools=sources({upstream,ownerUpstream,ownerSocket,ownerSession});
+  const accounts=platformAccess(pools.owner);
   const servePage=buildPage(root);
-  const sessions=new Map(),hits=new Map(),failed=new Map(),tickets=new Map();
-  let streams=0,images=0,searches=0;
+  const sessions=new Map(),hits=new Map(),failed=new Map(),activeRequests=new Map(),grants=new Map();
+  const peer=req=>origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
+  let searches=0;
+  function signOut(id){
+    if(!id)return;
+    sessions.delete(id);accounts.forget(id);
+    for(const [key,grant] of grants)if(grant.session===id)grants.delete(key);
+    for(const c of activeRequests.get(id)||[])c.abort();
+    activeRequests.delete(id);
+  }
   const db=join(folder,'library.json');
   let state=existsSync(db)?JSON.parse(readFileSync(db,'utf8')):{tracks:{},likes:[],lists:[]};
   function update(change){
@@ -86,7 +101,17 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       const write=req.method==='POST';
       if(!write&&!['GET','HEAD'].includes(req.method))fail(405,'不支持的请求');
       if(write&&(req.headers.origin!==here||req.headers['x-donson']!=='1'))fail(403,'请在本站操作');
-      const sid=req.headers.cookie?.match(origin?/(?:^|;\s*)__Host-dm=([\w-]+)/:/(?:^|;\s*)dm=([\w-]+)/)?.[1];
+      let sid=req.headers.cookie?.match(origin?/(?:^|;\s*)__Host-dm=([\w-]+)/:/(?:^|;\s*)dm=([\w-]+)/)?.[1];
+      // Windows WebKit's WMF delegate makes a separate, cookie-less request.
+      // Scope its capability to one rendition, one peer and one live login.
+      if(params.has('grant')){
+        const key=params.get('grant'),g=grants.get(key);
+        params.delete('grant');
+        if(!g||write||sid||!/^NSPlayer\/[\d.]+ WMFSDK\/[\d.]+/.test(req.headers['user-agent']||'')||
+           g.peer!==peer(req)||g.expires<=Date.now()||!(sessions.get(g.session)>Date.now())||
+           path!=='/api/audio/'+g.id||g.query!==params.toString())fail(404,'曲目不存在');
+        sid=g.session;
+      }
       const owner=(sessions.get(sid)||0)>Date.now();
       const secure=here.startsWith('https:')?'; Secure':'';
       const setSession=(id,ttl)=>res.setHeader('Set-Cookie',(origin?'__Host-dm=':'dm=')+id+'; HttpOnly; Path=/; SameSite=Strict; Max-Age='+ttl+secure);
@@ -95,7 +120,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         return json(res,{owner,tracks:all().filter(t=>owner||t.public).map(t=>info(t,owner)),...(owner?{remaining:sessions.get(sid)-Date.now(),likes:state.likes,lists:state.lists}:{})});
       }
       if(write&&path==='/api/login'){
-        const ip=origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
+        const ip=peer(req);
         const credentials=await body(req,2048);
         const nameValid=timingSafeEqual(digest(clean(credentials.username,128)),account);
         const passwordValid=timingSafeEqual(digest(typeof credentials.password==='string'?credentials.password:''),secret);
@@ -107,14 +132,30 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         }
         failed.delete(ip);
         const id=token();
-        for(const [key,expires] of sessions)if(expires<=Date.now())sessions.delete(key);
-        sessions.delete(sid);sessions.set(id,Date.now()+43200000);setSession(id,43200);return json(res,{ok:true});
+        for(const [key,expires] of sessions)if(expires<=Date.now())signOut(key);
+        signOut(sid);sessions.set(id,Date.now()+43200000);setSession(id,43200);return json(res,{ok:true});
       }
-      if(write&&path==='/api/logout'){sessions.delete(sid);setSession('',0);return json(res,{ok:true})}
+      if(write&&path==='/api/logout'){signOut(sid);setSession('',0);return json(res,{ok:true})}
+      const pool=owner&&params.get('scope')!=='guest'?pools.owner:pools.guest;
+      if(!write&&params.get('scope')==='owner'&&!owner)fail(404,'曲目不存在');
+      if(owner&&path!=='/api/logout'&&path!=='/api/login'){
+        const requests=activeRequests.get(sid)||new Set();
+        activeRequests.set(sid,requests);requests.add(controller);
+        res.once('close',()=>{requests.delete(controller);if(!requests.size)activeRequests.delete(sid)});
+      }
+      if(path==='/api/platform'){
+        if(!owner)fail(401,'请先登录');
+        if(!write)fail(405,'请使用站主设置');
+        const data=await body(req,2048);
+        const valid=()=>!signal.aborted&&(sessions.get(sid)||0)>Date.now();
+        const result=await accounts.handle(data,sid,signal,valid);
+        if(!valid())fail(401,'登录已结束');
+        return json(res,result);
+      }
       if(!write&&path==='/api/search'){
         const q=clean(params.get('q'),100);
         if(!q)return json(res,[]);
-        if(!owner){
+        if(pool===pools.guest){
           const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s()·]/g,'');
           return json(res,all().filter(t=>t.public&&normalize([t.title,t.artist,t.album].join(' ')).includes(normalize(q))).map(t=>info(t,false)));
         }
@@ -122,47 +163,52 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(searches>=4)fail(429,'搜索繁忙，请稍后重试');
         searches++;
         let found;
-        try{found=await dl.search(q,signal)}finally{searches--}
+        try{found=await pools.owner.get(params).search(q,signal)}finally{searches--}
         for(const t of found){hits.delete(t.id);hits.set(t.id,t)}
         while(hits.size>1600)hits.delete(hits.keys().next().value);
         return json(res,found.map(t=>info(state.tracks[t.id]||t,true)));
       }
       const lookup=id=>all().find(t=>t.id===id)||(owner?hits.get(id):null);
-      if(write&&path==='/api/listen'){
+      if(write&&path==='/api/delegate'){
         if(!owner)fail(401,'请先登录');
-        const {id}=await body(req);
-        if(!lookup(id))fail(404,'曲目不存在');
-        for(const [k,v] of tickets)if(v.expires<=Date.now()||!sessions.has(v.sid))tickets.delete(k);
-        const key=token();
-        if(tickets.size>=200)tickets.delete(tickets.keys().next().value);
-        tickets.set(key,{id,sid,expires:Date.now()+3600000});
-        return json(res,{key});
+        const {id}=await body(req,1024);
+        if(!lookup(id)||params.get('scope')!=='owner'||params.has('key'))fail(404,'曲目不存在');
+        for(const [key,g] of grants)if(g.expires<=Date.now()||g.session===sid&&g.id===id)grants.delete(key);
+        if(grants.size>=120)grants.delete(grants.keys().next().value);
+        const grant=token();
+        grants.set(grant,{id,session:sid,peer:peer(req),query:params.toString(),expires:Date.now()+180000});
+        return json(res,{grant});
       }
       const media=path.match(/^\/api\/(audio|lyrics|cover|active)\/([\w-]+)$/);
       if(!write&&media){
         const [,kind,id]=media;
-        const ticket=kind==='audio'&&tickets.get(params.get('key'));
-        const canListen=ticket&&ticket.id===id&&ticket.expires>Date.now()&&sessions.get(ticket.sid)>Date.now();
-        const t=lookup(id)||(canListen?hits.get(id):null);
-        if(!t||(!owner&&!canListen&&!t.public))fail(404,'曲目不存在');
-        if(kind==='active')return json(res,{source:dl.active(t).source,failed:dl.failed(t)});
+        const t=lookup(id),personal=pool===pools.owner;
+        if(!t||(!personal&&!t.public)||params.has('key'))fail(404,'曲目不存在');
+        const dl=pool.get(params);
+        const file=t.file&&join(t.source==='studio'?join(root,'starter','audio'):join(folder,'files'),t.file);
+        if(kind==='active'){
+          if(!file)return json(res,dl.details(t));
+          return json(res,{source:t.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
+        }
         if(kind==='lyrics'){
-          const lrc=t.file?t.lrc||'':await dl.lyrics(t,signal);
-          return json(res,{lrc});
+          if(file)return json(res,{lrc:t.lrc||''});
+          if(pool.lyrics>=6)fail(429,'歌词请求繁忙');
+          pool.lyrics++;
+          try{return json(res,{lrc:await dl.lyrics(t,signal)})}finally{pool.lyrics--}
         }
         if(kind==='cover'){
           if(!t.image)fail(404,'没有封面');
-          if(images>=24)fail(429,'封面繁忙');
-          images++;try{return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true)}finally{images--}
+          if(pool.covers>=24)fail(429,'封面繁忙');
+          pool.covers++;try{return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true)}finally{pool.covers--}
         }
-        if(t.file)return await sendFile(req,res,join(t.source==='studio'?join(root,'starter','audio'):join(folder,'files'),t.file),true);
+        if(file)return await sendFile(req,res,file,true);
         if(req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
-        if(streams>=8)fail(429,'当前播放人数较多，请稍后再试');
-        streams++;
+        if(pool.audio>=8)fail(429,'当前播放人数较多，请稍后再试');
+        pool.audio++;
         try{
-          const stream=await dl.stream(t,req.headers.range,signal,params.get('retry')===dl.active(t).source&&(owner||canListen));
+          const stream=await dl.stream(t,req.headers.range,signal,params.get('retry')===dl.active(t).source&&personal);
           return await relay(stream,res,req.method==='HEAD');
-        }finally{streams--}
+        }finally{pool.audio--}
       }
       if(write&&!owner)fail(401,'请先登录');
       if(write&&path==='/api/upload'){

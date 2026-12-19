@@ -13,7 +13,9 @@ export function buildPage(root){
   const entry='<script type="module" src="/app.js"></script>';
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon'))
     throw Error('Check the public page entry points');
-  const script=icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length);
+  const script=icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
+    .replace('// settings module',()=>read('settings.js'));
+  if(!script.includes('function hydratePreferences('))throw Error('Missing settings module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
   const hash=createHash('sha256').update(script).digest('base64');
   const raw=Buffer.from(html.replace(sheet,()=>'<style>'+css+'</style>').replace(entry,()=>'<script type="module">'+script+'</script>'));

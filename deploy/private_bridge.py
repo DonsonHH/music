@@ -1,0 +1,51 @@
+"""Run in an isolated network namespace. No host TCP listener or published port."""
+import asyncio
+import os
+import signal
+from pathlib import Path
+
+SOCKET = Path('/bridge/resolver.sock')
+
+
+async def pipe(reader, writer):
+    while data := await reader.read(65536):
+        writer.write(data)
+        await writer.drain()
+
+
+async def accept(client, out):
+    remote = None
+    tasks = []
+    try:
+        incoming, remote = await asyncio.open_connection('127.0.0.1', 37784)
+        tasks = [asyncio.create_task(pipe(client, remote)), asyncio.create_task(pipe(incoming, out))]
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    except OSError:
+        pass
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if remote:
+            remote.close()
+        out.close()
+
+
+async def main():
+    os.umask(0o077)
+    resolver = await asyncio.create_subprocess_exec(
+        '/usr/local/bin/music-dl', 'web', '--desktop', '--no-browser', '--port', '37784',
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, resolver.terminate)
+    if SOCKET.is_socket():
+        SOCKET.unlink()
+    server = await asyncio.start_unix_server(accept, path=SOCKET, backlog=64)
+    SOCKET.chmod(0o660)
+    async with server:
+        return await resolver.wait()
+
+
+if __name__ == '__main__':
+    raise SystemExit(asyncio.run(main()))

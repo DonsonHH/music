@@ -214,3 +214,69 @@ body:not(.playing) .aurora i{animation-play-state:paused}
 }
 @media(max-width:360px){.hero p{max-width:156px}.profile span{width:29px;height:29px}.art{margin-bottom:6px}.card strong{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Playback preferences */
+.preferences{max-width:890px;margin:14px auto 0;padding-bottom:16px}
+.prefTitle,.prefRow,.platformLine,.prefBottom,.serviceButtons,.prefHead,.prefTabs,.adjust{display:flex;align-items:center}
+.prefTitle,.prefRow,.prefHead,.prefBottom{justify-content:space-between}
+.prefTitle h1{font-size:32px;letter-spacing:.025em}
+.prefTabs{gap:30px;margin:14px 0 24px;border-bottom:1px solid var(--line)}
+.prefTabs button{font-size:15px;font-weight:550;position:relative;padding:12px 0 15px;color:var(--muted)}
+.prefTabs button[aria-pressed=true]{color:var(--accent)}
+.prefTabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;border-radius:4px;background:var(--accent)}
+.prefHead,.lyricSample{border-radius:18px;min-height:136px;padding:22px 28px;overflow:hidden;margin-bottom:18px;color:white;
+background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/art/sunset.webp) center 50%/cover}
+.prefHead>div,.serviceMeta{min-width:0;display:grid;gap:3px}
+.prefHead small{font-size:12px;letter-spacing:.08em;color:#fffd}
+.prefHead strong{font-size:23px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.prefHead span{font-size:13px;color:#fffd}
+.qualityJump{background:#ffffff2a;color:white;border:1px solid #ffffff44;width:44px;height:44px;backdrop-filter:blur(12px)}
+.qualityJump:hover{background:#ffffff44;color:white}
+.prefBox{background:var(--side);border:1px solid var(--line);border-radius:18px;padding:0 25px}
+.prefRow,.platformLine{gap:18px;min-height:72px;font-size:15px}
+.prefRow+.prefRow,.platformLine+.platformLine{border-top:1px solid var(--line)}
+.prefRow select{border:1px solid var(--line);padding:9px 13px;border-radius:10px;color:var(--font);font:inherit;font-size:14px;min-width:148px;cursor:pointer;background:var(--surface)}
+.prefRow input[role=switch]{flex:none;appearance:none;position:relative;width:43px;height:25px;border-radius:24px;background:#85828f66;cursor:pointer;transition:background .18s}
+.prefRow input[role=switch]:checked{background:#906cda}
+.prefRow input[role=switch]:after{content:"";width:19px;height:19px;position:absolute;top:3px;left:3px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .2s}
+.prefRow input[role=switch]:checked:after{transform:translateX(18px)}
+.adjust{width:clamp(180px,32vw,330px);gap:14px}
+.adjust output{min-width:63px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.adjust input[type=range]::-webkit-slider-thumb{opacity:1;width:15px;height:15px}
+.prefHint,.prefBottom,.prefError{margin:14px 3px 0;font-size:13px;color:var(--muted)}
+.prefError{color:#da7689}
+.lyricSample{position:relative;isolation:isolate;text-align:center;display:grid;align-content:center;line-height:1.45;gap:3px;background:#211b34}
+.lyricSample:before{content:"";position:absolute;inset:-45%;z-index:-1;background:radial-gradient(ellipse at 35% 45%,#b55b64,transparent 42%),radial-gradient(ellipse at 70% 65%,#515cae,transparent 53%);animation:float 12s ease-in-out alternate infinite;opacity:var(--glow)}
+.lyricSample strong{font-size:calc(23px * var(--lyricScale))}.lyricSample span{font-size:14px;opacity:.52}
+.still .lyricSample:before,.still .aurora i{animation:none}
+.aurora i{opacity:var(--glow)}
+#verses button{font-size:calc(1em * var(--lyricScale))}
+.qualityBadge{font-size:11px;padding:3px 8px;border-radius:6px;color:var(--muted);border:1px solid #91899f55;white-space:nowrap;line-height:1.5}
+.qualityBadge:hover{color:var(--accent);border-color:var(--accent)}
+.stageQuality{flex-direction:column;color:white;gap:1px;max-width:70%;font-weight:500}
+.stageQuality small{color:#fffb;font-size:12px}
+.platformLine{min-height:89px;gap:15px}
+.serviceIcon{width:43px;height:43px;border-radius:13px;flex:none;display:grid;place-items:center}
+.service-qq{background:#31c88e23;color:#30bd84}.service-kugou{background:#3998ff20;color:#499aef}.service-netease{background:#f5647120;color:#ec6475}
+.serviceMeta{flex:1;min-width:0}.serviceMeta small{font-size:12px;color:var(--muted)}
+.serviceButtons{gap:15px}.connect{font-size:13px;color:var(--accent);background:var(--active);padding:9px 16px;border-radius:22px;font-weight:550;white-space:nowrap}
+.prefBottom{gap:14px}.prefBottom button{flex:none;color:var(--accent)}
+.qrBody{text-align:center;padding:12px 0 3px}.qrBody p{color:var(--font);margin:18px 0 12px}
+#qrFrame{display:grid;place-items:center;background:white;width:min(218px,100%);aspect-ratio:1;border-radius:14px;padding:12px;margin:auto}
+#qrFrame img{width:100%;height:auto;object-fit:contain;image-rendering:pixelated}
+.spin{width:25px;height:25px;border:3px solid #ded6f5;border-top-color:#7453c5;border-radius:50%;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(max-width:1120px){#volume{max-width:54px}#tools{gap:1px}.qualityBadge{font-size:10px;padding-inline:6px}}
+@media(max-width:970px){#tools .desk[data-do=mute]{display:none!important}}
+@media(max-width:760px){
+ .preferences{margin-top:4px}.prefTitle h1{font-size:26px}.prefTabs{gap:24px;margin:7px 0 18px}
+ .prefTabs button{font-size:14px;padding:11px 0 13px}.prefBox{padding:0 16px;border-radius:15px}
+ .prefRow{font-size:14px;min-height:64px;gap:10px}.prefRow select{min-width:120px;font-size:14px;padding:9px}
+ .prefHead{padding:18px 20px;min-height:118px;background-image:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/thumb/sunset.webp)}
+ .prefHead strong{font-size:21px}.prefHint,.prefBottom{font-size:12px;line-height:1.7}
+ .platformLine{gap:10px;min-height:80px}.serviceIcon{width:35px;height:35px;border-radius:10px}.serviceMeta strong{font-size:14px}
+ .serviceButtons{gap:4px;flex-direction:column}.connect{font-size:12px;padding:8px 11px}.prefBottom{flex-wrap:wrap;gap:8px}
+ .adjust{width:min(57%,220px);gap:5px}.adjust output{font-size:12px;min-width:55px}
+ .qualityBadge{display:none}.stageQuality small{font-size:11px}
+}
+@media(max-width:380px){.prefRow select{min-width:106px}.prefTabs{gap:17px}.prefBox{padding:0 12px}.serviceIcon{display:none}}

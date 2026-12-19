@@ -9,17 +9,34 @@ Node 进程默认只在本机监听。首次启动前可设置以下环境变量
 | `MUSIC_PASSWORD` | 随机高熵密码，至少 12 字节。未设置密码或摘要时，首次启动自动生成 |
 | `MUSIC_PASSWORD_SHA256` | 可选的 64 位十六进制 SHA-256 摘要，优先于明文配置。仅用于随机高熵密钥 |
 | `MUSIC_DATA_DIR` | 永久保存曲目数据、站主歌单和上传文件。默认项目下的 private |
-| `MUSIC_DL_URL` | 独立音源服务在本机的 HTTP 地址，默认 http://127.0.0.1:37783/music |
-| `MUSIC_DL_SESSION` | 可选的本机音源服务会话。它属于音源服务，不能作为音乐平台账号登录 |
+| `MUSIC_DL_URL` | 访客匿名音源，默认 http://127.0.0.1:37783/music |
+| `MUSIC_OWNER_DL_URL` | 站主专用音源，默认 http://127.0.0.1:37784/music |
+| `MUSIC_OWNER_SOCKET` | 设置后，站主请求只经此 Unix 套接字访问独立音源。不可用时不会降级到 TCP |
+| `MUSIC_OWNER_DL_SESSION` | 仅供站主解析器使用的上游服务会话。平台授权请在站主的音乐平台设置中完成 |
 | `MUSIC_ORIGIN` | 对外使用的 HTTPS 源，例如 https://music.example.com，不带结尾斜杠 |
 
-可从 [go-music-dl 的发布页](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.10) 取得对应平台的 CLI，在一个独立工作目录内先创建 `data/downloads`，然后执行以下命令。请核实监听地址只包含回环地址。
+## 音源隔离
+
+可从 [go-music-dl 的发布页](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.10) 取得 CLI。个人开发机可以用两个独立进程，各使用独立工作目录。请勿用同一个进程的两个地址，或两个进程共享同一份配置。只在受信任的开发环境使用桌面模式的本机 TCP 接口。
 
 ```sh
-music-dl web --desktop --no-browser --port 37783
+mkdir -p private/visitor/data/downloads private/owner/data/downloads
+(cd private/visitor && music-dl web --desktop --no-browser --port 37783) &
+(cd private/owner && music-dl web --desktop --no-browser --port 37784) &
 ```
 
 桌面模式面向本机使用。网关只能转发给 Node 站点，不能直接转发到音源服务。站点通过受限接口访问音源，在线曲目采用实时取流，应用不调用下载保存接口。上游可能自行记录查询，请限制日志访问。共享给访客的实例应保持匿名，不要录入私人会员凭据。
+
+### Linux 服务器
+
+参考 `deploy/` 的三个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
+
+1. 准备互不共用的系统用户 `dmusic`、`dmusic-src`、`dmusic-owner`，分别拥有 `/var/lib/donson-music`、`/var/lib/donson-music-source` 和 `/var/lib/donson-music-owner`，目录权限 0700。两个音源目录都要预建 `data/downloads`。
+2. 将 Linux ARM64 的 v1.1.10 二进制和上游 LICENSE 放在同一目录，设置 `MUSIC_DL_BIN` 指向该二进制，运行 `python deploy/pack.py`。校验发布文件清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
+3. 在 root 专属的 `/etc/donson-music-owner.env` 设置 `RESOLVER_USER` 为站主解析器 UID 和网站 GID 组成的数字对，形如 `1003:1001`。将 `RESOLVER_IMAGE` 设为经过核验的本机 Python 镜像 ID。确保镜像有 CA 根证书。启动后检查套接字属于该用户和组，权限为 0660。
+4. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
+
+扫码密钥留在服务端并绑定本次站主会话。浏览器只能取得二维码、短期请求编号和过滤后的状态。断开平台会清除该平台在服务器上的授权，平台本身的设备授权仍以官方 App 为准。可用音质由上游报告，未报告不等于完全不可播放。对涉及账号的故障，请勿将请求原文、响应、日志或二维码贴到公开 issue。
 
 ## 反向代理
 
@@ -34,6 +51,7 @@ node --test test/*.test.mjs
 npm install
 npx playwright install chromium
 node test/browser.mjs
+node test/settings-browser.mjs
 ```
 
-浏览器检查使用独立的临时目录、测试账号和示例文件。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。只有显式设置 `LIVE=1` 才会在浏览器测试中查询真实在线音源。网络和平台结果会发生变化。
+浏览器检查使用临时站点目录、测试账号和示例文件，设置页检查还需运行独立站主音源。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。

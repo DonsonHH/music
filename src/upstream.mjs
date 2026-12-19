@@ -34,7 +34,7 @@ function decodeCards(html) {
   return [...tracks.values()];
 }
 
-async function smallText(response,limit){
+export async function smallText(response,limit){
   if(!response.ok){await response.body?.cancel();throw Error('upstream');}
   let size=0;const parts=[];
   for await (const chunk of response.body){
@@ -48,19 +48,29 @@ function metadata(t){
 }
 
 export class MusicDL {
-  constructor(base,cookie=''){
+  constructor(base,cookie='',options={}){
     const u=new URL(base);
     if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.search||u.hash) throw Error('音乐源必须是本机 HTTP 服务');
     this.base=u.href.replace(/\/$/,'');
+    this.options=options;
+    this.observed=new Map();
     this.headers=cookie?{cookie:'music_dl_session='+cookie}:{};
     this.resolved=new Map();this.failures=new Map();this.pending=new Map();
   }
-  async request(path,params,signal,headers={},timeout=12500){
+  async request(path,params,signal,headers={},timeout=12500,body){
     const ctl=new AbortController();
     const timer=setTimeout(()=>ctl.abort(),timeout);
     try{
-      return await fetch(this.base+'/'+path+'?'+new URLSearchParams(params),{
-        redirect:'error',signal:AbortSignal.any([signal,ctl.signal]),headers:{...this.headers,...headers,'accept-encoding':'identity'}});
+      const url=new URL(this.base+'/'+path);
+      url.search=new URLSearchParams(params).toString();
+      const init={method:body?'POST':'GET',redirect:'error',signal:AbortSignal.any([signal,ctl.signal]),
+        headers:{...this.headers,...headers,'accept-encoding':'identity'}};
+      if(body){
+        Object.assign(init.headers,{'content-type':'application/json','x-requested-with':'XMLHttpRequest',origin:url.origin});
+        init.body=JSON.stringify(body);
+        init.headers['content-length']=String(Buffer.byteLength(init.body));
+      }
+      return this.options.socket?await this.options.transport(this.options.socket,url,init):await fetch(url,init);
     }finally{clearTimeout(timer)}
   }
   async search(q,signal,sources=platforms){
@@ -70,7 +80,23 @@ export class MusicDL {
     const response=await this.request('search',args,AbortSignal.any([signal,AbortSignal.timeout(15000)]),{'HX-Request':'true'});
     const html=await smallText(response,5_000_000);
     if(!/song-card|暂无|没有找到|未找到|无结果|没有搜索到|没有搜到|无搜索结果|搜索结果为空/.test(html))throw Error('unexpected search response');
-    return decodeCards(html).slice(0,60);
+    const found=decodeCards(html);
+    if(this.options.priority!=='auto')found.sort((a,b)=>this.rank(a)-this.rank(b));
+    return found.slice(0,60);
+  }
+  rank(t){return t.source===this.options.priority?0:1}
+  details(t){
+    const obs=this.observed.get(t.id);
+    return {source:this.active(t).source,failed:this.failed(t),...(obs?.expires>Date.now()?obs.data:{})};
+  }
+  observe(t,response){
+    if(!response.ok)return;
+    const h=response.headers,range=h.get('content-range');
+    const bytes=Number(range?.match(/\/(\d+)$/)?.[1]||(response.status===200?h.get('content-length'):0))||0;
+    const type=(h.get('content-type')||'').split(';')[0].toLowerCase();
+    const format=({'audio/mpeg':'MP3','audio/mp3':'MP3','audio/flac':'FLAC','audio/x-flac':'FLAC','audio/ogg':'Ogg','audio/mp4':'M4A','audio/aac':'AAC','video/mp4':'MP4','audio/wav':'WAV'})[type]||'';
+    if(this.observed.size>=128)this.observed.delete(this.observed.keys().next().value);
+    this.observed.set(t.id,{data:{bytes,format},expires:Date.now()+3600000});
   }
   active(t){
     const hit=this.resolved.get(t.id);
@@ -85,6 +111,8 @@ export class MusicDL {
   async cover(t,signal){
     if(!t.image)throw Error('missing cover');
     const url=new URL(t.image);
+    // Never replay a signed query received from an owner's search into a guest request.
+    url.search='';url.hash='';
     if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||
       !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kuwo\.cn|kwcdn\.kuwo\.cn)$/i.test(url.hostname))throw Error('cover host');
     return this.request('cover_proxy',{url:url.href,source:t.source},AbortSignal.any([signal,AbortSignal.timeout(12000)]));
@@ -99,7 +127,7 @@ export class MusicDL {
     const job=this.resolveStream(t,range,limited,retry);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
-    try{return await job}
+    try{const response=await job;this.observe(t,response);return response}
     catch(e){
       if(!signal.aborted){
         if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
@@ -115,7 +143,9 @@ export class MusicDL {
     const current=this.active(t);
     const attempt=async candidate=>{
       try{
-        const response=await this.request('download',{...metadata(candidate),stream:'1'},signal,range?{range}:{});
+        const quality=this.options.quality||'high';
+        const selected=quality==='hires'&&candidate.source==='qq'?'lossless':quality;
+        const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},signal,range?{range}:{});
         if(response.status===416)return response;
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
           &&response.headers.get('content-length')!=='0')return response;
@@ -126,6 +156,7 @@ export class MusicDL {
       const primary=await attempt(current);
       if(primary)return primary;
     }
+    if(this.options.fallback===false)throw Error('source unavailable');
     const previous=this.resolved.get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
@@ -133,7 +164,7 @@ export class MusicDL {
     for(const query of [t.title+' '+t.artist,t.title]){
       const alternatives=await this.search(query,signal,otherSources).catch(()=>{signal.throwIfAborted();return []});
       const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id))
-        .sort((a,b)=>Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
+        .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
       for(const alt of matches){
         if(tried.size>=3)break;
         tried.add(alt.id);

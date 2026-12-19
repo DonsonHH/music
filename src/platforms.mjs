@@ -1,0 +1,109 @@
+import {randomBytes} from 'node:crypto';
+import qr from './vendor/qrcode.cjs';
+import {smallText} from './upstream.mjs';
+import {qualities} from './sources.mjs';
+
+const providers=['qq','netease','kugou'];
+const methods=[...providers,'qq_wx'];
+const providerOf=method=>method==='qq_wx'?'qq':method;
+const error=(status,message)=>{throw Object.assign(Error(message),{status})};
+
+async function qrImage(data,source,signal){
+  const img=data.image_url||'';
+  if(/^data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(img)&&img.length<400000)return img;
+  if(source==='qq_wx'&&img){
+    const u=new URL(img);
+    if(u.origin!=='https://open.weixin.qq.com'||!/^\/connect\/qrcode\/[\w-]+$/.test(u.pathname)||u.username||u.password)throw Error('Unexpected QR origin');
+    const r=await fetch(u,{signal:AbortSignal.any([signal,AbortSignal.timeout(9000)]),redirect:'error'});
+    const type=r.headers.get('content-type')?.split(';')[0];
+    if(!r.ok||!['image/png','image/jpeg','image/gif'].includes(type)){await r.body?.cancel();throw Error('QR image')}
+    const chunks=[];let bytes=0;
+    for await(const chunk of r.body){if((bytes+=chunk.length)>300000)throw Error('QR size');chunks.push(chunk)}
+    return 'data:'+type+';base64,'+Buffer.concat(chunks).toString('base64');
+  }
+  const url=new URL(data.url);
+  const allowed={netease:'music.163.com',kugou:'h5.kugou.com',qq_wx:'open.weixin.qq.com'};
+  if(!['https:','http:'].includes(url.protocol)||allowed[source]!==url.hostname||url.port||url.username||url.password||url.href.length>2048)throw Error('QR link');
+  const code=qr(0,'M');code.addData(url.href);code.make();
+  return code.createDataURL(6,24);
+}
+
+export function platformAccess(ownerPool){
+  const pending=new Map(),busy=new Set(),lastStart=new Map();
+  const client=()=>ownerPool.get(new URLSearchParams());
+  async function api(path,signal,{query={},body,ms=15000}={}){
+    const resp=await client().request(path,query,AbortSignal.any([signal,AbortSignal.timeout(ms)]),{},ms,body);
+    return JSON.parse(await smallText(resp,650000));
+  }
+  const credentials=signal=>api('cookies',signal);
+  async function describe(signal,probe){
+    const bindings=await credentials(signal);
+    let settings;
+    if(probe)settings=await api('settings',signal,{ms:26000});
+    const platforms={};
+    for(const name of [...providers,'kuwo']){
+      const bound=providers.includes(name)&&!!bindings[name]?.trim();
+      const warning=String(settings?.audioQualityWarnings?.[name]||'');
+      const expired=bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
+      const tiers=(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
+      platforms[name]={bound,expired,warning:!!warning,tiers};
+    }
+    return {platforms,checked:probe};
+  }
+  function forget(sid){
+    for(const [src,item] of pending)if(item.sid===sid)pending.delete(src);
+    lastStart.delete(sid);
+  }
+  async function handle(data,sid,signal,valid){
+    const {action,source,id}=data;
+    if(!valid())error(401,'请先登录');
+    if(action==='status'||action==='bindings'){
+      if(busy.has(action))error(429,'正在检查连接');
+      busy.add(action);
+      try{return await describe(signal,action==='status')}finally{busy.delete(action)}
+    }
+    if(!methods.includes(source)||!['start','poll','cancel','disconnect'].includes(action))error(400,'不支持的操作');
+    const name=providerOf(source),item=pending.get(name);
+    if(action==='cancel'){
+      if(item?.sid===sid&&item.id===id)pending.delete(name);
+      return {status:'cancelled'};
+    }
+    if(busy.has(name))error(429,'请稍后再试');
+    busy.add(name);
+    try{
+      if(action==='disconnect'){
+        pending.delete(name);
+        await api('cookies',signal,{body:{[name]:''}});
+        ownerPool.reset();
+        if((await credentials(signal))[name]?.trim())error(502,'未能清除平台连接');
+        return {status:'disconnected'};
+      }
+      if(action==='start'){
+        if(Date.now()-(lastStart.get(sid)||0)<1200)error(429,'操作过快，请稍后刷新');
+        lastStart.set(sid,Date.now());pending.delete(name);
+        const session=await api('qr_login/'+source,signal,{body:{}});
+        if(typeof session.key!=='string'||!session.key||session.key.length>8192)throw Error('QR session');
+        const image=await qrImage(session,source,signal);
+        if(!valid())error(401,'登录已结束');
+        const expires=Math.min(Date.now()+180000,Number(session.expires_at)*1000||Infinity);
+        const ticket=randomBytes(18).toString('base64url');
+        pending.set(name,{source,sid,id:ticket,key:session.key,expires,next:0});
+        return {id:ticket,image,remaining:Math.max(0,expires-Date.now())};
+      }
+      if(!item||item.sid!==sid||item.id!==id||item.source!==source)error(404,'请重新获取二维码');
+      if(item.expires<=Date.now()){pending.delete(name);return {status:'expired'}}
+      if(item.next>Date.now())error(429,'请稍后再试');
+      item.next=Date.now()+1500;
+      const result=await api('qr_login/'+source,signal,{query:{key:item.key},ms:33000});
+      if(!valid()||pending.get(name)!==item)error(404,'授权已取消');
+      const status=['success','scanned','waiting','expired','failed'].includes(result.status)?result.status:'failed';
+      if(['success','expired','failed'].includes(status))pending.delete(name);
+      if(status==='success'){
+        ownerPool.reset();
+        if(!(await credentials(signal))[name]?.trim())return {status:'failed'};
+      }
+      return {status};
+    }finally{busy.delete(name)}
+  }
+  return {handle,forget};
+}

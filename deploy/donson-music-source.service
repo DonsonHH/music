@@ -1,5 +1,5 @@
 [Unit]
-Description=Donson Music private resolver
+Description=Donson Music anonymous guest resolver
 After=network.target
 PartOf=donson-music.service
 

@@ -1,7 +1,7 @@
 [Unit]
 Description=Donson Music
-Wants=donson-music-source.service
-After=network.target donson-music-source.service
+Wants=donson-music-source.service donson-music-owner.service
+After=network.target donson-music-source.service donson-music-owner.service
 ConditionPathExists=/opt/donson-music/current/server.mjs
 
 [Service]
@@ -12,6 +12,7 @@ WorkingDirectory=/opt/donson-music/current
 ExecStart=/usr/bin/node --max-old-space-size=128 server.mjs
 Environment=NODE_ENV=production PORT=9451 MUSIC_ORIGIN=https://music.example.com
 Environment=MUSIC_DL_URL=http://127.0.0.1:37783/music MUSIC_DATA_DIR=/var/lib/donson-music
+Environment=MUSIC_OWNER_SOCKET=/run/donson-music-owner/resolver.sock
 EnvironmentFile=/etc/donson-music.env
 Restart=on-failure
 RestartSec=4

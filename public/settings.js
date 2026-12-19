@@ -1,0 +1,266 @@
+const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
+const platformNames={qq:'QQ 音乐',netease:'网易云音乐',kugou:'酷狗音乐',kuwo:'酷我音乐'};
+const prefsDefault={quality:'high',fallback:true,priority:'auto',theme:'system',font:100,offset:0,motion:85};
+let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
+let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
+const systemTheme=matchMedia('(prefers-color-scheme: light)');
+const prefName=()=>owner?'owner.preferences':'visitor.preferences';
+const qualityFor=()=>temporaryQuality||prefs.quality;
+function mediaQuery(track){
+  if(!track||track.source==='studio')return '';
+  const p=new URLSearchParams({scope:owner?'owner':'guest',quality:qualityFor(),fallback:prefs.fallback?'1':'0',priority:prefs.priority});
+  return '?'+p;
+}
+function hydratePreferences(){
+  const stored=read(prefName(),{});
+  prefs={...prefsDefault};
+  for(const [k,choices] of Object.entries({quality:Object.keys(qualityLabels),priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system']})){
+    if(choices.includes(stored?.[k]))prefs[k]=stored[k];
+  }
+  if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
+  if(typeof stored?.fallback==='boolean')prefs.fallback=stored.fallback;
+  for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
+    if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
+  }
+  temporaryQuality='';applyAppearance();
+}
+function applyAppearance(){
+  document.body.classList.toggle('light',prefs.theme==='light'||prefs.theme==='system'&&systemTheme.matches);
+  document.body.style.setProperty('--lyricScale',prefs.font/100);
+  document.body.style.setProperty('--glow',prefs.motion/100);
+  document.body.classList.toggle('still',prefs.motion===0);
+  if(!$('stage').hidden)syncLyrics(true);
+}
+systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
+function prefOptions(choices,selected){
+  return Object.entries(choices).map(([key,value])=>`<option value="${key}" ${key===selected?'selected':''}>${esc(value)}</option>`).join('');
+}
+function choice(label,key,choices,selected=prefs[key]){
+  return `<label class="prefRow"><span>${label}</span><select data-pref="${key}">${prefOptions(choices,selected)}</select></label>`;
+}
+function displayValue(k){
+  return k==='offset'?(prefs[k]>0?'+':'')+prefs[k].toFixed(1)+' 秒':prefs[k]+'%';
+}
+function slider(label,key,min,max,step){
+  return `<label class="prefRow"><span>${label}</span><span class="adjust"><input aria-label="${label}" data-pref="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${prefs[key]}"><output data-value="${key}">${displayValue(key)}</output></span></label>`;
+}
+function sleepText(){
+  if(timerEnd===-1)return '本曲结束后暂停';
+  const seconds=Math.ceil((timerEnd-Date.now())/1000);
+  return seconds>0?'剩余 '+fmt(seconds):'睡眠定时';
+}
+function setSleep(value){
+  clearTimeout(timerJob);clearInterval(timerLabel);
+  timerEnd=value==='end'?-1:value==='off'?0:Date.now()+Number(value)*60000;
+  if(timerEnd>0){
+    timerJob=setTimeout(checkSleep,Math.max(0,timerEnd-Date.now()));
+    timerLabel=setInterval(()=>{if($('sleepLabel'))$('sleepLabel').textContent=sleepText()},1000);
+  }
+}
+function checkSleep(){
+  if(timerEnd>0&&Date.now()>=timerEnd){
+    setSleep('off');audio.pause();toast('定时已结束');updateSleep();
+  }
+}
+function updateSleep(){
+  if($('sleepLabel'))$('sleepLabel').textContent=sleepText();
+  if(!timerEnd&&$('sleepSelect'))$('sleepSelect').value='off';
+}
+document.addEventListener('visibilitychange',checkSleep);
+function streamInfo(){
+  if(!current)return '暂无播放';
+  const source=playingDetails?.source||current.source;
+  const label=sources[source]||'在线音源';
+  if(!playingDetails)return label+' · '+(current.id.startsWith('s-')?'等待播放':'原文件');
+  const {bytes,format}=playingDetails;
+  const duration=Number.isFinite(audio.duration)?audio.duration:0;
+  const rate=duration&&bytes?Math.round(bytes*8/duration/1000):0;
+  return [label,format||'格式未知',rate?'约 '+rate+' kbps':'码率未知'].join(' · ');
+}
+function shortQuality(){
+  if(!current?.id.startsWith('s-'))return '原文件';
+  if(playingDetails?.bytes&&Number.isFinite(audio.duration)&&audio.duration>0){
+    const rate=Math.round(playingDetails.bytes*8/audio.duration/1000);
+    return playingDetails.format==='FLAC'?'FLAC':rate+' kbps';
+  }
+  return playingDetails?.format||'音质';
+}
+function updateStream(){
+  for(const el of document.querySelectorAll('[data-stream-info]'))el.textContent=streamInfo();
+  for(const el of document.querySelectorAll('[data-do="quality"]')){
+    el.title=streamInfo();el.setAttribute('aria-label','播放音质，'+streamInfo());
+    if(el.classList.contains('qualityBadge'))el.textContent=shortQuality();
+  }
+}
+function qualityPopup(){
+  const online=current?.id.startsWith('s-');
+  popup('播放音质',`<p class="format" data-stream-info>${esc(streamInfo())}</p>`+
+    (online?'<p class="prefHint">仅切换当前歌曲，实际音质以音源返回为准。</p>':'')+
+    (online?Object.entries(qualityLabels).map(([k,v])=>option('tier:'+k,v,k===qualityFor()?'check':'wave')).join(''):'<p>这首歌按原文件播放。</p>')+
+    option('preferences','播放设置','settings'));
+}
+function changeStream(){
+  if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
+  const position=audio.currentTime,paused=audio.paused;
+  play(current.id,null,{position,paused,keepQuality:true});
+}
+function prefPreview(){
+  return `<div class="lyricSample"><span>海风先坐了进来</span><strong>沿着蓝色的弯道</strong><span>把城市留在身后</span></div>`;
+}
+function preferencePage(){
+  const tabs={playback:'播放',appearance:'外观与歌词',...(owner?{accounts:'音乐平台'}:{})};
+  if(!Object.hasOwn(tabs,settingsTab))settingsTab='playback';
+  let inner;
+  if(settingsTab==='playback'){
+    inner=`<div class="prefHead"><div><small>当前播放</small><strong>${esc(current?.title||'未选择曲目')}</strong><span data-stream-info>${esc(streamInfo())}</span></div>${btn('quality','播放音质','wave',23,'qualityJump')}</div>
+      <section class="prefBox">
+      ${choice('在线音质','quality',qualityLabels)}
+      ${choice('优先音源','priority',{auto:'自动',...platformNames})}
+      <label class="prefRow"><span>播放失败时自动换源</span><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}></label>
+      <label class="prefRow"><span id="sleepLabel">${sleepText()}</span><select aria-label="睡眠定时" id="sleepSelect" data-pref="sleep">
+        ${prefOptions({off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},timerEnd===-1?'end':timerEnd?'running':'off')}
+      </select></label></section>
+      <p class="prefHint">优先音源用于搜索排序和自动换源。实际音质取决于曲目与账号。</p>`;
+  }else if(settingsTab==='appearance'){
+    inner=prefPreview()+`<section class="prefBox">
+       ${choice('主题','theme',{system:'跟随系统',dark:'深色',light:'浅色'})}
+       ${slider('歌词大小','font',80,140,5)}
+       ${slider('歌词提前量','offset',-5,5,.1)}
+       ${slider('动态光影','motion',0,100,5)}</section>
+       <p class="prefHint">正值让歌词提前，负值让歌词延后。将光影调至零可关闭动画。</p>`;
+  }else inner=accountRows();
+  return `<section class="preferences"><div class="prefTitle"><h1>设置</h1>${settingsTab!=='accounts'?'<button class="link" data-do="resetPrefs">恢复默认</button>':''}</div>
+     <div class="prefTabs">${Object.entries(tabs).map(([key,label])=>`<button aria-pressed="${key===settingsTab}" data-do="tab:${key}">${label}</button>`).join('')}</div>
+     <div id="prefPanel">${inner}</div></section>`;
+}
+function showPreferences(tab='playback'){
+  if(!$('stage').hidden)stage(false);
+  settingsTab=tab;go('settings');
+  if(tab==='accounts'&&owner)refreshAccounts(false);
+}
+function changePref(target){
+  const k=target.dataset.pref;if(!k)return;
+  if(k==='sleep'){
+    if(target.value==='running')return;
+    setSleep(target.value.replace(/^m/,''));
+    render();return;
+  }
+  prefs[k]=target.type==='checkbox'?target.checked:target.type==='range'?Number(target.value):target.value;
+  save(prefName(),prefs);
+  applyAppearance();
+  if(target.type==='range'){
+    const out=document.querySelector('[data-value="'+k+'"]');if(out)out.textContent=displayValue(k);
+    drawSlider(target);
+  }
+  if(k==='theme')shell();
+  if(k==='quality'){temporaryQuality='';changeStream()}
+  if(k==='priority'||k==='fallback')toast('下次点播时生效');
+}
+function drawSlider(input){
+  input.style.setProperty('--pct',(input.value-input.min)/(input.max-input.min)*100+'%');
+}
+$('content').addEventListener('input',e=>{if(e.target.type==='range')changePref(e.target)});
+$('content').addEventListener('change',e=>{if(e.target.type!=='range')changePref(e.target)});
+function resetPreferences(){
+  if(settingsTab==='appearance'){
+    for(const k of ['theme','font','offset','motion'])prefs[k]=prefsDefault[k];
+  }else{
+    for(const k of ['priority','quality','fallback'])prefs[k]=prefsDefault[k];
+    setSleep('off');temporaryQuality='';changeStream();
+  }
+  save(prefName(),prefs);applyAppearance();shell();render();
+}
+
+const loginNames={...platformNames,qq_wx:'QQ 音乐 · 微信扫码'};
+function accountRows(){
+  if(!owner)return '';
+  const lines=['qq','netease','kugou'].map(src=>{
+    const data=platformData[src];
+    const state=!data?'待检查':!data.bound?'未连接':data.expired?'授权已失效':data.warning?'需要复核':'已保存授权';
+    const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
+    const action=`<button class="connect" data-do="connect:${src}">${data?.bound?'重新扫码':'扫码连接'}</button>`;
+    return `<div class="platformLine"><span class="serviceIcon service-${src}">${icon(src==='qq'?'music':src==='netease'?'disc':'wave',23)}</span>
+      <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${state}${tiers?' · '+esc(tiers):''}</small></div>
+      <div class="serviceButtons">${action}${data?.bound?`<button class="link" data-do="unlink:${src}">断开</button>`:''}</div></div>`;
+  }).join('');
+  return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>仅站主可用，访客使用独立匿名音源。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
+   ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
+}
+async function refreshAccounts(probe){
+  const seq=++settingsSeq;checking=true;platformError='';
+  const paint=()=>{if(view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)$('prefPanel').innerHTML=accountRows()};
+  paint();
+  try{
+    const r=await request('platform',{action:probe?'status':'bindings'});
+    if(seq===settingsSeq)platformData=r.platforms;
+  }catch(e){if(seq===settingsSeq)platformError=e.message}
+  finally{if(seq===settingsSeq){checking=false;paint()}}
+}
+function disposeQR(){
+  const item=qrState;if(!item)return;
+  qrState=null;clearTimeout(item.timer);clearTimeout(item.deadline);
+  if(item.blob)URL.revokeObjectURL(item.blob);
+  if(item.id&&owner&&!leaving)request('platform',{action:'cancel',source:item.source,id:item.id}).catch(()=>{});
+}
+modal.addEventListener('close',()=>{if(!modal.open)disposeQR()});
+function connectSource(source){
+  if(!owner)return;
+  if(source==='qq'){
+    popup('连接 QQ 音乐',option('qr:qq','使用手机 QQ 扫码','music')+option('qr:qq_wx','使用微信扫码','disc'));
+  }else startQR(source);
+}
+async function startQR(source){
+  if(!owner)return;
+  disposeQR();
+  const scanWith={qq:'手机 QQ',qq_wx:'微信',netease:'网易云音乐',kugou:'酷狗音乐'}[source];
+  popup(loginNames[source],`<div class="qrBody"><div id="qrFrame"><span class="spin"></span></div><p id="qrText" role="status">正在获取二维码…</p><button data-do="qr:${source}" id="qrAgain" class="pill" hidden>刷新二维码</button></div>`);
+  const item=qrState={source};
+  const valid=()=>qrState===item&&modal.open&&owner&&!leaving;
+  const finish=message=>{
+    if(!valid())return;
+    $('qrFrame').replaceChildren();$('qrFrame').hidden=true;$('qrText').textContent=message;$('qrAgain').hidden=false;
+    disposeQR();
+  };
+  const poll=async()=>{
+    if(!valid())return;
+    try{
+      const r=await request('platform',{source,id:item.id,action:'poll'});
+      if(!valid())return;
+      if(r.status==='success'){
+        item.id=null;disposeQR();modal.close();toast('授权成功');refreshAccounts(true);return;
+      }
+      if(r.status==='expired'||r.status==='failed')return finish(r.status==='expired'?'二维码已过期':'授权未完成，请重试');
+      $('qrText').textContent=r.status==='scanned'?'已扫码，请在手机上确认':'请用'+scanWith+'扫描二维码';
+      item.errors=0;
+    }catch(e){
+      if(!valid())return;
+      item.errors=(item.errors||0)+1;
+      if(item.errors>=3)return finish('无法确认授权，请刷新二维码');
+      $('qrText').textContent='正在重新检查授权…';
+    }
+    if(valid())item.timer=setTimeout(poll,2400);
+  };
+  try{
+    const data=await request('platform',{action:'start',source});
+    if(!valid()){request('platform',{action:'cancel',source,id:data.id}).catch(()=>{});return}
+    item.id=data.id;
+    const [prefix,b64]=data.image.split(',');
+    const blob=new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:prefix.slice(5,-7)});
+    item.blob=URL.createObjectURL(blob);
+    const img=new Image();img.alt='平台授权二维码';img.onerror=()=>finish('二维码加载失败');img.src=item.blob;
+    $('qrFrame').replaceChildren(img);$('qrText').textContent='请用'+scanWith+'扫描二维码';
+    item.deadline=setTimeout(()=>finish('二维码已过期'),data.remaining);
+    item.timer=setTimeout(poll,2100);
+  }catch(e){finish(e.message)}
+}
+function unlinkSource(source){
+  if(owner)popup('断开'+platformNames[source],`<p>清除这台服务器保存的授权。歌单和收藏会保留。</p>${pill('disconnect:'+source,'断开并清除','trash','primary')}`);
+}
+async function disconnectSource(source){
+  if(!owner)return;
+  try{
+    await request('platform',{action:'disconnect',source});
+    if(current?.id.startsWith('s-'))stopMedia();
+    modal.close();toast('已清除平台授权');await refreshAccounts(false);
+  }catch(e){modal.close();toast(e.message)}
+}
