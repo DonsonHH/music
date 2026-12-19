@@ -2,7 +2,23 @@ import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
+// Keep automatic retries small. Discovery explicitly requests the larger catalog.
 const platforms = ['netease','qq','kuwo','kugou'];
+export const sourceNames=Object.freeze({netease:'网易云音乐',qq:'QQ音乐',kugou:'酷狗音乐',kuwo:'酷我音乐',
+  migu:'咪咕音乐',soda:'汽水音乐',apple:'Apple Music',spotify:'Spotify',bilibili:'Bilibili',
+  jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'});
+const previewSource=source=>source==='apple'||source==='spotify';
+const version=/(?:\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场版?|演唱会|混音版?|伴奏|翻唱|试唱|清唱版|纯音乐版|加速版|降速版)/i;
+export function allowedTrack(t,{clean=true,short=true}={}){
+  return !(clean&&version.test(String(t.title||'').normalize('NFKC'))||
+    short&&(t.preview||previewSource(t.source)||t.duration>0&&t.duration<60));
+}
+function qualityFor(source,requested){
+  if(previewSource(source))return 'preview';
+  if(requested==='hires'&&['qq','qianqian','jamendo','joox'].includes(source))return 'lossless';
+  if(requested==='lossless'&&source==='bilibili'||source==='fivesing'&&['lossless','hires'].includes(requested))return 'high';
+  return requested;
+}
 const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (_,e) => {
   const n = Number(e.slice(1).replace(/^x/i,'0x'));
   return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[e] ?? (n>=0 && n<=0x10ffff?String.fromCodePoint(n):'');
@@ -12,33 +28,47 @@ const same = (a,b) => a.artist && a.artist!=='未知歌手' && normalized(a.titl
   normalized(a.artist)===normalized(b.artist) && a.source!==b.source;
 const safeQuery = q => q && q.length<=100 && !/[:/\\]|www\.|[\x00-\x1f]/i.test(q);
 
-function decodeCards(html) {
+export function attributes(tag){
+  return Object.fromEntries(Array.from(tag.matchAll(/\s([\w-]+)=(["'])(.*?)\2/gs),m=>[m[1],decode(m[3])]));
+}
+// IDs may include a Bilibili CID, Migu format, 5sing kind or JOOX base64.
+export function validResourceId(source,value){
+  if(!Object.hasOwn(sourceNames,source)||!value||value.length>200)return false;
+  if(source==='joox')return /^[A-Za-z0-9+/_-]+={0,2}$/.test(value)&&!value.startsWith('/');
+  if(source==='fivesing'&&/^(?:yc|fc|bz)\/\d+$/i.test(value))return true;
+  return /^[\w.-]+(?:[:|][\w.+-]+)*$/.test(value)&&!/^\.{1,2}$/.test(value);
+}
+export function decodeCards(html) {
   const tracks = new Map();
   for(const [tag] of html.matchAll(/<li\b[^>]*\bclass="song-card(?:\s[^"]*)?"[^>]*>/gi)){
     const d=Object.fromEntries(Array.from(tag.matchAll(/\bdata-([\w-]+)=(["'])(.*?)\2/gs), m=>[m[1],decode(m[3])]));
-    if(!platforms.includes(d.source)||!d.id||!d.name||d.id.length>200||!safeQuery(d.id))continue;
+    if(!validResourceId(d.source,d.id)||!d.name)continue;
     const id='s-'+createHash('sha256').update(d.source+'\n'+d.id).digest('hex').slice(0,26);
-    let extra={};
+    const extra={};
+    let preview=previewSource(d.source);
     try {
       const meta=JSON.parse(d.extra||'{}');
-      // Store only identifier fields needed by the resolver. Never keep signed URLs.
+      preview ||= [meta?.preview_only,meta?.only_vip_playable].some(v=>/^(?:true|1|t)$/i.test(String(v).trim()));
+      // Never keep signed URLs, headers, bearer tokens or arbitrary metadata.
       for(const [key,value] of Object.entries(meta)){
-        if(/^(?:song_?id|album_?id|mid|song_?mid|media_?mid|album_?mid|file_?id|hash|album_audio_id|audio_id|musicrid|filehash)$/i.test(key)
-          && /^[\w.-]{1,160}$/.test(String(value)))extra[key]=String(value);
+        if(/^(?:song_?id|album_?id|mid|song_?mid|media_?mid|album_?mid|file_?id|(?:file_?|sq_|hq_|res_|ogg_(?:128|320)_)?hash|album_audio_id|audio_id|musicrid|rid|content_id|copyright_id|resource_type|format_type|bvid|cid|track_id|tsid|songtype|netease_level|level|privilege)$/i.test(key)
+          && ['string','number'].includes(typeof value)&&/^[\w.+-]{1,160}$/.test(String(value)))extra[key]=String(value);
+        if(d.source==='joox'&&key==='songid'&&typeof value==='string'&&validResourceId('joox',value))extra[key]=value;
       }
     }catch{}
     tracks.set(id,{id,remoteId:d.id,title:d.name.slice(0,200),artist:(d.artist||'未知歌手').slice(0,200),
-      album:(d.album||'').slice(0,200),duration:Math.max(0,Number(d.duration)||0),source:d.source,
+      album:(d.album||'').slice(0,200),duration:/^\d{1,7}$/.test(d.duration)?Number(d.duration):0,source:d.source,preview,
       image:safeCover(d.cover),extra,public:false});
   }
   return [...tracks.values()];
 }
 
-function safeCover(value){
+export function safeCover(value){
   try{
-    const url=new URL(value);
+    if(!value||value.length>2048)return '';
+    const url=new URL(value.startsWith('//')?'https:'+value:value);
     if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||
-      !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kuwo\.cn|kwcdn\.kuwo\.cn)$/i.test(url.hostname))return '';
+      !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kgimg\.com|kuwo\.cn|kwcdn\.com|migu\.cn|migumusic\.com|12530\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|hdslb\.com|biliimg\.com|jamendo\.(?:net|com)|joox(?:cdn)?\.com|dmhmusic\.com|91q\.com|taihe\.com|qishui\.com|douyinpic\.com|byteimg\.com|pstatp\.com|snssdk\.com|ibytedtos\.com|5sing\.com)$/i.test(url.hostname))return '';
     url.search='';url.hash='';
     return url.href;
   }catch{return ''}
@@ -56,9 +86,44 @@ function metadata(t){
   return {source:t.source,id:t.remoteId,name:t.title,artist:t.artist,album:t.album,duration:String(t.duration),extra:JSON.stringify(t.extra)};
 }
 
+// A catalog's duration may describe the full recording even when the selected
+// stream is a sample. Only read positive evidence in the initial media block.
+// A byte count alone says nothing about duration for a variable bitrate stream.
+const mediaFacts=new WeakMap();
+function measuredDuration(headers,bytes){
+  const seconds=Number(headers.get('content-duration')||headers.get('x-content-duration'));
+  if(Number.isFinite(seconds)&&seconds>0)return seconds;
+  if(headers.has('content-range')&&!/^bytes 0-/i.test(headers.get('content-range')))return;
+  const b=Buffer.from(bytes.buffer,bytes.byteOffset,Math.min(bytes.length,65536));
+  if(b.length>=26&&b.toString('ascii',0,4)==='fLaC'&&(b[4]&0x7f)===0){
+    const rate=b.readUInt32BE(18)>>>12,samples=Number(b.readBigUInt64BE(18)&0xfffffffffn);
+    if(rate&&samples)return samples/rate;
+  }
+  if(b.toString('ascii',4,8)==='ftyp'){
+    const i=b.indexOf('mvhd',8);
+    if(i<12||i+32>b.length)return;
+    const v=b[i+4];
+    if(v>1||v===1&&i+40>b.length)return;
+    const rate=b.readUInt32BE(i+(v?24:16)),duration=v?Number(b.readBigUInt64BE(i+28)):b.readUInt32BE(i+20);
+    if(rate&&duration&&duration!==0xffffffff)return duration/rate;
+  }
+  // MPEG Layer III with a Xing or Info frame count. Ignore ordinary CBR
+  // headers, embedded tags and unrecognised containers instead of guessing.
+  let i=0;
+  if(b.length>=10&&b.toString('ascii',0,3)==='ID3'){
+    i=10+((b[6]&127)<<21)+((b[7]&127)<<14)+((b[8]&127)<<7)+(b[9]&127);
+  }
+  if(i+4>b.length||b[i]!==255||(b[i+1]&0xe6)!==0xe2)return;
+  const version=(b[i+1]>>3)&3,mono=(b[i+3]>>6)===3;
+  const rate=[44100,48000,32000][(b[i+2]>>2)&3]/[4,0,2,1][version];
+  const x=i+4+(version===3?(mono?17:32):(mono?9:17));
+  if(!Number.isFinite(rate)||x+12>b.length||!['Xing','Info'].includes(b.toString('ascii',x,x+4))||!(b[x+7]&1))return;
+  return b.readUInt32BE(x+8)*(version===3?1152:576)/rate;
+}
+
 // Commit to a source only once it actually produces audio. Keep one read
 // ahead, and propagate cancellation to the original response body.
-async function startedAudio(response){
+async function startedAudio(response,t){
   const reader=response.body.getReader();
   const first=await reader.read();
   if(first.done||!first.value?.length){
@@ -73,7 +138,13 @@ async function startedAudio(response){
     },
     cancel(reason){return reader.cancel(reason)}
   });
-  return new Response(body,{status:response.status,headers:response.headers});
+  const started=new Response(body,{status:response.status,headers:response.headers});
+  const duration=measuredDuration(response.headers,first.value);
+  const facts={};
+  if(duration>0&&duration<86400)facts.observedDuration=duration;
+  if(t.preview||previewSource(t.source)||duration>0&&duration<60&&t.duration>=60)facts.preview=true;
+  mediaFacts.set(started,facts);
+  return started;
 }
 
 export class MusicDL {
@@ -131,7 +202,9 @@ export class MusicDL {
   rank(t){return t.source===this.options.priority?0:1}
   details(t){
     const obs=this.observed.get(t.id);
-    return {source:this.active(t).source,failed:this.failed(t),...(obs?.expires>Date.now()?obs.data:{})};
+    const current=this.active(t),requestedQuality=this.options.quality||'high';
+    return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
+      preview:!!current.preview||previewSource(current.source),...(obs?.expires>Date.now()?obs.data:{})};
   }
   observe(t,response){
     if(!response.ok)return;
@@ -140,7 +213,9 @@ export class MusicDL {
     const type=(h.get('content-type')||'').split(';')[0].toLowerCase();
     const format=({'audio/mpeg':'MP3','audio/mp3':'MP3','audio/flac':'FLAC','audio/x-flac':'FLAC','audio/ogg':'Ogg','audio/mp4':'M4A','audio/aac':'AAC','video/mp4':'MP4','audio/wav':'WAV'})[type]||'';
     if(this.observed.size>=128)this.observed.delete(this.observed.keys().next().value);
-    this.observed.set(t.id,{data:{bytes,format},expires:Date.now()+3600000});
+    const previous=this.observed.get(t.id),source=this.active(t).source;
+    const prior=previous?.source===source&&previous.expires>Date.now()?previous.data:{};
+    this.observed.set(t.id,{source,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000});
   }
   active(t){
     const hit=this.resolved.get(t.id);
@@ -156,6 +231,42 @@ export class MusicDL {
     const url=safeCover(t.image);
     if(!url)throw Error('missing cover');
     return this.request('cover_proxy',{url,source:t.source},AbortSignal.any([signal,AbortSignal.timeout(12000)]));
+  }
+  // This is a media suitability check. The caller owns registration, private
+  // provider binding and per-account download entitlement checks.
+  async canDownload(t,signal){
+    signal.throwIfAborted();
+    if(!validResourceId(t.source,t.remoteId)||t.preview||previewSource(t.source))return false;
+    const observed=this.observed.get(t.id);
+    if(observed?.source===t.source&&observed.expires>Date.now()&&observed.data.preview)return false;
+    if(t.source!=='soda')return true;
+    try{
+      // Only Soda exposes a per-resolution sample status via /inspect.
+      // Discard the URL and all other provider data immediately.
+      const limited=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
+      const r=await this.request('inspect',{...metadata(t),quality:qualityFor(t.source,this.options.quality||'high')},limited);
+      const check=JSON.parse(await smallText(r,64000));
+      return check.valid===true&&check.preview_only===false;
+    }catch{signal.throwIfAborted();return false}
+  }
+  async download(t,signal){
+    const denied=()=>Object.assign(Error('该平台暂未提供可下载的完整音频。'),{status:403});
+    if(!await this.canDownload(t,signal))throw denied();
+    const quality=qualityFor(t.source,this.options.quality||'high');
+    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),18000);
+    try{
+      const r=await this.request('download',{...metadata(t),quality},AbortSignal.any([signal,ctl.signal]),{},18000);
+      const headers=r.headers;
+      if(r.status!==200||!r.body||headers.has('content-range')||
+        !/^attachment(?:;|$)/i.test(headers.get('content-disposition')||'')||
+        !/^(?:audio\/[\w.+-]+|video\/mp4|application\/octet-stream)(?:;|$)/i.test(headers.get('content-type')||'')||
+        headers.has('content-length')&&!(Number(headers.get('content-length'))>0)){
+        await r.body?.cancel();throw denied();
+      }
+      const started=await startedAudio(r,t);
+      if(!started||mediaFacts.get(started).preview){await started?.body.cancel();throw denied()}
+      return started;
+    }finally{clearTimeout(timer)}
   }
   async stream(t,range,signal,retry=false){
     if(this.failed(t))throw Error('unavailable');
@@ -187,12 +298,18 @@ export class MusicDL {
       const timer=setTimeout(()=>firstByte.abort(),limit);
       try{
         const quality=this.options.quality||'high';
-        const selected=quality==='hires'&&candidate.source==='qq'?'lossless':quality;
+        const selected=qualityFor(candidate.source,quality);
         const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
           AbortSignal.any([signal,firstByte.signal]),range?{range}:{},limit);
         if(response.status===416)return response;
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
-          &&response.headers.get('content-length')!=='0')return await startedAudio(response);
+          &&response.headers.get('content-length')!=='0'){
+          const started=await startedAudio(response,candidate);
+          if(started&&this.options.short!==false&&mediaFacts.get(started).preview){
+            await started.body.cancel();return;
+          }
+          return started;
+        }
         await response.body?.cancel();
       }catch(e){signal.throwIfAborted()}finally{clearTimeout(timer)}
     };
@@ -207,7 +324,7 @@ export class MusicDL {
     const otherSources=platforms.filter(s=>s!==current.source&&s!==t.source);
     for(const query of [t.title+' '+t.artist,t.title]){
       const alternatives=await this.search(query,signal,otherSources).catch(()=>{signal.throwIfAborted();return []});
-      const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id))
+      const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))
         .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
       for(const alt of matches){
         if(tried.size>=3)break;

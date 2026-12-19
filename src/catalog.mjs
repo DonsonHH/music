@@ -1,0 +1,286 @@
+import {randomBytes} from 'node:crypto';
+import {allowedTrack,attributes,decodeCards,safeCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
+
+export {allowedTrack};
+
+// go-music-dl's web actions have different provider sets. An unsupported source
+// can cause an upstream page to silently select *all* sources, so validate first.
+const providers=Object.keys(sourceNames);
+const support={
+  song:providers,playlist:providers,album:providers.filter(p=>!['bilibili','fivesing'].includes(p)),
+  categories:['netease','qq','kugou','kuwo','migu','qianqian','joox','soda','apple','spotify'],
+  charts:['netease','qq','kugou','kuwo','soda','migu','apple','spotify'],
+  mine:['netease','qq','kugou','soda','spotify','bilibili'],
+  recommend:['netease','qq','kugou','kuwo','spotify']
+};
+const paths={categories:'playlist_categories',charts:'toplists',mine:'user_playlists',recommend:'recommend'};
+const titles={charts:'排行榜',categories:'歌单分类',mine:'我的歌单',recommend:'每日推荐'};
+const groups=[['netease','qq','kugou','kuwo'],['migu','qianqian','soda','fivesing'],['joox','jamendo'],['apple'],['spotify'],['bilibili']];
+const bad=(message,status=400)=>Object.assign(Error(message),{status});
+const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
+const plain=s=>String(s||'').replace(/https?:\/\/\S+/gi,'').replace(/\s+/g,' ').trim().slice(0,200);
+const itemId=()=>randomBytes(18).toString('hex');
+const shareHosts={
+  netease:['music.163.com'],qq:['y.qq.com','i.qq.com'],fivesing:['5sing.kugou.com'],
+  kugou:['kugou.com'],kuwo:['kuwo.cn'],migu:['music.migu.cn','m.music.migu.cn'],
+  soda:['qishui.com','qishui.douyin.com','v.douyin.com','music.douyin.com'],
+  apple:['music.apple.com','itunes.apple.com'],spotify:['open.spotify.com'],
+  bilibili:['bilibili.com','b23.tv'],jamendo:['jamendo.com'],joox:['joox.com'],qianqian:['91q.com']
+};
+function shareURL(q){
+  const invalid=()=>bad('请粘贴支持的音乐平台公开链接。');
+  const raw=q.match(/https?:\/\/[^\s，。】）《》<>"“”]+/i)?.[0];
+  if(!raw||q.length>2048||raw.includes('\\')||/[\x00-\x1f]/.test(raw))throw invalid();
+  let url,decoded;
+  try{
+    url=new URL(raw);
+    decoded=decodeURIComponent(url.pathname+url.search+url.hash);
+  }catch{throw invalid()}
+  if(url.username||url.password||url.port||/[\x00-\x1f\\]|\/\/|%2f%2f|(?:^|[?&#])(?:[^&=]*token|key|auth|cookie|secret|session)=/i.test(decoded))throw invalid();
+  const source=Object.keys(shareHosts).find(p=>shareHosts[p].some(host=>url.hostname===host||url.hostname.endsWith('.'+host)));
+  if(!source)throw invalid();
+  if(source==='bilibili'){
+    for(const key of ['fid','media_id','mediaId']){
+      if(url.searchParams.has(key)&&!/^[1-9]\d{0,20}$/.test(url.searchParams.get(key)))throw invalid();
+    }
+  }
+  url.protocol='https:';
+  return {source,q:url.href};
+}
+
+function spotifyUser(raw){
+  let values;
+  try{
+    values=raw.trim().startsWith('{')?JSON.parse(raw):Object.fromEntries(raw.split(/[;&\r\n]+/).map(pair=>{
+      const i=pair.indexOf('=');return i>0?[pair.slice(0,i),pair.slice(i+1)]:['',''];
+    }));
+    return Object.entries(values).some(([k,v])=>/^(?:(?:spotify)?refresh|access|bearer)?token$/.test(k.replace(/[-_\s]/g,'').toLowerCase())&&
+      typeof v==='string'&&v.trim().length>0);
+  }catch{return false}
+}
+
+async function connectedSources(client,sources,signal){
+  const limited=AbortSignal.any([signal,AbortSignal.timeout(3500)]);
+  try{
+    const credentials=JSON.parse(await smallText(await client.request('cookies',{},limited),256000));
+    if(!credentials||typeof credentials!=='object'||Array.isArray(credentials))throw Error();
+    return sources.filter(source=>{
+      const raw=credentials[source];
+      return typeof raw==='string'&&raw.trim()&&(source!=='spotify'||spotifyUser(raw));
+    });
+  }catch{signal.throwIfAborted();throw bad('暂时无法读取平台登录状态。',502)}
+}
+
+function parseItems(html,sources,op){
+  const result=[];
+  if(op==='categories'||op==='charts'){
+    const chart=op==='charts',type=chart?'chart':'category';
+    const expected=chart?'/toplist_songs':'/category_playlists';
+    for(const [tag] of html.matchAll(/<a\b[^>]*\bclass="(?:category-chip(?: is-hot)?|toplist-card)"[^>]*>/gi)){
+      const href=attributes(tag).href;
+      if(!href||!href.startsWith('/')||href.startsWith('//')||href.length>16000)continue;
+      let url;
+      try{url=new URL(href,'http://localhost')}catch{continue}
+      if(url.origin!=='http://localhost'||!url.pathname.endsWith(expected))continue;
+      const p=url.searchParams,source=p.get('source'),remoteId=p.get(chart?'toplist_id':'category_id')||'';
+      const title=plain(p.get(chart?'toplist_name':'category_name'));
+      if(!title||!sources.includes(source)||chart&&!remoteId||remoteId.length>240||/[\x00-\x1f\\]|:\/\//.test(remoteId))continue;
+      result.push({type,title,source,remoteId,image:safeCover(p.get('cover')),count:Number(p.get('track_count'))||0,
+        description:plain(p.get('description'))});
+    }
+  }else{
+    for(const [tag] of html.matchAll(/<button\b[^>]*\bdata-external-id=[^>]*>/gi)){
+      const d=attributes(tag),source=d['data-source'],remoteId=d['data-external-id'],title=plain(d['data-name']);
+      if(!sources.includes(source)||!title||!validResourceId(source,remoteId))continue;
+      const kind=d['data-content-type'];
+      if(!['album','playlist'].includes(kind))continue;
+      const type=source==='bilibili'&&remoteId.startsWith('fav:')?'folder':kind;
+      result.push({type,title,source,remoteId,artist:plain(d['data-creator']),image:safeCover(d['data-cover']),
+        count:Number(d['data-track-count'])||0,description:plain(d['data-description'])});
+    }
+  }
+  return result;
+}
+
+function score(item,q){
+  const title=normalize(item.title),artist=normalize(item.artist||'');
+  if(q===title||q===title+artist||q===artist+title)return 0;
+  if(q===artist)return 1;
+  if(title.startsWith(q))return 2;
+  if(title.includes(q)||artist.includes(q))return 3;
+  return 4;
+}
+
+function warnings(html,sources,op){
+  const errors=Array.from(html.matchAll(/<div class="(?:error-msg|category-source-empty error)">([\s\S]*?)<\/div>/g),m=>m[1]);
+  if(!errors.length)return [];
+  const text=errors.join(' '),result=[];
+  for(const source of sources){
+    const name=sourceNames[source];
+    if(sources.length>1&&!text.includes(name)&&!text.toLowerCase().includes(source))continue;
+    if(source==='spotify'&&/web\s*player|anonymous|匿名/i.test(text))result.push('Spotify 匿名 Web Player 暂不可用，请稍后再试。');
+    else if(op==='mine')result.push(name+' 的个人歌单暂不可用，请检查平台登录状态。');
+    else if(source==='bilibili'&&text.includes('没有可见'))result.push('该用户没有可见的 B 站收藏夹。');
+    else result.push(name+' 暂时无法加载，请稍后重试。');
+  }
+  return result.length?result:['部分平台暂时无法加载，请稍后重试。'];
+}
+
+function parse(html,sources,op){
+  const notices=warnings(html,sources,op);
+  const tracks=decodeCards(html).filter(t=>sources.includes(t.source));
+  const items=parseItems(html,sources,op);
+  const paging=html.match(/data-total-pages="(\d+)"/)?.[1];
+  if(!tracks.length&&!items.length&&!notices.length&&!/class="(?:no-results|playlist-card|source-selector|category-panel|category-chip|toplist-card)|data-external-id=|暂无|没有找到|未找到|无结果|没有搜到/.test(html)){
+    throw bad('平台未返回可识别的曲库内容，请稍后重试。',502);
+  }
+  return {tracks,items:tracks.length||op==='detail'||op==='chart'?[]:items,title:op==='link'&&tracks.length?items[0]?.title:undefined,
+    warnings:notices,pages:Number(paging)||1};
+}
+
+function plan(params,items){
+  let op=params.get('op')||'search',q=(params.get('q')||'').trim();
+  const page=Number(params.get('page')||1),source=params.get('source')||'all',type=params.get('type')||'song';
+  if(!Number.isInteger(page)||page<1||page>1000)throw bad('页码无效。');
+  if(op==='search'&&/https?:\/\//i.test(q))op='link';
+  if(op==='link'){
+    const link=shareURL(q);
+    return {op,page,path:'search',sources:[link.source],args:{q:link.q,type:'song'},title:sourceNames[link.source],remotePage:true};
+  }
+  if(['category','chart','detail'].includes(op)){
+    const item=items.get(params.get('id'));
+    const expected=item&&({category:'category',chart:'chart',folder:'detail',album:'detail',playlist:'detail'})[item.type];
+    if(!item||expected!==op||item.expires<Date.now())throw bad('此项目已失效，请重新打开。',404);
+    const {source,remoteId,title}=item;
+    const [path,args]=op==='category'?['category_playlists',{source,category_id:remoteId,category_name:title}]:
+      op==='chart'?['toplist_songs',{source,toplist_id:remoteId,toplist_name:title}]:
+      [item.type==='album'?'album':'playlist',{source,id:remoteId}];
+    return {op,page,path,args,title,sources:[source],remotePage:true};
+  }
+  if(op==='search'){
+    if(!q||q.length>120||/^http|:\/\/|[\x00-\x1f]/i.test(q))throw bad('请输入有效的搜索内容。');
+    if(!['song','album','playlist'].includes(type))throw bad('搜索类型无效。');
+  }else if(!Object.hasOwn(paths,op))throw bad('不支持此操作。');
+  const allowed=support[op==='search'?type:op];
+  if(source!=='all'&&!allowed.includes(source))throw bad('该平台不支持此操作。');
+  // Skip services known to return *only* previews when a multi-source song
+  // search would discard every one of those results. Selecting one explicitly
+  // still checks the service and explains what was filtered.
+  const skipSamples=op==='search'&&type==='song'&&source==='all'&&params.get('short')!=='0';
+  const sources=source==='all'?allowed.filter(s=>!skipSamples||!['apple','spotify'].includes(s)):[source];
+  return {op,page,path:paths[op]||'search',args:op==='search'?{q,type}:{},title:titles[op]||q,sources};
+}
+
+function interleave(rows,sources){
+  if(sources.length===1)return rows;
+  const buckets=sources.map(source=>rows.filter(row=>row.source===source));
+  const mixed=[];
+  for(let i=0,max=Math.max(...buckets.map(b=>b.length));i<max;i++){
+    for(const bucket of buckets)if(bucket[i])mixed.push(bucket[i]);
+  }
+  return mixed;
+}
+
+async function load(client,request,signal){
+  const {op,args,path,sources,page,remotePage}=request;
+  const batches=remotePage?[sources]:groups.map(g=>g.filter(p=>sources.includes(p))).filter(g=>g.length);
+  const results=await Promise.allSettled(batches.map(async batch=>{
+    const timeout=batches.length>1?(op==='search'?4200:6500):15000;
+    const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+    const params=new URLSearchParams(args);
+    params.set('page',String(remotePage?page:1));
+    params.set('page_size',remotePage?(op==='category'?'60':'200'):'500');
+    if(!remotePage||op==='link')for(const source of batch)params.append('sources',source);
+    const response=await client.request(path,params,limited,{'HX-Request':'true'},15000);
+    return parse(await smallText(response,8_000_000),batch,op);
+  }));
+  signal.throwIfAborted();
+  const data=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+  if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
+  const notes=data.flatMap(d=>d.warnings);
+  results.forEach((r,i)=>{
+    if(r.status==='rejected')notes.push(batches[i].map(p=>sourceNames[p]).join('、')+' 暂时无法连接。');
+  });
+  const tracks=[...new Map(data.flatMap(d=>d.tracks).map(t=>[t.id,t])).values()];
+  const items=[...new Map(data.flatMap(d=>d.items).map(t=>[[t.source,t.type,t.remoteId||t.title].join('\n'),t])).values()];
+  if(op==='charts')items.sort((a,b)=>Number(/热歌榜|热门单曲/.test(b.title))-Number(/热歌榜|热门单曲/.test(a.title)));
+  return {tracks:interleave(tracks,sources),items:interleave(items,sources),warnings:[...new Set(notes)],title:data[0].title||request.title,pages:data[0].pages,
+    expires:Date.now()+(op==='mine'?30000:90000)};
+}
+
+export function createCatalog({getClient,remember,info}){
+  // Every map belongs to a single profile. Only transient handles leave here.
+  const items=new Map(),cache=new Map();
+  let generation=0,weight=0;
+  function reset(){generation++;items.clear();cache.clear();weight=0}
+  function browserItem(item){
+    if(!item.id)item.id=itemId();
+    const {id,type,title,source,artist,image,description,count}=item;
+    if(!items.has(id)&&items.size>=2400)items.delete(items.keys().next().value);
+    item.expires=Date.now()+1800000;
+    items.set(id,item);
+    return {id,type,title,source,artist,description,count:count>0?count:undefined,cover:image?'/api/explore-cover/'+id:''};
+  }
+  function save(key,found){
+    const size=found.tracks.length+found.items.length;
+    if(!size||size>1800)return;
+    if(cache.has(key)){weight-=cache.get(key).weight;cache.delete(key)}
+    while(cache.size>=12||weight+size>1800){
+      const oldest=cache.keys().next().value;
+      weight-=cache.get(oldest).weight;cache.delete(oldest);
+    }
+    weight+=size;found.weight=size;cache.set(key,found);
+  }
+  async function explore(params,signal=new AbortController().signal){
+    const epoch=generation;
+    const check=()=>{
+      signal.throwIfAborted();
+      if(epoch!==generation)throw bad('平台登录状态已更新，请刷新。',409);
+    };
+    check();
+    const request=plan(params,items),{op,page,remotePage}=request;
+    const client=await getClient(params);
+    check();
+    if(op==='mine'){
+      request.sources=await connectedSources(client,request.sources,signal);
+      check();
+      if(!request.sources.length)return {title:request.title,sources:[],items:[],tracks:[],warnings:[],connected:false,more:false,filtered:0};
+    }
+    const {sources}=request;
+    const key=JSON.stringify([op,sources,request.args,remotePage?page:1]);
+    let found=cache.get(key);
+    if(!found||found.expires<Date.now()){
+      found=await load(client,request,signal);
+      check();save(key,found);
+    }
+    const clean=params.get('clean')!=='0',short=params.get('short')!=='0',priority=params.get('priority');
+    const warnings=[...found.warnings];
+    const tracks=found.tracks.filter(t=>allowedTrack(t,{clean,short}));
+    const filtered=found.tracks.length-tracks.length;
+    const entries=[...found.items];
+    if(op==='search'){
+      const q=normalize(request.args.q);
+      const compare=(a,b)=>score(a,q)-score(b,q)||Number(b.source===priority)-Number(a.source===priority);
+      tracks.sort(compare);entries.sort(compare);
+    }
+    if(filtered&&!tracks.length&&short&&found.tracks.every(t=>t.preview))warnings.push('该平台仅返回试听片段，可在筛选中显示试听。');
+    const limit=op==='categories'?200:60;
+    const slice=rows=>remotePage?rows:rows.slice((page-1)*limit,page*limit);
+    const mapped=slice(tracks).map(track=>{
+      remember(track);
+      return {...info(track),preview:track.preview};
+    });
+    return {title:found.title,sources,tracks:mapped,items:slice(entries).map(browserItem),warnings,filtered,
+      more:remotePage?page<found.pages:page*limit<Math.max(tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};
+  }
+  async function cover(id,signal){
+    const item=items.get(id),epoch=generation;
+    if(!item?.image||item.expires<Date.now())throw bad('封面不可用。',404);
+    const client=await getClient(new URLSearchParams());
+    if(epoch!==generation)throw bad('封面不可用。',404);
+    const response=await client.cover(item,signal);
+    if(epoch!==generation){await response.body?.cancel();throw bad('封面不可用。',404)}
+    return response;
+  }
+  return {explore,cover,reset};
+}

@@ -1,0 +1,289 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MusicDL} from '../src/upstream.mjs';
+import {allowedTrack,createCatalog} from '../src/catalog.mjs';
+
+const signal=new AbortController().signal;
+const song=(source,id,title,duration=185,extra={},artist='Cora')=>
+  '<li class="song-card" data-id="'+id+'" data-source="'+source+'" data-name="'+title+'" data-artist="'+artist+
+  '" data-cover="https://i0.hdslb.com/pub.jpg?token=hidden" data-duration="'+duration+'" data-extra=\''+
+  JSON.stringify(extra).replaceAll('"','&#34;')+'\'></li>';
+const item=(source,id,type='playlist',title='Lake &amp; Shore')=>
+  '<button type="button" data-name="'+title+'" data-external-id="'+id+'" data-creator="Cora" data-source="'+source+
+  '" data-track-count="17" data-content-type="'+type+'" data-link="https://example.org/hidden" '+
+  'data-cover="https://y.gtimg.cn/cover.jpg?token=hidden" onclick="importCollectionFromButton(this)"></button>';
+
+function fixture(reply){
+  const calls=[],stored=[];
+  const client={
+    async request(path,params,abort){
+      const p=new URLSearchParams(params);
+      calls.push([path,p]);abort.throwIfAborted();
+      return new Response(await reply(path,p,abort));
+    },
+    async cover(t){return new Response(t.image)}
+  };
+  const catalog=createCatalog({getClient:()=>client,remember:t=>stored.push(t),
+    info:({id,title,source,artist,duration})=>({id,title,source,artist,duration})});
+  return {calls,stored,catalog,explore:(params,abort=signal)=>catalog.explore(new URLSearchParams(params),abort)};
+}
+test('version and short preview filters are independent and keep normal titles and unknown durations',()=>{
+  for(const title of ['Day (Live)','夜曲（Remix）','Day - DEMO','夜曲现场版','夜曲 (Acoustic)']){
+    assert.equal(allowedTrack({title,duration:120}),false,title);
+    assert.equal(allowedTrack({title,duration:120},{clean:false}),true,title);
+  }
+  for(const title of ['Olive','Delivery','Demon','Alive']){
+    assert.equal(allowedTrack({title,duration:60}),true,title);
+  }
+  assert.equal(allowedTrack({title:'Day',duration:0}),true);
+  assert.equal(allowedTrack({title:'Day',duration:59}),false);
+  assert.equal(allowedTrack({title:'Day',duration:59},{short:false}),true);
+  assert.equal(allowedTrack({title:'Day',duration:210,preview:true}),false);
+});
+test('a source search ranks the exact title first, filters previews, preserves only resolver identifiers',async()=>{
+  const {calls,stored,explore}=fixture(()=>song('migu','3|2|ZQ','Falling Into You')+
+    song('migu','4|2|ZQ','Falling',180,{copyright_id:'a12',content_id:4,format_type:'ZQ',resource_type:'2',url:'hidden',access_token:'hidden'})+
+    song('migu','5|2|ZQ','Falling - Live')+song('migu','6|2|ZQ','Falling',222,{preview_only:'true'})+
+    song('migu','7|2|ZQ','Falling',30));
+  const result=await explore({op:'search',source:'migu',q:' Falling '});
+  assert.equal(calls[0][0],'search');assert.deepEqual(calls[0][1].getAll('sources'),['migu']);
+  assert.equal(calls[0][1].get('q'),'Falling');
+  assert.deepEqual(result.tracks.map(t=>t.title),['Falling','Falling Into You']);
+  assert.equal(result.filtered,3);assert.equal(stored.length,2);
+  assert.deepEqual(stored[0].extra,{copyright_id:'a12',content_id:'4',format_type:'ZQ',resource_type:'2'});
+  assert.equal(stored[0].image,'https://i0.hdslb.com/pub.jpg');assert(!JSON.stringify(result).includes('hidden'));
+  const all=await explore({op:'search',source:'migu',q:'Falling',clean:'0',short:'0'});
+  assert.equal(all.tracks.length,5);assert.equal(all.tracks.filter(t=>t.preview).length,1);
+});
+test('Spotify outages and official preview-only results are not confused with zero matches',async()=>{
+  const down=fixture(()=>'<div class="error-msg"><i></i>搜索失败: Spotify: anonymous Web Player unavailable https://example.org/hidden</div>');
+  const a=await down.explore({op:'search',source:'spotify',q:'Lake'});
+  assert.match(a.warnings.join(' '),/Spotify.*Web Player/);assert(!JSON.stringify(a).includes('hidden'));
+  for(const source of ['spotify','apple']){
+    const f=fixture(()=>song(source,'42','Lake',210));
+    const result=await f.explore({op:'search',source,q:'Lake'});
+    assert.equal(result.filtered,1);assert.equal(result.tracks.length,0);
+    assert.match(result.warnings.join(' '),/试听/);
+    const visible=await f.explore({op:'search',source,q:'Lake',short:'0'});
+    assert.equal(visible.tracks[0].preview,true);
+  }
+});
+test('requested audio quality is mapped only to a supported tier and kept separate from stream observations',async()=>{
+  const tiers={apple:'preview',spotify:'preview',qq:'lossless',kuwo:'hires',migu:'hires',fivesing:'high',jamendo:'lossless',qianqian:'lossless',joox:'lossless',bilibili:'hires'};
+  for(const [source,quality] of Object.entries(tiers)){
+    const client=new MusicDL('http://localhost/music','',{quality:'hires',fallback:false,short:false});
+    const track={source,id:'test',remoteId:'id',duration:200,title:'Lake',artist:'Cora'};
+    client.request=async(path,p)=>{
+      assert.equal(path,'download');assert.equal(p.quality,quality,source);
+      return new Response('x',{headers:{'content-type':'audio/mpeg','content-length':'1'}});
+    };
+    await (await client.stream(track,undefined,signal)).text();
+    const data=client.details(track);assert.equal(data.requestedQuality,'hires');
+    assert.equal(data.selectedQuality,quality);assert.equal(data.format,'MP3');
+    assert.equal(data.preview,quality==='preview');
+  }
+});
+
+test('only native complete attachments can be downloaded and partial/error bodies are cancelled',async()=>{
+  const t={id:'s-1',source:'netease',title:'Lake',artist:'Cora',duration:215,remoteId:'99',extra:{}};
+  const client=new MusicDL('http://localhost/music','',{quality:'high'});
+  const headers={'content-disposition':'attachment; filename="track.mp3"','content-type':'audio/mpeg','content-length':'1'};
+  let calls=0,cancelled=0,reply;
+  client.request=async(path,p,abort,requestHeaders)=>{
+    calls++;assert.equal(path,'download');assert.equal(p.id,'99');assert.equal(p.source,'netease');
+    assert(!p.stream&&!p.save_local&&!p.save&&!requestHeaders?.range);
+    return reply();
+  };
+  assert.equal(await client.canDownload({...t,source:'apple'},signal),false);
+  assert.equal(await client.canDownload({...t,source:'spotify'},signal),false);
+  await assert.rejects(client.download({...t,preview:true},signal),{status:403});
+  await assert.rejects(client.download({...t,source:'local'},signal),{status:403});
+  assert.equal(calls,0);
+  const invalid=[
+    {headers:{...headers,'content-type':'text/html'}},
+    {headers:{...headers,'content-range':'bytes 0-0/2'}},
+    {headers:{...headers,'content-disposition':'inline'}},
+    {headers:{...headers,'content-length':'0'}},
+    {headers:{...headers,'x-content-duration':'30'}},
+    {headers,status:206}
+  ];
+  for(const init of invalid){
+    reply=()=>new Response(new ReadableStream({start(c){c.enqueue(Uint8Array.of(1))},cancel(){cancelled++}}),init);
+    await assert.rejects(client.download(t,signal),{status:403});
+  }
+  assert.equal(cancelled,invalid.length);
+  reply=()=>new Response('x',{headers});
+  assert.equal(await (await client.download(t,signal)).text(),'x');
+  assert.equal(calls,invalid.length+1);
+});
+test('soda download requires an explicit successful non-preview inspection and never returns a signed link',async()=>{
+  const client=new MusicDL('http://localhost/music','');
+  const t={id:'s-1',source:'soda',remoteId:'123',title:'Lake',duration:200};
+  const paths=[];
+  client.request=async path=>{
+    paths.push(path);return Response.json({valid:true,preview_only:true,url:'https://example.org/hidden'});
+  };
+  await assert.rejects(client.download(t,signal),{status:403});assert.deepEqual(paths,['inspect']);
+});
+test('a measured short MP4 sample is rejected by default or marked as a preview when explicitly shown',async()=>{
+  const t={id:'s-1',source:'qq',remoteId:'123',title:'Lake',duration:190};
+  const body=Buffer.alloc(72);body.write('ftyp',4);body.writeUInt32BE(48,24);
+  body.write('mvhd',28);body.writeUInt32BE(1000,44);body.writeUInt32BE(30000,48);
+  for(const short of [false,true]){
+    const client=new MusicDL('http://localhost/music','',{short,fallback:false});
+    client.request=async()=>new Response(body,{headers:{'content-type':'audio/mp4'}});
+    if(short)await assert.rejects(client.stream(t,undefined,signal));
+    else{
+      const stream=await client.stream(t,undefined,signal);
+      assert.deepEqual(Buffer.from(await stream.arrayBuffer()),body);
+      assert.equal(client.details(t).preview,true);assert.equal(client.details(t).observedDuration,30);
+      assert.equal(await client.canDownload(t,signal),false);
+    }
+  }
+});
+
+test('playlist and album search expose opaque per-account handles, safe covers and complete detail pagination',async()=>{
+  for(const type of ['playlist','album']){
+    const f=fixture((path,p)=>{
+      if(path==='search')return item('qq','secret-id',type);
+      assert.equal(path,type);assert.equal(p.get('source'),'qq');assert.equal(p.get('id'),'secret-id');
+      assert.equal(p.get('page_size'),'200');
+      return song('qq','x'+p.get('page'),'Lake')+'<div class="pagination-bar" data-current-page="'+p.get('page')+'" data-total-pages="2">';
+    });
+    const result=await f.explore({op:'search',q:'Lake',type,source:'qq'});
+    assert.equal(result.items.length,1);
+    const entry=result.items[0];assert.equal(entry.type,type);assert.equal(entry.count,17);
+    assert.equal(entry.title,'Lake & Shore');assert.equal(entry.cover,'/api/explore-cover/'+entry.id);
+    assert.doesNotMatch(JSON.stringify(result),/secret-id|hidden|https?:\/\//);
+    const other=fixture(()=>assert.fail('no cross-account requests allowed'));
+    await assert.rejects(other.explore({op:'detail',id:entry.id}),{status:404});
+    await assert.rejects(other.catalog.cover(entry.id,signal),{status:404});
+    assert.equal(await (await f.catalog.cover(entry.id,signal)).text(),'https://y.gtimg.cn/cover.jpg');
+    const a=await f.explore({op:'detail',id:entry.id});
+    assert.equal(a.tracks.length,1);assert.equal(a.more,true);assert.equal(a.title,'Lake & Shore');
+    const b=await f.explore({op:'detail',id:entry.id,page:2});
+    assert.notEqual(b.tracks[0].id,a.tracks[0].id);assert.equal(b.more,false);
+    f.catalog.reset();
+    await assert.rejects(f.explore({op:'detail',id:entry.id}),{status:404});
+    await assert.rejects(f.catalog.cover(entry.id,signal),{status:404});
+  }
+});
+test('categories, all category, official chart and account playlists follow only the expected upstream routes',async()=>{
+  const f=fixture((path,p)=>{
+    switch(path){
+      case 'cookies':return JSON.stringify({bilibili:'private-session'});
+      case 'playlist_categories':return '<a class="category-chip is-hot" href="/music/category_playlists?category_name=Pop&amp;source=netease&amp;category_id=13"></a>'+
+        '<a class="category-chip" href="/music/category_playlists?category_name=All&amp;source=netease"></a>';
+      case 'category_playlists':assert.equal(p.get('source'),'netease');return item('netease','998');
+      case 'toplists':return '<a class="toplist-card" href="/music/toplist_songs?source=apple&amp;toplist_id=most-played%3Asongs%3Acn&amp;toplist_name=Top+50&amp;track_count=50&amp;cover=https%3A%2F%2Fi.mzstatic.com%2Ffoo.jpg&amp;link=https%3A%2F%2Fhidden.test"></a>';
+      case 'toplist_songs':assert.equal(p.get('toplist_id'),'most-played:songs:cn');assert.equal(p.has('link'),false);return song('apple','99','Lake');
+      case 'recommend':return item('netease','77');
+      case 'user_playlists':return p.getAll('sources').includes('bilibili')?item('bilibili','fav:53'):'<div class="category-panel"></div>';
+      case 'playlist':assert.equal(p.get('id'),'fav:53');return song('bilibili','BV1a2C|45','Part one',92,{cid:'45',bvid:'BV1a2C'});
+      default:assert.fail(path);
+    }
+  });
+  const categories=await f.explore({op:'categories',source:'netease'});
+  assert.equal(categories.items.length,2);
+  for(const [i,item] of categories.items.entries()){
+    assert.equal(item.type,'category');assert.equal((await f.explore({op:'category',id:item.id})).items[0].type,'playlist');
+    assert.equal(f.calls.at(-1)[1].get('category_id'),i===0?'13':'');
+  }
+  const charts=await f.explore({op:'charts',source:'apple'}),chart=charts.items[0];
+  assert.equal(chart.title,'Top 50');assert.equal(chart.type,'chart');assert.equal(chart.count,50);
+  assert(!JSON.stringify(charts).includes('hidden'));
+  const top=await f.explore({op:'chart',id:chart.id,short:0});assert.equal(top.tracks[0].title,'Lake');
+  assert.equal((await f.explore({op:'recommend',source:'netease'})).items[0].source,'netease');
+  const mine=await f.explore({op:'mine',source:'all'});
+  assert.equal(mine.items[0].type,'folder');assert.equal(mine.items[0].source,'bilibili');
+  const detail=await f.explore({op:'detail',id:mine.items[0].id});assert.equal(detail.tracks[0].title,'Part one');
+  assert.deepEqual(f.stored.at(-1).extra,{cid:'45',bvid:'BV1a2C'});
+  await assert.rejects(f.explore({op:'chart',id:mine.items[0].id}),{status:404});
+});
+test('pasted shares open public folders or tracks, reject arbitrary and nested URLs before upstream',async()=>{
+  const f=fixture((path,p)=>{
+    assert.equal(path,'search');assert.equal(p.get('type'),'song');
+    const url=new URL(p.get('q'));
+    if(url.hostname==='space.bilibili.com'&&!url.search)return item('bilibili','fav:1');
+    if(url.hostname==='music.163.com')return song('netease','8','Lake');
+    return song('bilibili','BV1a2C|45','Part one',92,{cid:45,bvid:'BV1a2C'});
+  });
+  const folders=await f.explore({op:'link',q:'分享 https://space.bilibili.com/123。'});
+  assert.equal(folders.items[0].type,'folder');
+  const tracks=await f.explore({op:'link',q:'https://space.bilibili.com/123/favlist?fid=456'});
+  assert.equal(tracks.tracks[0].source,'bilibili');
+  assert.equal((await f.explore({op:'search',q:'https://music.163.com/#/album?id=123'})).tracks[0].source,'netease');
+  for(const q of ['http://127.0.0.1/admin','https://music.163.com.evil.test/123','https://not-a-host.test/?q=qq.com',
+    'https://user@y.qq.com/album/1','https://y.qq.com:8443/playlist/73','https://music.163.com/?r=https%3A%2F%2Fexample.org',
+    'https://open.spotify.com/track/x?access_token=hidden','https://evil.test/xxxhttps://y.qq.com/song/7','file:///etc/passwd','https://space.bilibili.com/12/favlist?fid=abc']){
+    await assert.rejects(f.explore({op:'link',q}),{status:400},q);
+  }
+  assert.equal(f.calls.length,3);
+});
+test('a reset during an upstream call invalidates all results and prevents late profile writes',async()=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers(),f=fixture(async()=>{started.resolve();await gate.promise;return song('qq','id','Lake')});
+  const pending=f.explore({op:'search',q:'Lake',source:'qq'});
+  await started.promise;f.catalog.reset();gate.resolve();
+  await assert.rejects(pending,{status:409});assert.deepEqual(f.stored,[]);
+});
+test('unsupported providers and invalid pages are rejected without contacting the service',async()=>{
+  const f=fixture(()=>assert.fail('must not be called'));
+  for(const params of [{op:'mine',source:'kuwo'},{op:'charts',source:'jamendo'},{op:'search',source:'local',q:'test'},
+    {op:'search',source:'bilibili',type:'album',q:'test'},{op:'search',q:'x',page:-1},{op:'search',q:'x',page:1.5},{op:'__proto__'}]){
+    await assert.rejects(f.explore(params),{status:400});
+  }
+  assert.equal(f.calls.length,0);
+});
+test('mine consults only this account and Spotify catalog credentials alone never authorize personal playlists',async()=>{
+  const config={spotify:JSON.stringify({client_id:'abc',client_secret:'hidden'})};
+  const f=fixture((path,p)=>{
+    if(path==='cookies')return JSON.stringify(config);
+    assert.equal(path,'user_playlists');assert.deepEqual(p.getAll('sources'),['spotify']);
+    return item('spotify','888');
+  });
+  const empty=await f.explore({op:'mine',source:'all'});
+  assert.equal(empty.connected,false);assert.deepEqual(empty.items,[]);assert.equal(f.calls.length,1);
+  config.spotify=JSON.stringify({access_token:'hidden'});f.catalog.reset();
+  const active=await f.explore({op:'mine',source:'all'});
+  assert.equal(active.connected,true);assert.equal(active.items.length,1);assert(!JSON.stringify(active).includes('hidden'));
+});
+
+test('aggregated search distributes equal matches across sources and avoids preview-only calls while the filter is on',async()=>{
+  const f=fixture((path,p)=>p.getAll('sources').map(source=>
+    Array.from({length:12},(_,i)=>song(source,String(i),'Lake')).join('')).join(''));
+  const query={op:'search',q:'Lake',source:'all'};
+  const first=await f.explore(query);
+  assert.equal(first.more,true);assert.equal(first.tracks.length,60);
+  const sources=f.calls.flatMap(([,p])=>p.getAll('sources'));
+  assert(!sources.includes('apple')&&!sources.includes('spotify'));
+  assert.equal(new Set(first.tracks.slice(0,sources.length).map(t=>t.source)).size,sources.length);
+  const count=f.calls.length;
+  const next=await f.explore({...query,page:2});assert.equal(f.calls.length,count);
+  assert.equal(new Set([...first.tracks,...next.tracks].map(t=>t.id)).size,120);
+  const preferred=await f.explore({...query,priority:'bilibili'});assert.equal(preferred.tracks[0].source,'bilibili');
+  const previews=await f.explore({...query,short:0});
+  assert(previews.tracks.some(t=>t.source==='apple'));assert(previews.tracks.some(t=>t.source==='spotify'));
+});
+test('all charts include different services on page one, regardless of each platform’s list length',async()=>{
+  const f=fixture((path,p)=>p.getAll('sources').map(source=>
+    Array.from({length:70},(_,i)=>'<a class="toplist-card" href="/music/toplist_songs?source='+source+
+      '&amp;toplist_name=List'+i+'&amp;toplist_id='+i+'"></a>').join('')).join(''));
+  const result=await f.explore({op:'charts',source:'all'});
+  assert.equal(new Set(result.items.slice(0,8).map(t=>t.source)).size,8);assert(result.more);
+});
+test('a slow Spotify connection never discards Apple albums or reports an empty search',async()=>{
+  const f=fixture((path,p)=>{
+    const names=p.getAll('sources');
+    if(names.includes('spotify'))throw Error('hidden connection info');
+    return names.map(source=>item(source,'8','album')).join('');
+  });
+  const r=await f.explore({op:'search',q:'Lake',type:'album'});
+  assert(r.items.some(t=>t.source==='apple'));assert.match(r.warnings.join(' '),/Spotify/);
+  assert(!JSON.stringify(r).includes('hidden'));
+});
+test('a detail page with no playable tracks never links back to itself',async()=>{
+  const f=fixture(()=>item('qq','abc'));
+  const {items}=await f.explore({op:'search',type:'playlist',source:'qq',q:'Lake'});
+  const detail=await f.explore({op:'detail',id:items[0].id});
+  assert.deepEqual(detail.tracks,[]);assert.deepEqual(detail.items,[]);
+});
