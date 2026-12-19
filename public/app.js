@@ -24,11 +24,11 @@ function toast(text){
   noticeTimer=setTimeout(()=>$('notice').hidden=true,3500);
 }
 // settings module
-let expiry,leaving=false;
+let expiry,leaving=false,afterLogin='';
 function clearSession(){
   if(leaving)return;
   disposeQR();stopMedia();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
-  audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
+  audio.onseeked=audio.onloadedmetadata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   clearTimeout(expiry);db.clear();library=[];queue=[];results=[];current=null;
@@ -54,7 +54,7 @@ async function request(path,data,raw){
   const json=await r.json();
   if(!r.ok){
     if(r.status===401&&owner)clearSession();
-    throw Error(json.error||'连接失败');
+    throw Object.assign(Error(json.error||'连接失败'),{status:r.status});
   }
   return json;
 }
@@ -87,6 +87,7 @@ function shell(){
     `<button class="profile" data-do="account" aria-label="${owner?'站主菜单':'站主登录'}"><span>${owner?'D':icon('user',17)}</span><b>${owner?'Donson':'登录'}</b></button>`;
 }
 function go(target,add=true){
+  afterLogin='';
   closePanels();if(add&&trail[at]!==target){trail=trail.slice(0,at+1);trail.push(target);at++}
   const hash=target==='settings'?'#settings'+(settingsTab==='playback'?'':'/'+settingsTab):'';
   if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash);
@@ -178,20 +179,37 @@ function controlButtons(){
 function paint(el){el.style.setProperty('--pct',100*el.value/el.max+'%')}
 function progress(){
   const duration=Number.isFinite(audio.duration)&&audio.src?audio.duration:current?.duration||0;
-  $('duration').textContent=fmt(duration);$('elapsed').textContent=fmt(audio.currentTime);
-  if(!$('seek').matches(':active'))$('seek').value=duration?1000*audio.currentTime/duration:0;
-  $('seek').setAttribute('aria-valuetext',fmt(audio.currentTime)+' / '+fmt(duration));paint($('seek'));
+  const position=playbackPosition();
+  $('duration').textContent=fmt(duration);$('elapsed').textContent=fmt(position);
+  if(!$('seek').matches(':active'))$('seek').value=duration?1000*position/duration:0;
+  $('seek').setAttribute('aria-valuetext',fmt(position)+' / '+fmt(duration));paint($('seek'));
   if(!$('stage').hidden)syncLyrics();
 }
-let playParams='',delegated=false,resumePosition=0,wantPlayback=false;
+let playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
+function playbackPosition(){
+  if(resumePosition!==null)return resumePosition;
+  return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
+}
+function requestSeek(position){
+  resumePosition=Math.max(0,position);
+  if(audio.readyState>=1&&Number.isFinite(audio.duration)){
+    const target=Math.max(0,Math.min(resumePosition,audio.duration-.05));
+    audio.currentTime=target;
+    if(!audio.seeking){lastPosition=target;resumePosition=null}
+  }
+}
 function pauseAudio(){wantPlayback=false;audio.pause()}
 function loadRendition(src){
   audio.src=src;
   if(wantPlayback)startAudio();
   else{audio.preload='metadata';audio.load()}
 }
+function retryRendition(src){
+  loadRendition(src);
+  if(!$('stage').hidden)loadLyrics();
+}
 function stopMedia(){
-  playKey++;lyricKey++;delegated=false;
+  playKey++;lyricKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';
   pauseAudio();audio.removeAttribute('src');audio.load();playingDetails=null;
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   updateStream();
@@ -203,7 +221,7 @@ function play(id,group,opts={}){
   current=get(id);switched=false;failedOnce=false;playKey++;
   playingDetails=null;delegated=false;
   if(!opts.keepQuality)temporaryQuality='';
-  playParams=mediaQuery(current);resumePosition=opts.position||0;
+  playParams=mediaQuery(current);resumePosition=opts.position??null;lastPosition=resumePosition||0;
   wantPlayback=!opts.paused;
   loadRendition('/api/audio/'+id+playParams);
   player();if(view!=='settings')render();else updateStream();
@@ -215,11 +233,13 @@ function play(id,group,opts={}){
 }
 async function startAudio(){
   wantPlayback=true;
-  try{await audio.play()}catch(e){if(e.name==='NotAllowedError')toast('请点一下播放按钮继续')}
+  const key=playKey;
+  try{await audio.play()}catch(e){if(key===playKey&&e.name==='NotAllowedError'){wantPlayback=false;toast('请点一下播放按钮继续')}}
 }
 function toggle(){
   if(!current)return;
-  if(!audio.getAttribute('src')||audio.error)return play(current.id);
+  if(audio.error)return play(current.id,null,{position:playbackPosition(),keepQuality:true});
+  if(!audio.getAttribute('src'))return play(current.id,null,{keepQuality:true});
   if(audio.paused)startAudio();else pauseAudio();
 }
 function step(dir,ended=false){
@@ -232,8 +252,12 @@ function step(dir,ended=false){
   play(queue[(n+queue.length)%queue.length]);
 }
 audio.onloadedmetadata=()=>{
-  if(resumePosition&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resumePosition,audio.duration-.1);
-  resumePosition=0;updateStream();if(!wantPlayback)loadDetails();
+  if(resumePosition!==null)requestSeek(resumePosition);
+  updateStream();if(!wantPlayback)loadDetails();
+};
+audio.onseeked=()=>{
+  if(audio.readyState<1||audio.seeking||audio.error)return;
+  lastPosition=audio.currentTime;resumePosition=null;progress();
 };
 audio.onplay=audio.onpause=()=>{controlButtons();document.body.classList.toggle('playing',!audio.paused)};
 audio.onplaying=()=>{
@@ -258,7 +282,9 @@ async function loadDetails(){
 };
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
-  const attempt=playKey;
+  resumePosition=playbackPosition();
+  const attempt=++playKey;
+  playingDetails=null;switched=false;lyricKey++;updateStream();
   let failedSource;
   if(owner&&current.id.startsWith('s-')){
     try{
@@ -274,25 +300,30 @@ audio.onerror=async()=>{
     try{
       const {grant}=await request('delegate'+playParams,{id:current.id});
       if(attempt!==playKey)return;
-      loadRendition('/api/audio/'+current.id+playParams+'&grant='+grant);return;
+      retryRendition('/api/audio/'+current.id+playParams+'&grant='+grant);return;
     }catch{if(attempt!==playKey)return}
   }
   if(owner&&current.id.startsWith('s-')&&prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
     failedOnce=true;delegated=false;
     playParams+='&retry='+(failedSource||current.source);
-    loadRendition('/api/audio/'+current.id+playParams);return;
+    retryRendition('/api/audio/'+current.id+playParams);return;
   }
   toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
   controlButtons();
 };
 audio.onended=()=>{if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}step(1,true)};
-audio.ontimeupdate=audio.ondurationchange=progress;
+audio.ontimeupdate=()=>{
+  if(audio.readyState>=1&&!audio.error&&!audio.seeking&&resumePosition===null)lastPosition=audio.currentTime;
+  progress();
+};
+audio.ondurationchange=progress;
 $('seek').oninput=e=>{
   if(!current)return;
   const ratio=e.target.value/1000;paint(e.target);
   if(!audio.getAttribute('src'))play(current.id);
-  if(Number.isFinite(audio.duration))audio.currentTime=audio.duration*ratio;
-  else {const key=playKey;audio.addEventListener('loadedmetadata',()=>{if(key===playKey)audio.currentTime=audio.duration*ratio},{once:true})}
+  if(Number.isFinite(audio.duration))requestSeek(audio.duration*ratio);
+  else if(current.duration)requestSeek(current.duration*ratio);
+  else {const key=playKey;audio.addEventListener('loadedmetadata',()=>{if(key===playKey)requestSeek(audio.duration*ratio)},{once:true})}
   scrollUntil=0;
 };
 $('tools').oninput=e=>{
@@ -341,7 +372,7 @@ async function loadLyrics(){
 }
 function syncLyrics(force=false){
   if(!verses.length)return;
-  let index=verses.findLastIndex(x=>x.time<=audio.currentTime+.12+prefs.offset);index=Math.max(index,0);
+  let index=verses.findLastIndex(x=>x.time<=playbackPosition()+.12+prefs.offset);index=Math.max(index,0);
   if(!force&&index===activeLine)return;
   activeLine=index;
   const v=$('verses'),el=v.children[index];
@@ -414,7 +445,12 @@ function upload(){
 async function submit(e){
   e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));const submit=f.querySelector('button');submit.disabled=true;
   try{
-    if(f.id==='login'){await request('login',fields);modal.close();await refresh();toast('已登录，可以在线搜歌了')}
+    if(f.id==='login'){
+      const target=afterLogin;
+      await request('login',fields);modal.close();await refresh();
+      if(owner&&target==='accounts')showPreferences('accounts');
+      else toast('已登录，可以在线搜歌了');
+    }
     if(f.id==='newList'&&fields.name.trim()){
       const track=f.dataset.track;
       await updateList({name:fields.name.trim()});
@@ -482,7 +518,7 @@ async function action(code){
   case 'line':{
     const time=Math.max(0,verses[Number(id)].time-prefs.offset);scrollUntil=0;
     if(!audio.getAttribute('src'))play(current.id);
-    audio.currentTime=time;syncLyrics(true);if(audio.paused)startAudio();break}
+    requestSeek(time);syncLyrics(true);if(audio.paused)startAudio();break}
   case 'like':await like(id);break;
   case 'more':more(id);break;
   case 'save':await change(id,'save');toast('已加入私人曲库');break;
@@ -551,7 +587,11 @@ if('mediaSession' in navigator){
 }
 function openSettingsLink(){
   const match=location.hash.match(/^#settings(?:\/(appearance|accounts))?$/);
-  if(match)showPreferences(match[1]==='accounts'&&!owner?'playback':match[1]||'playback');
+  if(match?.[1]==='accounts'&&!owner){
+    afterLogin='accounts';login();return;
+  }
+  if(match)showPreferences(match[1]||'playback');
+  else if(view==='settings')go('home');
 }
 window.addEventListener('hashchange',openSettingsLink);
 refresh().then(openSettingsLink).catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});

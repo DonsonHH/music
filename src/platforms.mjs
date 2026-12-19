@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import qr from './vendor/qrcode.cjs';
 import {smallText} from './upstream.mjs';
 import {qualities} from './sources.mjs';
@@ -28,27 +28,51 @@ async function qrImage(data,source,signal){
   return code.createDataURL(6,24);
 }
 
-export function platformAccess(ownerPool){
+export function platformAccess(ownerPool,onBindingChange=()=>{}){
   const pending=new Map(),busy=new Set(),lastStart=new Map();
+  const revisions=new Map();
+  function revision(name,value){
+    const fingerprint=createHash('sha256').update(value||'').digest('hex');
+    if(revisions.get(name)?.fingerprint!==fingerprint){
+      revisions.set(name,{fingerprint,id:randomBytes(12).toString('hex')});
+    }
+    return revisions.get(name).id;
+  }
   const client=()=>ownerPool.get(new URLSearchParams());
   async function api(path,signal,{query={},body,ms=15000}={}){
     const resp=await client().request(path,query,AbortSignal.any([signal,AbortSignal.timeout(ms)]),{},ms,body);
     return JSON.parse(await smallText(resp,650000));
   }
   const credentials=signal=>api('cookies',signal);
+  function invalidate(){ownerPool.reset();onBindingChange()}
   async function describe(signal,probe){
-    const bindings=await credentials(signal);
+    let bindings=await credentials(signal);
     let settings;
-    if(probe)settings=await api('settings',signal,{ms:26000});
+    if(probe){
+      try{settings=await api('settings',signal,{ms:26000})}
+      catch{signal.throwIfAborted()}
+      const latest=await credentials(signal);
+      if(providers.some(name=>latest[name]!==bindings[name]))settings=null;
+      bindings=latest;
+    }
     const platforms={};
     for(const name of [...providers,'kuwo']){
       const bound=providers.includes(name)&&!!bindings[name]?.trim();
       const warning=String(settings?.audioQualityWarnings?.[name]||'');
       const expired=bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
       const tiers=(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
-      platforms[name]={bound,expired,warning:!!warning,tiers};
+      platforms[name]={bound,expired,warning:!!warning,tiers,revision:revision(name,bindings[name])};
     }
-    return {platforms,checked:probe};
+    return {platforms,checked:!!settings};
+  }
+  async function restore(name,before){
+    // Recovery must outlive the browser request, including a cancelled poll.
+    const cleanup=AbortSignal.timeout(12000);
+    const after=(await credentials(cleanup))[name]||'';
+    if(after===before)return;
+    invalidate();
+    await api('cookies',cleanup,{body:{[name]:before}});
+    if(((await credentials(cleanup))[name]||'')!==before)throw Error('restore failed');
   }
   function forget(sid){
     for(const [src,item] of pending)if(item.sid===sid)pending.delete(src);
@@ -73,9 +97,9 @@ export function platformAccess(ownerPool){
     try{
       if(action==='disconnect'){
         pending.delete(name);
-        await api('cookies',signal,{body:{[name]:''}});
-        ownerPool.reset();
-        if((await credentials(signal))[name]?.trim())error(502,'未能清除平台连接');
+        const tx=AbortSignal.timeout(22000);
+        try{await api('cookies',tx,{body:{[name]:''}})}finally{invalidate()}
+        if((await credentials(tx))[name]?.trim())error(502,'未能清除平台连接');
         return {status:'disconnected'};
       }
       if(action==='start'){
@@ -99,21 +123,30 @@ export function platformAccess(ownerPool){
       const before=(await credentials(signal))[name]||'';
       const current=()=>valid()&&pending.get(name)===item&&item.expires>Date.now();
       if(!current())error(404,'授权已取消');
-      const tx=AbortSignal.timeout(55000);
-      const result=await api('qr_login/'+source,tx,{query:{key:item.key},ms:40000});
-      const status=['success','scanned','waiting','expired','failed'].includes(result.status)?result.status:'failed';
-      if(status==='success'){
-        ownerPool.reset();
-        const after=(await credentials(tx))[name]||'';
-        if(!current()&&after!==before){
-          await api('cookies',tx,{body:{[name]:before}});
-          if(((await credentials(tx))[name]||'')!==before)error(502,'未能恢复原授权，请检查连接');
+      try{
+        const tx=AbortSignal.timeout(52000);
+        const result=await api('qr_login/'+source,tx,{query:{key:item.key},ms:40000});
+        if(!current())error(404,'授权已取消');
+        if(['waiting','scanned'].includes(result.status))return {status:result.status};
+        if(result.status==='success'){
+          const after=(await credentials(tx))[name]||'';
+          if(!current())error(404,'授权已取消');
+          const saved=String(result.extra?.cookie_saved)==='true';
+          if(after.trim()&&(after!==before||saved)){
+            invalidate();pending.delete(name);
+            return {status:'success'};
+          }
         }
-        if(!after.trim()){pending.delete(name);return {status:'failed'}}
+        pending.delete(name);
+        await restore(name,before);
+        return {status:result.status==='expired'?'expired':'failed'};
+      }catch(e){
+        pending.delete(name);
+        try{await restore(name,before)}
+        catch{error(502,'未能确认原授权状态，请重新检查平台连接')}
+        if(e.status===404)throw e;
+        error(502,'授权结果未确认，请刷新二维码');
       }
-      if(!current())error(404,'授权已取消');
-      if(['success','expired','failed'].includes(status))pending.delete(name);
-      return {status};
     }finally{busy.delete(name)}
   }
   return {handle,forget};

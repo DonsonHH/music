@@ -2,15 +2,13 @@ import {createServer} from 'node:http';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {createWriteStream,readFileSync,writeFileSync,renameSync,mkdirSync,existsSync,realpathSync} from 'node:fs';
-import {unlink,rename} from 'node:fs/promises';
-import {join,dirname} from 'node:path';
+import {unlink,rename,stat} from 'node:fs/promises';
+import {join,dirname,extname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import {relay} from './src/upstream.mjs';
 import {sources} from './src/sources.mjs';
 import {platformAccess} from './src/platforms.mjs';
-import {stat} from 'node:fs/promises';
-import {extname} from 'node:path';
 import {selections} from './src/selections.mjs';
 import {buildPage} from './src/page.mjs';
 import {sendFile,validAudio,mp3Duration} from './src/files.mjs';
@@ -37,7 +35,7 @@ function ownerKey(folder){
 }
 const digest=s=>createHash('sha256').update(s).digest();
 export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'private'),password=process.env.MUSIC_PASSWORD,
-  username=process.env.MUSIC_USERNAME||'owner',
+  username=process.env.MUSIC_USERNAME||'owner',sessionMs=43200000,
   passwordDigest=process.env.MUSIC_PASSWORD_SHA256,
   ownerUpstream=process.env.MUSIC_OWNER_DL_URL||'http://127.0.0.1:37784/music',
   ownerSocket=process.env.MUSIC_OWNER_SOCKET||'',ownerSession=process.env.MUSIC_OWNER_DL_SESSION||'',
@@ -50,13 +48,19 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
   const account=digest(username);
   const pools=sources({upstream,ownerUpstream,ownerSocket,ownerSession});
-  const accounts=platformAccess(pools.owner);
+  const activePrivateMedia=new Set();
   const servePage=buildPage(root);
-  const sessions=new Map(),hits=new Map(),failed=new Map(),activeRequests=new Map(),grants=new Map();
+  const sessions=new Map(),hits=new Map(),failed=new Map(),activeRequests=new Map(),grants=new Map(),expiryTimers=new Map();
+  const accounts=platformAccess(pools.owner,()=>{
+    for(const [key,g] of grants)if(g.id.startsWith('s-'))grants.delete(key);
+    for(const ctl of activePrivateMedia)ctl.abort();
+    activePrivateMedia.clear();
+  });
   const peer=req=>origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
   let searches=0;
   function signOut(id){
     if(!id)return;
+    clearTimeout(expiryTimers.get(id));expiryTimers.delete(id);
     sessions.delete(id);accounts.forget(id);
     for(const [key,grant] of grants)if(grant.session===id)grants.delete(key);
     for(const c of activeRequests.get(id)||[])c.abort();
@@ -133,7 +137,9 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         failed.delete(ip);
         const id=token();
         for(const [key,expires] of sessions)if(expires<=Date.now())signOut(key);
-        signOut(sid);sessions.set(id,Date.now()+43200000);setSession(id,43200);return json(res,{ok:true});
+        signOut(sid);sessions.set(id,Date.now()+sessionMs);
+        expiryTimers.set(id,setTimeout(()=>signOut(id),sessionMs).unref());
+        setSession(id,Math.ceil(sessionMs/1000));return json(res,{ok:true});
       }
       if(write&&path==='/api/logout'){signOut(sid);setSession('',0);return json(res,{ok:true})}
       const pool=owner&&params.get('scope')!=='guest'?pools.owner:pools.guest;
@@ -143,13 +149,19 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         activeRequests.set(sid,requests);requests.add(controller);
         res.once('close',()=>{requests.delete(controller);if(!requests.size)activeRequests.delete(sid)});
       }
+      const sessionValid=()=>!signal.aborted&&(sessions.get(sid)||0)>Date.now();
+      function requireOwner(){if(!sessionValid())fail(401,'登录已结束')}
+      async function readChange(limit){
+        requireOwner();
+        const data=await body(req,limit);requireOwner();
+        return data;
+      }
       if(path==='/api/platform'){
         if(!owner)fail(401,'请先登录');
         if(!write)fail(405,'请使用站主设置');
-        const data=await body(req,2048);
-        const valid=()=>!signal.aborted&&(sessions.get(sid)||0)>Date.now();
-        const result=await accounts.handle(data,sid,signal,valid);
-        if(!valid())fail(401,'登录已结束');
+        const data=await readChange(2048);
+        const result=await accounts.handle(data,sid,signal,sessionValid);
+        requireOwner();
         return json(res,result);
       }
       if(!write&&path==='/api/search'){
@@ -164,6 +176,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         searches++;
         let found;
         try{found=await pools.owner.get(params).search(q,signal)}finally{searches--}
+        requireOwner();
         for(const t of found){hits.delete(t.id);hits.set(t.id,t)}
         while(hits.size>1600)hits.delete(hits.keys().next().value);
         return json(res,found.map(t=>info(state.tracks[t.id]||t,true)));
@@ -171,7 +184,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       const lookup=id=>all().find(t=>t.id===id)||(owner?hits.get(id):null);
       if(write&&path==='/api/delegate'){
         if(!owner)fail(401,'请先登录');
-        const {id}=await body(req,1024);
+        const {id}=await readChange(1024);
         if(!lookup(id)||params.get('scope')!=='owner'||params.has('key'))fail(404,'曲目不存在');
         for(const [key,g] of grants)if(g.expires<=Date.now()||g.session===sid&&g.id===id)grants.delete(key);
         if(grants.size>=120)grants.delete(grants.keys().next().value);
@@ -184,32 +197,30 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         const [,kind,id]=media;
         const t=lookup(id),personal=pool===pools.owner;
         if(!t||(!personal&&!t.public)||params.has('key'))fail(404,'曲目不存在');
+        if(personal&&!t.file){
+          activePrivateMedia.add(controller);
+          res.once('close',()=>activePrivateMedia.delete(controller));
+        }
         const dl=pool.get(params);
         const file=t.file&&join(t.source==='studio'?join(root,'starter','audio'):join(folder,'files'),t.file);
         if(kind==='active'){
           if(!file)return json(res,dl.details(t));
           return json(res,{source:t.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
         }
-        if(!personal&&!file)await pool.requireAnonymous(dl,signal);
-        if(kind==='lyrics'){
-          if(file)return json(res,{lrc:t.lrc||''});
-          if(pool.lyrics>=6)fail(429,'歌词请求繁忙');
-          pool.lyrics++;
-          try{return json(res,{lrc:await dl.lyrics(t,signal)})}finally{pool.lyrics--}
-        }
-        if(kind==='cover'){
-          if(!t.image)fail(404,'没有封面');
-          if(pool.covers>=24)fail(429,'封面繁忙');
-          pool.covers++;try{return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true)}finally{pool.covers--}
-        }
-        if(file)return await sendFile(req,res,file,true);
-        if(req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
-        if(pool.audio>=8)fail(429,'当前播放人数较多，请稍后再试');
-        pool.audio++;
+        if(kind==='cover'&&!t.image)fail(404,'没有封面');
+        if(kind==='lyrics'&&file)return json(res,{lrc:t.lrc||''});
+        if(kind==='audio'&&file)return await sendFile(req,res,file,true,signal);
+        if(kind==='audio'&&req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
+        const slot=kind==='cover'?'covers':kind;
+        if(pool[slot]>={audio:8,covers:24,lyrics:6}[slot])fail(429,'音源请求繁忙，请稍后再试');
+        pool[slot]++;
         try{
+          if(!personal)await pool.requireAnonymous(dl,signal);
+          if(kind==='lyrics')return json(res,{lrc:await dl.lyrics(t,signal)});
+          if(kind==='cover')return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true,signal);
           const stream=await dl.stream(t,req.headers.range,signal,params.get('retry')===dl.active(t).source&&personal);
-          return await relay(stream,res,req.method==='HEAD');
-        }finally{pool.audio--}
+          return await relay(stream,res,req.method==='HEAD',false,signal);
+        }finally{pool[slot]--}
       }
       if(write&&!owner)fail(401,'请先登录');
       if(write&&path==='/api/upload'){
@@ -219,18 +230,21 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(!len||len>200*1024**2)fail(413,'单个音频请控制在 200 MB 以内');
         const file=id+'.'+ext,dest=join(folder,'files',file);
         try{
-          await pipeline(req,createWriteStream(dest+'.part',{flags:'wx',mode:0o600}));
+          await pipeline(req,createWriteStream(dest+'.part',{flags:'wx',mode:0o600}),{signal});
+          requireOwner();
           if(!await validAudio(dest+'.part',ext))fail(400,'音频格式与扩展名不符');
           let duration=Number(params.get('duration'));
           if(!Number.isFinite(duration)||duration<=0)duration=ext==='mp3'?await mp3Duration(dest+'.part'):0;
+          requireOwner();
           await rename(dest+'.part',dest);
+          if(!sessionValid()){await unlink(dest);fail(401,'登录已结束')}
           const t={id,title,artist,album:'本地补录',duration:Math.min(86400,duration),source:'local',file,public:false};
           try{update(s=>s.tracks[id]=t)}catch{await unlink(dest);fail(500,'曲库写入失败，未保留本次补录')}
           return json(res,info(t,true));
         }finally{await unlink(dest+'.part').catch(()=>{})}
       }
       if(write&&path==='/api/track'){
-        const {id,action,value}=await body(req);
+        const {id,action,value}=await readChange();
         const t=lookup(id);if(!t)fail(404,'请重新搜索这首歌');
         update(s=>{
           let v={...t};
@@ -251,7 +265,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         return json(res,{ok:true});
       }
       if(write&&path==='/api/lists'){
-        const {name,id,track,remove}=await body(req);
+        const {name,id,track,remove}=await readChange();
         update(s=>{
           if(!id&&clean(name,32))s.lists.push({name:clean(name,32),id:'p-'+token(),ids:[]});
           else{
@@ -280,6 +294,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
     }
   });
   server.requestTimeout=180000;server.headersTimeout=15000;server.maxConnections=256;
+  server.on('close',()=>{for(const sid of sessions.keys())signOut(sid)});
   return server;
 }
 if(process.argv[1]&&existsSync(process.argv[1])&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){

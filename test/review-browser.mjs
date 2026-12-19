@@ -1,0 +1,110 @@
+// Deterministic, offline playback and account lifecycle regression tests.
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {buildServer} from '../server.mjs';
+import {sendFile} from '../src/files.mjs';
+
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const engine=process.env.ENGINE||'chromium';
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const folder=await mkdtemp(join(tmpdir(),'music-qa-')),password=randomUUID(),servers=[];
+const fixture={source:'qq',id:'s-clip',title:'Test recording',artist:'Studio',album:'Live',remoteId:'101',duration:81,extra:{},public:true};
+await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[fixture.id]:fixture},likes:[],lists:[]}));
+const blocked=Promise.withResolvers(),received=Promise.withResolvers();
+const entries=[],bindings={};
+async function serve(server){
+ servers.push(server);server.listen(0,'127.0.0.1');await once(server,'listening');
+ return 'http://127.0.0.1:'+server.address().port;
+}
+function fake(){
+ return createServer(async(req,res)=>{
+  const url=new URL(req.url,'http://local.test');
+  if(url.pathname==='/music/cookies'){
+    if(req.method==='POST'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      Object.assign(bindings,JSON.parse(Buffer.concat(chunks)));return res.end('{}');
+    }
+    return res.end(JSON.stringify(bindings));
+  }
+  if(url.pathname==='/music/settings')return res.writeHead(503).end('not available');
+  if(url.pathname==='/music/qr_login/netease'){
+    if(req.method==='POST')return res.end(JSON.stringify({url:'https://music.163.com/mock',key:'fake-test-key'}));
+    bindings.netease='fake-test-session';return res.end(JSON.stringify({status:'success',extra:{cookie_saved:true}}));
+  }
+  if(url.pathname==='/music/lyric')return res.end('[00:00]Start\n[00:27]Middle\n[01:15]End');
+  if(url.pathname!=='/music/download')return res.writeHead(404).end();
+  const quality=url.searchParams.get('quality');entries.push(quality);
+  if(quality==='standard'){received.resolve();await blocked.promise}
+  if(!res.destroyed)await sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+ });
+}
+const guest=await serve(fake()),personal=await serve(fake());
+const origin=await serve(buildServer({folder,username:'listener',password,upstream:guest+'/music',ownerUpstream:personal+'/music',ownerSocket:''}));
+const page=await browser.newPage({viewport:{width:1280,height:780},reducedMotion:'reduce'});
+const errors=[];page.on('pageerror',e=>errors.push(e.name));page.setDefaultTimeout(14000);
+const click=q=>page.locator(q).first().click();
+const change=q=>page.locator('[data-pref=quality]').selectOption(q);
+const state=()=>page.locator('audio').evaluate(a=>({paused:a.paused,time:a.currentTime,tier:new URL(a.src).searchParams.get('quality')}));
+try{
+ await page.goto(origin,{waitUntil:'domcontentloaded',timeout:50000});
+ if(process.env.TRACE_MEDIA)await page.evaluate(()=>{
+   const audio=document.querySelector('audio');
+   window.events=[];
+   for(const event of ['loadstart','loadedmetadata','canplay','playing','seeked','seeking','error','emptied','pause','timeupdate']){
+     audio.addEventListener(event,()=>window.events.push([Math.round(performance.now()),event,audio.currentTime,audio.readyState,audio.seeking,audio.paused,new URL(audio.src||location.href).searchParams.get('quality')]));
+   }
+ });
+ await click('[data-play=s-clip]');
+ await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+ await page.locator('audio').evaluate(a=>{a.currentTime=42});
+ await page.waitForFunction(()=>document.querySelector('audio').currentTime>41&&!document.querySelector('audio').seeking);
+ await click('.mainPlay');await click('#account [data-do=preferences]');
+ await change('standard');
+ await Promise.race([received.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing first rendition')),10000).unref())]);
+ await change('lossless');blocked.resolve();
+ await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('lossless')&&a.readyState>=1&&!a.seeking});
+ const early=await state();
+ if(process.env.TRACE_MEDIA)console.log('first observable',early,JSON.stringify(await page.evaluate(()=>window.events)));
+ await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
+ const paused=await state();assert(paused.paused&&paused.time>=41&&paused.time<45,JSON.stringify(paused));
+ await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
+ await click('.qualityJump');await click('[data-do="tier:high"]');
+ await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>41&&a.src.includes('quality=high')&&!a.seeking});
+ assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
+ console.log(engine,'rapid paused changes and temporary playback switch passed');
+ await page.goto(origin+'/#settings/accounts',{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('#login');await page.fill('[name=username]','listener');await page.fill('[name=password]',password);
+ await click('#login button');await page.waitForSelector('[data-do="connect:qq"]');
+ assert.equal(new URL(page.url()).hash,'#settings/accounts');
+ assert.equal(await page.locator('[data-do="tab:accounts"]').getAttribute('aria-pressed'),'true');
+ await click('[data-do="connect:netease"]');
+ await page.waitForSelector('#qrFrame img');
+ await page.waitForSelector('[data-do="unlink:netease"]');
+ await page.waitForSelector('.prefError');
+ assert.equal(bindings.netease,'fake-test-session');
+ assert(!(await page.locator('body').innerText()).includes('fake-test-session'));
+ await click('[data-do="unlink:netease"]');await click('[data-do="disconnect:netease"]');
+ await page.waitForSelector('[data-do="unlink:netease"]',{state:'detached'});
+ assert(!bindings.netease);
+ await click('[data-do="tab:playback"]');
+ assert.equal(await page.locator('[data-pref=quality]').inputValue(),'high');
+ await click('.profile');await click('[data-do=logout]');
+ await page.waitForSelector('[aria-label="站主登录"]');
+ await click('#account [data-do=preferences]');
+ assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
+ assert.equal(await page.locator('[data-do="tab:accounts"]').count(),0);
+ assert.deepEqual(errors,[]);console.log(engine,'deep link, mock QR success, failed quality probe, unlink and per-role preferences passed');
+}catch(e){
+ if(process.env.TRACE_MEDIA)console.log('media events',JSON.stringify(await page.evaluate(()=>window.events)));
+ throw e;
+}finally{
+ blocked.resolve();await browser.close();
+ for(const server of servers){server.closeAllConnections();server.close()}
+ await rm(folder,{force:true,recursive:true});
+}

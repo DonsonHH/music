@@ -29,11 +29,20 @@ function decodeCards(html) {
     }catch{}
     tracks.set(id,{id,remoteId:d.id,title:d.name.slice(0,200),artist:(d.artist||'未知歌手').slice(0,200),
       album:(d.album||'').slice(0,200),duration:Math.max(0,Number(d.duration)||0),source:d.source,
-      image:d.cover||'',extra,public:false});
+      image:safeCover(d.cover),extra,public:false});
   }
   return [...tracks.values()];
 }
 
+function safeCover(value){
+  try{
+    const url=new URL(value);
+    if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||
+      !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kuwo\.cn|kwcdn\.kuwo\.cn)$/i.test(url.hostname))return '';
+    url.search='';url.hash='';
+    return url.href;
+  }catch{return ''}
+}
 export async function smallText(response,limit){
   if(!response.ok){await response.body?.cancel();throw Error('upstream');}
   let size=0;const parts=[];
@@ -45,6 +54,26 @@ export async function smallText(response,limit){
 }
 function metadata(t){
   return {source:t.source,id:t.remoteId,name:t.title,artist:t.artist,album:t.album,duration:String(t.duration),extra:JSON.stringify(t.extra)};
+}
+
+// Commit to a source only once it actually produces audio. Keep one read
+// ahead, and propagate cancellation to the original response body.
+async function startedAudio(response){
+  const reader=response.body.getReader();
+  const first=await reader.read();
+  if(first.done||!first.value?.length){
+    await reader.cancel();return;
+  }
+  const body=new ReadableStream({
+    start(controller){controller.enqueue(first.value)},
+    async pull(controller){
+      const next=await reader.read();
+      if(next.done)controller.close();
+      else controller.enqueue(next.value);
+    },
+    cancel(reason){return reader.cancel(reason)}
+  });
+  return new Response(body,{status:response.status,headers:response.headers});
 }
 
 export class MusicDL {
@@ -124,20 +153,16 @@ export class MusicDL {
     return smallText(r,512000);
   }
   async cover(t,signal){
-    if(!t.image)throw Error('missing cover');
-    const url=new URL(t.image);
-    // Never replay a signed query received from an owner's search into a guest request.
-    url.search='';url.hash='';
-    if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||
-      !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kuwo\.cn|kwcdn\.kuwo\.cn)$/i.test(url.hostname))throw Error('cover host');
-    return this.request('cover_proxy',{url:url.href,source:t.source},AbortSignal.any([signal,AbortSignal.timeout(12000)]));
+    const url=safeCover(t.image);
+    if(!url)throw Error('missing cover');
+    return this.request('cover_proxy',{url,source:t.source},AbortSignal.any([signal,AbortSignal.timeout(12000)]));
   }
   async stream(t,range,signal,retry=false){
     if(this.failed(t))throw Error('unavailable');
     const pending=this.pending.get(t.id);
     if(pending){await pending;signal.throwIfAborted();if(this.failed(t))throw Error('unavailable')}
     const ctl=new AbortController();
-    const timeout=setTimeout(()=>ctl.abort(),30000);
+    const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
     const job=this.resolveStream(t,range,limited,retry);
     const done=job.then(()=>{},()=>{});
@@ -157,15 +182,19 @@ export class MusicDL {
   async resolveStream(t,range,signal,retry){
     const current=this.active(t);
     const attempt=async candidate=>{
+      const firstByte=new AbortController();
+      const limit=this.options.firstByteMs??(this.options.fallback===false?12500:7500);
+      const timer=setTimeout(()=>firstByte.abort(),limit);
       try{
         const quality=this.options.quality||'high';
         const selected=quality==='hires'&&candidate.source==='qq'?'lossless':quality;
-        const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},signal,range?{range}:{});
+        const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
+          AbortSignal.any([signal,firstByte.signal]),range?{range}:{},limit);
         if(response.status===416)return response;
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
-          &&response.headers.get('content-length')!=='0')return response;
+          &&response.headers.get('content-length')!=='0')return await startedAudio(response);
         await response.body?.cancel();
-      }catch(e){signal.throwIfAborted()}
+      }catch(e){signal.throwIfAborted()}finally{clearTimeout(timer)}
     };
     if(!retry){
       const primary=await attempt(current);
@@ -194,7 +223,7 @@ export class MusicDL {
     throw Error('unavailable');
   }
 }
-export async function relay(up,res,head,isCover=false){
+export async function relay(up,res,head,isCover=false,signal){
   if(isCover&&(!up.ok||!/^image\/(jpe?g|png|webp|avif|gif)(;|$)/i.test(up.headers.get('content-type')||''))){
     await up.body?.cancel();throw Error('cover');
   }
@@ -209,5 +238,5 @@ export async function relay(up,res,head,isCover=false){
   const source=Readable.fromWeb(up.body);
   const idle=setTimeout(()=>source.destroy(Error('stream timeout')),45000);
   source.on('data',()=>idle.refresh());
-  try{await pipeline(source,res)}finally{clearTimeout(idle)}
+  try{await pipeline(source,res,{signal})}finally{clearTimeout(idle)}
 }

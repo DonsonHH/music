@@ -52,6 +52,11 @@ npm install
 npx playwright install chromium
 node test/browser.mjs
 node test/settings-browser.mjs
+node test/review-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，设置页检查还需运行独立站主音源。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
+
+`review-browser.mjs` 使用本地模拟音源，不需要外部账号。它会延迟首个音质响应，验证连续切档、暂停续播、授权回执、音质查询失败后的断开入口和偏好隔离。若只需复查这些路径，可以单独运行它。
+
+生产排查时请保留原有绑定。授权回执中断时站点会复核服务器上的凭据，如检测到未确认的变更则尝试恢复原绑定。如果平台服务仍然离线，页面会提示无法确认，请在连接恢复后打开「音乐平台」检查。不要仅根据一次音质检查失败重新扫码。

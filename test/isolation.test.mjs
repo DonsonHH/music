@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
+import {createServer,request as httpRequest} from 'node:http';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readdir,readFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {once} from 'node:events';
@@ -31,14 +32,19 @@ async function fixture(t,opts={}){
    }
    return res.end(JSON.stringify(cookies));
   }
+  if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired'},private:'hidden'}));
   if(path==='qr_login/qq'){
    if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-key',image_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9pWoYAAAAASUVORK5CYII=',extra:{access:'hidden'}}));
-   assert.equal(params.get('key'),'hidden-key');await opts.beforeSuccess?.();cookies.qq='hidden-qq';
+   assert.equal(params.get('key'),'hidden-key');await opts.beforeSuccess?.();
+   if(opts.unchanged)return res.end('{"status":"success"}');
+   cookies.qq='hidden-qq';
+   if(opts.lostReply)return res.destroy();
+   if(opts.badReply)return res.end('{');
    return res.end(JSON.stringify({status:'success',cookie:cookies.qq,extra:{cookie_saved:'true'},cookies}));
   }
   if(path==='search'){
-   res.end('<li class="song-card" data-id="alt" data-source="kuwo" data-name="Azure" data-artist="Cloud" data-duration="100"></li>');return;
+   res.end('<li class="song-card" data-id="alt" data-source="kuwo" data-name="Azure" data-artist="Cloud" data-duration="100" data-cover="https://y.qq.com/cover.jpg?token=do-not-store#private"></li>');return;
   }
   if(path==='lyric')return res.end('[00:00]'+scope+'-'+params.get('source'));
   if(path==='cover_proxy')return res.writeHead(200,{'content-type':'image/jpeg'}).end(scope);
@@ -50,7 +56,7 @@ async function fixture(t,opts={}){
   res.writeHead(404).end();
  });
  const guest=await listen(t,create('public')),personal=await listen(t,create('owner'));
- const base=await listen(t,buildServer({folder,username:'listener',password:pw,upstream:guest+'/music',ownerUpstream:personal+'/music',ownerSocket:'',ownerSession:'demo-token'}));
+ const base=await listen(t,buildServer({folder,username:'listener',password:pw,upstream:guest+'/music',ownerUpstream:personal+'/music',ownerSocket:'',ownerSession:'demo-token',sessionMs:opts.sessionMs}));
  const req=(path,cookie='',data)=>fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{origin:base,'content-type':'application/json','x-donson':'1',cookie},body:data?JSON.stringify(data):undefined});
  const login=async()=> (await req('login','',{username:'listener',password:pw})).headers.get('set-cookie').split(';')[0];
  return {req,calls,login,cookies,folder,guest,base};
@@ -164,4 +170,99 @@ test('slow or unavailable owner providers do not discard healthy results or use 
  const rows=await d.search('Demo',new AbortController().signal);
  assert.deepEqual(rows.map(r=>r.source),['kuwo','netease','kugou']);
  assert.equal(called.length,4);assert(called.every(([socket])=>socket==='owner-only'));
+});
+for(const kind of ['lostReply','badReply','unchanged']){
+ test('an ambiguous authorization does not replace or falsely validate the old binding: '+kind,async t=>{
+  const {req,login,cookies}=await fixture(t,{[kind]:true});
+  cookies.qq='previous';
+  const owner=await login();
+  const {id}=await (await req('platform',owner,{action:'start',source:'qq'})).json();
+  const poll=await req('platform',owner,{action:'poll',source:'qq',id});
+  assert.equal(cookies.qq,'previous');assert.equal(cookies.netease,'hidden-netease');
+  assert.notEqual((await poll.json()).status,'success');
+ });
+}
+test('capability probe failure preserves binding and disconnect support without returning credentials',async t=>{
+ const {req,login,cookies}=await fixture(t,{probeFailed:true});
+ const owner=await login();
+ const res=await req('platform',owner,{action:'status'});
+ const text=await res.text();assert(!text.includes('hidden'));
+ const result=JSON.parse(text);assert.equal(result.checked,false);assert(result.platforms.netease.bound);
+ assert.equal((await req('platform',owner,{action:'disconnect',source:'netease'})).status,200);
+ assert(!cookies.netease);
+});
+test('saved covers never persist temporary query data',async t=>{
+ const {req,login,folder}=await fixture(t);const owner=await login();
+ const [track]=await (await req('search?q=Azure',owner)).json();
+ assert.equal((await req('track',owner,{action:'save',id:track.id})).status,200);
+ const data=await readFile(join(folder,'library.json'),'utf8');
+ assert(!data.includes('do-not-store'));assert(!data.includes('#private'));
+});
+async function waitFor(condition){
+ for(let i=0;i<100;i++){if(await condition())return;await delay(15)}
+ assert.fail('Condition did not become true');
+}
+for(const end of ['logout','expiry']){
+ test('an upload in progress is cancelled at session '+end,async t=>{
+  const {req,login,folder,base}=await fixture(t,{sessionMs:end==='expiry'?450:undefined});
+  const cookie=await login(),path=join(folder,'files');
+  const pending=httpRequest(base+'/api/upload?title=Interrupted&ext=mp3',{method:'POST',headers:{cookie,origin:base,'x-donson':'1','content-length':'65536'}});
+  pending.on('error',()=>{});pending.on('response',r=>r.resume());t.after(()=>pending.destroy());
+  pending.write(Buffer.from('ID3'));
+  await waitFor(async()=> (await readdir(path)).some(x=>x.endsWith('.part')));
+  if(end==='logout')await req('logout',cookie,{});else await delay(550);
+  pending.end(Buffer.alloc(65533));
+  await delay(120);
+  assert.deepEqual(await readdir(path),[]);
+  assert(!((await readFile(join(folder,'library.json'),'utf8')).includes('Interrupted')));
+ });
+}
+test('a partially received metadata change cannot commit after sign-out',async t=>{
+ const {req,login,base}=await fixture(t);const cookie=await login();
+ const text=JSON.stringify({action:'visibility',id:'s-private',value:true});
+ const pending=httpRequest(base+'/api/track',{method:'POST',headers:{cookie,origin:base,'x-donson':'1','content-type':'application/json','content-length':Buffer.byteLength(text)}});
+ pending.on('error',()=>{});pending.on('response',r=>r.resume());t.after(()=>pending.destroy());
+ pending.write(text.slice(0,4));await delay(60);await req('logout',cookie,{});pending.end(text.slice(4));await delay(80);
+ assert.equal((await req('audio/s-private')).status,404);
+});
+test('disconnect revokes outstanding delegated streams while leaving guest playback independent',async t=>{
+ const {req,login,base}=await fixture(t);
+ const sid=await login();
+ const response=await req('delegate?scope=owner',sid,{id:'s-private'});
+ const {grant}=await response.json();
+ const player=()=>fetch(base+'/api/audio/s-private?scope=owner&grant='+grant,{headers:{'user-agent':'NSPlayer/12.00.123 WMFSDK/12.00.123'}});
+ assert.equal((await player()).status,206);
+ assert.equal((await req('platform',sid,{source:'netease',action:'disconnect'})).status,200);
+ assert.equal((await player()).status,404);
+ assert.equal((await req('audio/s-test')).status,206);
+});
+test('binding revisions change only when the platform account changes',async t=>{
+ const {req,login,cookies}=await fixture(t);const sid=await login();
+ const read=async()=> (await (await req('platform',sid,{action:'bindings'})).json()).platforms;
+ const a=await read(),b=await read();assert(a.netease.revision);
+ assert.equal(a.netease.revision,b.netease.revision);
+ cookies.netease='new-credential';
+ const next=await read();assert.notEqual(next.netease.revision,b.netease.revision);
+ assert.equal(next.qq.revision,b.qq.revision);
+ assert(!JSON.stringify(next).includes('credential'));
+});
+test('a stalled first audio chunk is cancelled and the replacement keeps its first bytes',async t=>{
+ const {MusicDL}=await import('../src/upstream.mjs');
+ let stalledClosed=false;
+ const server=createServer((req,res)=>{
+  const u=new URL(req.url,'http://local');
+  if(u.pathname==='/music/search')return res.end('<li class="song-card" data-id="replacement" data-source="kuwo" data-name="Azure" data-artist="Cloud" data-duration="100"></li>');
+  if(u.searchParams.get('id')==='original'){
+   res.once('close',()=>{stalledClosed=true});res.writeHead(206,{'content-type':'audio/mpeg'});res.flushHeaders();return;
+  }
+  res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 0-8/3000'});
+  res.write('123');setTimeout(()=>res.end('456789'),25);
+ });
+ const base=await listen(t,server);
+ const dl=new MusicDL(base+'/music','',{firstByteMs:150});
+ const track={id:'s-time',remoteId:'original',source:'qq',title:'Azure',artist:'Cloud',album:'Sky',duration:100,extra:{}};
+ const r=await dl.stream(track,'bytes=0-8',AbortSignal.timeout(2500));
+ assert.equal(await r.text(),'123456789');
+ assert.equal(r.headers.get('content-range'),'bytes 0-8/3000');
+ assert.equal(dl.details(track).source,'kuwo');await waitFor(()=>stalledClosed);
 });

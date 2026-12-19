@@ -5,8 +5,9 @@ import {extname} from 'node:path';
 
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.mp3':'audio/mpeg','.wav':'audio/wav','.flac':'audio/flac','.ogg':'audio/ogg','.m4a':'audio/mp4','.aac':'audio/aac','.webp':'image/webp','.svg':'image/svg+xml'};
-export async function sendFile(req,res,file,media=false){
+export async function sendFile(req,res,file,media=false,signal){
   const {size}=await stat(file);
+  signal?.throwIfAborted();
   let start=0,end=size-1;
   res.setHeader('Content-Type',types[extname(file)]);
   if(media)res.setHeader('Accept-Ranges','bytes');
@@ -24,7 +25,7 @@ export async function sendFile(req,res,file,media=false){
   }
   res.setHeader('Content-Length',end-start+1);
   if(req.method==='HEAD')return res.end();
-  await pipeline(createReadStream(file,{start,end}),res);
+  await pipeline(createReadStream(file,{start,end}),res,{signal});
 }
 
 // Some WebKit media backends cannot probe a Blob. Read only the first MP3 frame.

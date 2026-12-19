@@ -103,7 +103,7 @@ function qualityPopup(){
 }
 function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
-  const position=audio.currentTime,paused=audio.paused;
+  const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   play(current.id,null,{position,paused,keepQuality:true});
 }
 function prefPreview(){
@@ -197,9 +197,10 @@ async function refreshAccounts(probe){
     if(seq===settingsSeq){
       for(const [src,info] of Object.entries(r.platforms)){
         const previous=platformData[src];
-        if(!r.checked&&info.bound&&previous?.bound)continue;
+        if(!r.checked&&info.bound&&previous?.bound&&info.revision===previous.revision)continue;
         platformData[src]={...info,checked:r.checked};
       }
+      if(probe&&!r.checked)platformError='音质检查暂不可用，已更新平台连接状态。';
     }
   }catch(e){if(seq===settingsSeq)platformError=e.message}
   finally{if(seq===settingsSeq){checking=false;paint()}}
@@ -235,13 +236,20 @@ async function startQR(source){
       const r=await request('platform',{source,id:item.id,action:'poll'});
       if(!valid())return;
       if(r.status==='success'){
-        item.id=null;disposeQR();modal.close();toast('授权成功');refreshAccounts(true);return;
+        const key=source==='qq_wx'?'qq':source;
+        if(current?.id.startsWith('s-'))stopMedia();
+        platformData[key]={bound:true,checked:false};
+        item.id=null;disposeQR();modal.close();toast('授权成功');
+        save('platformChange',Date.now());refreshAccounts(true);return;
       }
       if(r.status==='expired'||r.status==='failed')return finish(r.status==='expired'?'二维码已过期':'授权未完成，请重试');
       $('qrText').textContent=r.status==='scanned'?'已扫码，请在手机上确认':'请用'+scanWith+'扫描二维码';
       item.errors=0;
     }catch(e){
       if(!valid())return;
+      if(e.status===404||e.status===502){
+        finish(e.message);refreshAccounts(false);return;
+      }
       item.errors=(item.errors||0)+1;
       if(item.errors>=3)return finish('无法确认授权，请刷新二维码');
       $('qrText').textContent='正在重新检查授权…';
@@ -269,6 +277,13 @@ async function disconnectSource(source){
   try{
     await request('platform',{action:'disconnect',source});
     if(current?.id.startsWith('s-'))stopMedia();
+    platformData[source]={bound:false};save('platformChange',Date.now());
     modal.close();toast('已清除平台授权');await refreshAccounts(false);
   }catch(e){modal.close();toast(e.message)}
 }
+window.addEventListener('storage',e=>{
+  if(!owner||leaving||e.key!=='dm.platformChange')return;
+  platformData={};
+  if(current?.id.startsWith('s-'))stopMedia();
+  if(view==='settings'&&settingsTab==='accounts')refreshAccounts(false);
+});
