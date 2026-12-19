@@ -17,7 +17,7 @@ server.listen(0,'127.0.0.1');await once(server,'listening');
 const url='http://127.0.0.1:'+server.address().port;
 const engine=process.env.ENGINE||'chromium',output=resolve('.cache/qa');
 await mkdir(output,{recursive:true});
-const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'?{channel:'chrome'}:{})});
 const reports=[];
 async function scenario(width,height){
  const context=await browser.newContext({viewport:{width,height},hasTouch:width<600,deviceScaleFactor:1,reducedMotion:'reduce'});
@@ -62,7 +62,7 @@ async function scenario(width,height){
   assert.equal(await page.locator('.sub .track').count(),1);
   if(width<=970)await click('[data-do=menu]');
   await click('#nav [data-view=home]');
-  await click('.profile');await page.fill('#login [name=username]','test-owner');await page.fill('#login [name=password]',password);await click('#login button');await page.waitForSelector('.profile:has-text("Donson")');
+  await click('.profile');await page.fill('#login [name=username]','test-owner');await page.fill('#login [name=password]',password);await click('#login button');await page.waitForSelector('.profile[aria-label="账号菜单"]');
   await click('.profile');await click('dialog [data-do=upload]');
   await page.setInputFiles('#upload [name=file]',resolve('starter/audio/evening.mp3'));
   await page.fill('#upload [name=title]','Private QA');
@@ -89,8 +89,9 @@ async function scenario(width,height){
   }
   const peer=await context.newPage();
   await peer.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
-  await peer.waitForSelector('.profile:has-text("Donson")');
-  await peer.locator('.link[data-view=library]').click();
+  await peer.waitForSelector('.profile[aria-label="账号菜单"]');
+  if(width<=970)await peer.locator('[data-do=menu]').click();
+  await peer.locator('#nav [data-view=library]').click();
   await peer.waitForSelector('.rowPlay:has-text("Private QA")');
   await click('.profile');await click('[data-do=logout]');await page.waitForSelector('.profile:has-text("登录")');
   await peer.waitForSelector('.profile:has-text("登录")');

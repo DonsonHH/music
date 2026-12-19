@@ -237,7 +237,7 @@ const discovery=(()=>{
   }
   function matches(t,q){
     const norm=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\s()·]+/g,'');
-    if(prefs.short!==false&&(t.preview||t.duration>0&&t.duration<60))return false;
+    if(t.source!=='local'&&prefs.short!==false&&(t.preview||t.duration>0&&t.duration<60))return false;
     if(prefs.clean!==false&&/(?:\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场版?|演唱会|混音版?|伴奏|翻唱|试唱|清唱版|纯音乐版|加速版|降速版)/i.test(String(t.title).normalize('NFKC')))return false;
     return t.source!=='studio'&&norm([t.title,t.artist,t.album].join(' ')).includes(norm(q));
   }

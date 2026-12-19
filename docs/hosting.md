@@ -13,11 +13,13 @@ Node 进程默认只在本机监听。首次启动前可设置以下环境变量
 | `MUSIC_OWNER_DL_URL` | 站主专用音源，默认 http://127.0.0.1:37784/music |
 | `MUSIC_OWNER_SOCKET` | 设置后，站主请求只经此 Unix 套接字访问独立音源。不可用时不会降级到 TCP |
 | `MUSIC_OWNER_DL_SESSION` | 仅供站主解析器使用的上游服务会话。平台授权请在站主的音乐平台设置中完成 |
+| `MUSIC_MEMBER_BROKER` | Linux 成员音源管理进程的 Unix 套接字。未配置时不会回退到站主或访客实例 |
+| `MUSIC_CONTROL_SOCKET` | 可选的本机管理套接字。仅允许专用的桌面管理用户访问 |
 | `MUSIC_ORIGIN` | 对外使用的 HTTPS 源，例如 https://music.example.com，不带结尾斜杠 |
 
 ## 音源隔离
 
-可从 [go-music-dl 的发布页](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.10) 取得 CLI。个人开发机可以用两个独立进程，各使用独立工作目录。请勿用同一个进程的两个地址，或两个进程共享同一份配置。只在受信任的开发环境使用桌面模式的本机 TCP 接口。
+可从 [go-music-dl 的发布页](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.11) 取得 CLI。个人开发机可以用两个独立进程，各使用独立工作目录。请勿用同一个进程的两个地址，或两个进程共享同一份配置。只在受信任的开发环境使用桌面模式的本机 TCP 接口。
 
 ```sh
 mkdir -p private/visitor/data/downloads private/owner/data/downloads
@@ -25,18 +27,25 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 (cd private/owner && music-dl web --desktop --no-browser --port 37784) &
 ```
 
-桌面模式面向本机使用。网关只能转发给 Node 站点，不能直接转发到音源服务。站点通过受限接口访问音源，在线曲目采用实时取流，应用不调用下载保存接口。上游可能自行记录查询，请限制日志访问。共享给访客的实例应保持匿名，不要录入私人会员凭据。
+桌面模式面向本机使用。网关只能转发给 Node 站点，不能直接转发到音源服务。站点通过受限接口访问音源，在线播放实时取流。手动下载调用平台原生附件接口，不设置 save_local。必须使用本站专用的干净实例，确保上游没有配置 WebDAV 或其他自动上传目标。上游可能自行记录查询，请限制日志访问。共享给访客的实例应保持匿名，不要录入私人会员凭据。
 
 ### Linux 服务器
 
-参考 `deploy/` 的三个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
+参考 `deploy/` 的四个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
 
 1. 准备互不共用的系统用户 `dmusic`、`dmusic-src`、`dmusic-owner`，分别拥有 `/var/lib/donson-music`、`/var/lib/donson-music-source` 和 `/var/lib/donson-music-owner`，目录权限 0700。两个音源目录都要预建 `data/downloads`。
-2. 将 Linux ARM64 的 v1.1.10 二进制和上游 LICENSE 放在同一目录，设置 `MUSIC_DL_BIN` 指向该二进制，运行 `python deploy/pack.py`。校验发布文件清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
+2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在同一目录，设置 `MUSIC_DL_BIN` 指向该二进制，运行 `python deploy/pack.py`。校验发布文件清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
 3. 在 root 专属的 `/etc/donson-music-owner.env` 设置 `RESOLVER_USER` 为站主解析器 UID 和网站 GID 组成的数字对，形如 `1003:1001`。将 `RESOLVER_IMAGE` 设为经过核验的本机 Python 镜像 ID。确保镜像有 CA 根证书。启动后检查套接字属于该用户和组，权限为 0660。
-4. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
+4. 成员音源单独使用无登录权限的 `dmusic-member` 系统用户和同名主组。管理进程使用宿主机 Docker 启动固定镜像，每个实例仅挂载自己的目录和套接字。禁止把 Docker 套接字授予网站进程或其他网站。请按[桌面配对指南](desktop.md)建立独立的 `dmusic-control` 用户和组，再启动网站。
+5. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
 
-扫码密钥留在服务端并绑定本次站主会话。浏览器只能取得二维码、短期请求编号和过滤后的状态。断开平台会清除该平台在服务器上的授权，平台本身的设备授权仍以官方 App 为准。可用音质由上游报告，未报告不等于完全不可播放。对涉及账号的故障，请勿将请求原文、响应、日志或二维码贴到公开 issue。
+扫码密钥留在服务端并绑定本次网站账号会话。浏览器只能取得二维码、短期请求编号和过滤后的状态。断开平台会清除该平台在服务器上的授权，平台本身的设备授权仍以官方 App 为准。可用音质由上游报告，未报告不等于完全不可播放。对涉及账号的故障，请勿将请求原文、响应、日志或二维码贴到公开 issue。
+
+### 容量与恢复
+
+成员实例首次请求时启动，同一时间最多运行 4 个，每个限制 240 MiB、0.65 个 CPU，空闲约 4 分钟自动退出。达到上限时可以提前回收空闲超过 15 秒的实例，仍然繁忙时会返回不可用提示。站主和访客实例分别常驻。正式开放注册前要根据服务器内存、上游负载和磁盘空间重新评估并发容量。成员补录单文件上限 200 MiB，每人合计 512 MiB，保留 4 GiB 文件系统空间。网络入口可能另有限制。
+
+站点数据目录保留 `accounts.json`、站主曲库和文件、`members/<id>` 下的个人资料。每个账号的 `recent.json` 只记最近播放的曲目信息。音源授权存放在对应的独立实例目录下。请定期备份这些目录、站点配置和受限管理公钥，限制备份访问。切换版本前先在独立数据目录进行验证。不要同时让两个站点进程写入相同账号库。回退到仅支持旧站主摘要的版本前，须确认账号改密状态，否则旧密码可能重新有效。
 
 ## 反向代理
 
@@ -53,9 +62,11 @@ npx playwright install chromium
 node test/browser.mjs
 node test/settings-browser.mjs
 node test/review-browser.mjs
+node test/discover-browser.mjs
+node test/members-browser.mjs
 ```
 
-浏览器检查使用临时站点目录、测试账号和示例文件，设置页检查还需运行独立站主音源。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
+浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
 
 `review-browser.mjs` 使用本地模拟音源，不需要外部账号。它会延迟首个音质响应，验证连续切档、暂停续播、授权回执、音质查询失败后的断开入口和偏好隔离。若只需复查这些路径，可以单独运行它。
 

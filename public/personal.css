@@ -1,0 +1,41 @@
+.profile b{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.identityRows .prefRow{width:100%;text-align:left}
+.identityRows .prefRow>span:first-child{flex:none}
+.identityRows .prefRow>span+span{min-width:0;overflow-wrap:anywhere;display:flex;align-items:center;gap:8px;justify-content:flex-end;color:var(--muted)}
+.identityRows .prefRow:hover,.identityRows .prefRow:hover>span+span{color:var(--accent)}
+.identityRows .danger{color:#ec7588}
+.switchAuth{margin:18px auto 0;display:flex}
+dialog select{width:100%;color:var(--font);background:var(--surface);border:0;border-radius:9px;padding:11px;font:inherit}
+dialog form{min-width:0}dialog form label,dialog input{min-width:0}
+dialog .pill.primary{width:100%;margin-top:5px}
+dialog .error{overflow-wrap:anywhere}
+.service-bilibili{color:#3db4e6;background:#39b5ff21}
+.service-spotify{color:#3ec77e;background:#3ec77e20}
+.service-soda{color:#fd618b;background:#fd618b23}
+.serviceIcon:not(.service-bilibili,.service-spotify,.service-soda,.service-netease,.service-kugou,.service-qq){background:var(--active);color:var(--accent)}
+.previewTag{font-size:10px;vertical-align:1px;font-style:normal;font-weight:500;color:var(--accent);padding:1px 4px;margin-right:6px;border:1px solid;color:var(--accent);border-radius:4px}
+.idleMusic{width:46px;height:46px;display:grid;place-items:center;background:var(--surface);color:var(--muted);border-radius:10px;flex:none}
+#now>small{white-space:nowrap}
+.qualityBadge{display:inline-flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;min-height:37px;min-width:65px;font-size:12px;border:1px solid var(--line);background:var(--hover);border-radius:10px;padding:4px 9px;line-height:1.25;color:var(--accent);font-variant-numeric:tabular-nums}
+.qualityBadge b{display:flex;gap:3px;align-items:center;font-weight:600}.qualityBadge small{color:var(--muted);font-size:10px}
+.qualityBadge.lower small{color:#ffc68f}.light .qualityBadge.lower small{color:#9e4c12}
+.qualityBadge[aria-expanded=true]{color:var(--accent);border-color:var(--accent)}
+.qualityBadge[aria-expanded=true] svg{transform:rotate(180deg)}
+#qualityMenu{position:fixed;z-index:20;padding:14px 15px 10px;width:min(288px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;background:var(--side);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 40px var(--shadow),0 1px 6px var(--shadow);font-size:14px;color:var(--font)}
+#qualityMenu>div:first-child{padding:2px 6px 5px}#qualityMenu small{display:block;font-size:12px;margin-top:4px}
+.tiers{border-top:1px solid var(--line);padding-top:6px;margin-top:4px;display:grid;gap:2px}
+.tiers button{width:100%;height:36px;justify-content:space-between;padding:0 10px;border-radius:8px}
+.tiers button:hover{background:var(--hover)}.tiers button[aria-pressed=true]{background:var(--active);color:var(--accent)}
+.tiers button:focus:not(:focus-visible){outline:0}
+@media(max-width:1120px){.qualityBadge{min-width:59px;padding:4px 6px;font-size:11px}.qualityBadge small{font-size:9px}}
+@media(max-width:970px){#tools #volume{display:none}#tools{gap:2px}}
+@media(max-width:760px){
+  .qualityBadge{display:inline-flex;min-width:51px;min-height:36px;font-size:11px;border:0;padding:3px 4px}
+  #now .open{gap:8px}#now .mini img{border-radius:7px}#now .currentSource{display:none}
+  #now>small{overflow:hidden;text-overflow:ellipsis}.idleMusic{height:36px;width:36px}
+  .prefTabs{gap:clamp(12px,4.5vw,24px);white-space:nowrap;overflow:auto;scrollbar-width:none}
+  .prefTabs button{flex:none}.tiers button{height:40px}
+  .identityRows .prefRow{min-height:64px}
+}
+@media(max-width:380px){#player{padding-inline:9px;gap:2px}.prefTabs{gap:12px}.prefTabs button{font-size:13px}#controls{gap:0}#tools{gap:0}#player #tools .ic{width:31px}}
+@media(max-width:345px){.mini img,.mini,.idleMusic{width:32px;height:32px}.qualityBadge{min-width:45px;font-size:10px}.qualityBadge small{font-size:8px}.qualityBadge b{gap:1px}#controls .ic:nth-child(4){width:30px}}

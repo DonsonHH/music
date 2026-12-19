@@ -3,10 +3,33 @@ import qr from './vendor/qrcode.cjs';
 import {smallText} from './upstream.mjs';
 import {qualities} from './sources.mjs';
 
-const providers=['qq','netease','kugou'];
-const methods=[...providers,'qq_wx'];
+const qrProviders=['qq','netease','kugou','bilibili'];
+const manualProviders=['spotify','soda','kuwo','migu','joox','qianqian','fivesing','jamendo'];
+const providers=[...qrProviders,...manualProviders];
+const methods=[...qrProviders,'qq_wx'];
 const providerOf=method=>method==='qq_wx'?'qq':method;
 const error=(status,message)=>{throw Object.assign(Error(message),{status})};
+
+function validatedAuthorization(name,data){
+  const checked=(field,max)=>{
+    const value=typeof data[field]==='string'?data[field].trim():'';
+    if(!value||value.length>max||/[\x00-\x1f\x7f]/.test(value))error(400,'请检查授权内容');
+    return value;
+  };
+  if(name==='spotify'){
+    const client_id=checked('clientId',256),client_secret=checked('clientSecret',512);
+    const value={client_id,client_secret};
+    if(data.refreshToken)value.refresh_token=checked('refreshToken',4096);
+    if(data.market){
+      value.market=checked('market',2).toUpperCase();
+      if(!/^[A-Z]{2}$/.test(value.market))error(400,'请填写两位地区代码');
+    }
+    return JSON.stringify(value);
+  }
+  const cookie=checked('authorization',12000);
+  if(!/^[\w.-]+=.+/.test(cookie))error(400,'请填写本人的有效平台授权');
+  return cookie;
+}
 
 async function qrImage(data,source,signal){
   const img=data.image_url||'';
@@ -22,7 +45,7 @@ async function qrImage(data,source,signal){
     return 'data:'+type+';base64,'+Buffer.concat(chunks).toString('base64');
   }
   const url=new URL(data.url);
-  const allowed={netease:'music.163.com',kugou:'h5.kugou.com',qq_wx:'open.weixin.qq.com'};
+  const allowed={bilibili:'passport.bilibili.com',netease:'music.163.com',kugou:'h5.kugou.com',qq_wx:'open.weixin.qq.com'};
   if(!['https:','http:'].includes(url.protocol)||allowed[source]!==url.hostname||url.port||url.username||url.password||url.href.length>2048)throw Error('QR link');
   const code=qr(0,'M');code.addData(url.href);code.make();
   return code.createDataURL(6,24);
@@ -56,8 +79,8 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
       bindings=latest;
     }
     const platforms={};
-    for(const name of [...providers,'kuwo']){
-      const bound=providers.includes(name)&&!!bindings[name]?.trim();
+    for(const name of providers){
+      const bound=!!bindings[name]?.trim();
       const warning=String(settings?.audioQualityWarnings?.[name]||'');
       const expired=bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
       const tiers=(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
@@ -86,7 +109,9 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
       busy.add(action);
       try{return await describe(signal,action==='status')}finally{busy.delete(action)}
     }
-    if(!methods.includes(source)||!['start','poll','cancel','disconnect'].includes(action))error(400,'不支持的操作');
+    const supported=action==='disconnect'?providers.includes(source):action==='authorize'?manualProviders.includes(source):
+      methods.includes(source)&&['start','poll','cancel'].includes(action);
+    if(!supported)error(400,'不支持的操作');
     const name=providerOf(source),item=pending.get(name);
     if(action==='cancel'){
       if(item?.sid===sid&&item.id===id)pending.delete(name);
@@ -95,6 +120,23 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
     if(busy.has(name))error(429,'请稍后再试');
     busy.add(name);
     try{
+      if(action==='authorize'){
+        const value=validatedAuthorization(name,data);
+        const before=(await credentials(signal))[name]||'';
+        if(!valid())error(401,'登录已结束');
+        const tx=AbortSignal.timeout(22000);
+        try{
+          await api('cookies',tx,{body:{[name]:value}});
+          const next=(await credentials(tx))[name];
+          if(!valid()||next!==value)throw Error('grant not confirmed');
+          invalidate();
+          return {status:'saved'};
+        }catch{
+          try{await restore(name,before)}
+          catch{error(502,'未能确认原授权状态，请重新检查平台连接')}
+          error(502,'未能保存授权，请稍后重试');
+        }
+      }
       if(action==='disconnect'){
         pending.delete(name);
         const tx=AbortSignal.timeout(22000);
@@ -149,5 +191,9 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
       }
     }finally{busy.delete(name)}
   }
-  return {handle,forget};
+  async function boundSources(signal){
+    const values=await credentials(signal);
+    return new Set(providers.filter(p=>!!values[p]?.trim()&&!busy.has(p)));
+  }
+  return {handle,forget,boundSources,isBusy:()=>busy.size>0};
 }

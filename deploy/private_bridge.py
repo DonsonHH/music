@@ -33,12 +33,28 @@ async def accept(client, out):
 
 async def main():
     os.umask(0o077)
+    Path('/state/data/downloads').mkdir(mode=0o700, parents=True, exist_ok=True)
     resolver = await asyncio.create_subprocess_exec(
         '/usr/local/bin/music-dl', 'web', '--desktop', '--no-browser', '--port', '37784',
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, resolver.terminate)
+    # Publish the socket only after the local daemon has started accepting HTTP.
+    for _ in range(100):
+        if resolver.returncode is not None:
+            return resolver.returncode
+        try:
+            _, ready = await asyncio.open_connection('127.0.0.1', 37784)
+            ready.close()
+            await ready.wait_closed()
+            break
+        except OSError:
+            await asyncio.sleep(.04)
+    else:
+        resolver.terminate()
+        await resolver.wait()
+        return 1
     if SOCKET.is_socket():
         SOCKET.unlink()
     server = await asyncio.start_unix_server(accept, path=SOCKET, backlog=64)

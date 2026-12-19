@@ -1,18 +1,23 @@
 [Unit]
 Description=Donson Music
-Wants=donson-music-source.service donson-music-owner.service
-After=network.target donson-music-source.service donson-music-owner.service
+Wants=donson-music-source.service donson-music-owner.service donson-music-members.service
+After=network.target donson-music-source.service donson-music-owner.service donson-music-members.service
 ConditionPathExists=/opt/donson-music/current/server.mjs
 
 [Service]
 Type=simple
 User=dmusic
-Group=dmusic
+Group=dmusic-control
+SupplementaryGroups=dmusic
 WorkingDirectory=/opt/donson-music/current
-ExecStart=/usr/bin/node --max-old-space-size=128 server.mjs
+RuntimeDirectory=donson-music-control
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/node --max-old-space-size=176 server.mjs
 Environment=NODE_ENV=production PORT=9451 MUSIC_ORIGIN=https://music.example.com
 Environment=MUSIC_DL_URL=http://127.0.0.1:37783/music MUSIC_DATA_DIR=/var/lib/donson-music
 Environment=MUSIC_OWNER_SOCKET=/run/donson-music-owner/resolver.sock
+Environment=MUSIC_MEMBER_BROKER=/run/donson-music-members/resolve.sock
+Environment=MUSIC_CONTROL_SOCKET=/run/donson-music-control/admin.sock
 EnvironmentFile=/etc/donson-music.env
 Restart=on-failure
 RestartSec=4
@@ -29,7 +34,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
-MemoryMax=256M
+MemoryMax=352M
 CPUQuota=80%
 TasksMax=64
 LimitNOFILE=2048

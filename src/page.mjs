@@ -7,15 +7,17 @@ import {join} from 'node:path';
 // Compute the exact CSP digest and compressed representation once at startup.
 export function buildPage(root){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
-  const html=read('index.html'),css=read('style.css'),icons=read('icons.js'),app=read('app.js');
+  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
   const sheet='<link rel="stylesheet" href="/style.css">';
   const entry='<script type="module" src="/app.js"></script>';
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon'))
     throw Error('Check the public page entry points');
   const script=icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
-    .replace('// settings module',()=>read('settings.js'));
-  if(!script.includes('function hydratePreferences('))throw Error('Missing settings module');
+    .replace('// settings module',()=>read('settings.js'))
+    .replace('// personal module',()=>read('personal.js'))
+    .replace('// discovery module',()=>read('discover.js'));
+  if(!['hydratePreferences','discoveryRender','musicBatch'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
   const hash=createHash('sha256').update(script).digest('base64');
   const raw=Buffer.from(html.replace(sheet,()=>'<style>'+css+'</style>').replace(entry,()=>'<script type="module">'+script+'</script>'));

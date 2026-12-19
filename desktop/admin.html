@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Donson Music 管理中心</title><!-- style -->
+</head><body>
+<header><div class="brand"><!-- mark --><b>Donson <span>Music</span></b></div>
+<div class="right"><button id="refresh">刷新</button><button id="close">退出管理</button></div></header>
+<main><div class="title"><div><p class="kicker">管理中心</p><h1>站点与账号</h1></div>
+<span role="status" id="connection">连接中…</span></div>
+<div id="notice" role="alert" hidden></div>
+<div id="desk" hidden>
+<section class="switches">
+<label><span><strong>开放注册</strong><small>允许访客自行创建账号，暂不验证邮箱</small></span><input id="open" type="checkbox" role="switch"></label>
+<label><span><strong>允许下载</strong><small>仅限自己的文件和已获授权的整曲</small></span><input id="allow" type="checkbox" role="switch"></label>
+</section>
+<div class="usersHead"><h2>账号 <span id="count"></span></h2><div class="right"><input id="search" type="search" aria-label="搜索账号" placeholder="搜索昵称或邮箱"><button class="primary" id="add">创建账号</button></div></div>
+<div class="table"><table><thead><tr><th>用户</th><th>状态</th><th>上次登录</th><th>登录会话</th><th>管理</th></tr></thead><tbody id="rows"></tbody></table><p id="empty" hidden>没有匹配的账号</p></div>
+</div></main>
+<dialog id="modal"><form id="form" autocomplete="off"><h2 id="prompt"></h2><div id="fields"></div>
+<p id="error" hidden role="alert"></p><div class="right"><button type="button" id="cancel">取消</button><button class="primary" id="confirm">确认</button></div></form></dialog>
+<!-- script --></body></html>

@@ -1,17 +1,17 @@
 # Run in PowerShell 7. Use separate state directories for both local resolvers.
 $ErrorActionPreference = 'Stop'
 $node = (Get-Command node.exe).Source
-$work = Join-Path $PSScriptRoot '.cache\gmdl'
+$work = Join-Path $PSScriptRoot '.cache\gmdl-1.1.11'
 $binary = Join-Path $work 'music-dl.exe'
 $archive = Join-Path $PSScriptRoot '.cache\gmdl.zip'
 New-Item -ItemType Directory -Force -Path (Join-Path $work 'data\downloads') | Out-Null
 if (-not (Test-Path -LiteralPath $binary)) {
-    $url = 'https://github.com/guohuiyuan/go-music-dl/releases/download/v1.1.10/go-music-dl_windows_amd64.zip'
+    $url = 'https://github.com/guohuiyuan/go-music-dl/releases/download/v1.1.11/go-music-dl_windows_amd64.zip'
     Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 90
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '3E40EB29CD556BB2225E049CCF2ABF3FB7A6692DB708B8386682A36CFF38950C') { throw 'Release checksum mismatch' }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '5FE2540A6B8FA6C550C00794BE2265AC9B247048C0A968C4ACAE7EF15A761D16') { throw 'Release checksum mismatch' }
     Expand-Archive -LiteralPath $archive -DestinationPath $work -Force
 }
-if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne '52692063F7E199A71ED9B397F8A4A818796A9D12FA9B470169F6BE9F1CE25F67') { throw 'Unexpected go-music-dl build' }
+if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne '3B0F0DFB178BD49E944072F7666B03514780A855311F22B14BF53A77F501A7BE') { throw 'Unexpected go-music-dl build' }
 $owned = @()
 try {
   foreach ($port in 37783,37784) {

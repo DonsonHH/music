@@ -1,0 +1,205 @@
+"""Serve each music profile from a separate, bounded resolver container.
+
+Only the site user can open the Unix socket. The first line is a server-issued
+account ID. Nothing from the web request is used as a Docker option, path or URL.
+"""
+import asyncio
+import grp
+import os
+from pathlib import Path
+import pwd
+import re
+import signal
+import stat
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = Path(os.environ.get('STATE_DIRECTORY', '/var/lib/donson-music-members'))
+RUNTIME = Path(os.environ.get('RUNTIME_DIRECTORY', '/run/donson-music-members'))
+LABEL = 'donson-music.member=1'
+PREFIX = 'dmusic-member-'
+ID = re.compile(r'[a-f0-9]{32}')
+MAX_ACTIVE, IDLE_SECONDS = 4, 240
+
+
+async def docker(*args, timeout=15):
+    proc = await asyncio.create_subprocess_exec(
+        '/usr/bin/docker', *args, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        output, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        return proc.returncode, output.decode('ascii', errors='ignore').strip()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+
+def directory(path, uid, gid):
+    path.mkdir(mode=0o700, exist_ok=True)
+    if not stat.S_ISDIR(path.lstat().st_mode):
+        raise ValueError('Invalid resolver directory')
+    os.chown(path, uid, gid, follow_symlinks=False)
+    path.chmod(0o700)
+
+
+class Runtime:
+    def __init__(self):
+        user = pwd.getpwnam('dmusic-member')
+        self.uid, self.gid = user.pw_uid, user.pw_gid
+        self.image = os.environ['RESOLVER_IMAGE']
+        if not re.fullmatch(r'(?:[a-z0-9./:_-]+@)?sha256:[a-f0-9]{64}', self.image):
+            raise ValueError('Use an immutable resolver image')
+        self.lock = asyncio.Lock()
+        self.active = {}
+        self.requests = set()
+        self.stopping = False
+
+    async def stop(self, key):
+        code, _ = await docker('stop', '-t', '4', PREFIX + key, timeout=9)
+        if code:
+            status, names = await docker('ps', '-a', '--filter', 'label=' + LABEL, '--format', '{{.Names}}')
+            if status or PREFIX + key in names.splitlines():
+                raise OSError('Could not retire resolver')
+        self.active.pop(key, None)
+
+    async def cleanup(self):
+        status, names = await docker('ps', '-a', '--filter', 'label=' + LABEL, '--format', '{{.Names}}')
+        if status:
+            raise OSError('Cannot inventory resolvers')
+        keys = [n[len(PREFIX):] for n in names.splitlines() if n.startswith(PREFIX) and ID.fullmatch(n[len(PREFIX):])]
+        await asyncio.gather(*(self.stop(key) for key in keys))
+
+    async def start(self, key, bridge):
+        state = STATE / key
+        directory(state, self.uid, self.gid)
+        directory(bridge, self.uid, self.gid)
+        path = bridge / 'resolver.sock'
+        if path.is_socket():
+            path.unlink()
+        if path.is_symlink() or path.exists():
+            raise OSError('Invalid resolver socket')
+        result, _ = await docker(
+            'run', '--detach', '--rm', '--pull', 'never', '--label', LABEL, '--name', PREFIX + key,
+            '--network', 'bridge', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+            '--log-driver', 'none', '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=32m',
+            '--pids-limit', '72', '--memory', '240m', '--cpus', '0.65',
+            '--user', f'{self.uid}:{self.gid}', '--workdir', '/state',
+            '--env', 'HOME=/state', '--env', 'GOMAXPROCS=2', '--env', 'GOMEMLIMIT=110MiB',
+            '--volume', f'{ROOT}/bin/music-dl:/usr/local/bin/music-dl:ro',
+            '--volume', f'{ROOT}/deploy/private_bridge.py:/app/bridge.py:ro',
+            '--volume', f'{state}:/state:rw', '--volume', f'{bridge}:/bridge:rw',
+            self.image, 'python3', '-IB', '/app/bridge.py')
+        if result:
+            raise OSError('Resolver unavailable')
+        for _ in range(70):
+            await asyncio.sleep(.08)
+            if path.is_socket() and not path.is_symlink():
+                self.active[key] = {'users': 0, 'last': time.monotonic()}
+                return
+        await self.stop(key)
+        raise OSError('Resolver timeout')
+
+    async def acquire(self, key):
+        async with self.lock:
+            if self.stopping or not ID.fullmatch(key):
+                raise OSError('Invalid resolver request')
+            bridge = RUNTIME / 'work' / key
+            path = bridge / 'resolver.sock'
+            if key not in self.active:
+                if len(self.active) >= MAX_ACTIVE:
+                    idle = [(r['last'], k) for k, r in self.active.items() if not r['users']]
+                    if not idle or time.monotonic() - min(idle)[0] < 15:
+                        raise OSError('At capacity')
+                    await self.stop(min(idle)[1])
+                await self.start(key, bridge)
+            try:
+                if not path.is_socket() or path.is_symlink():
+                    raise OSError('Invalid resolver socket')
+                connection = await asyncio.open_unix_connection(path)
+            except OSError:
+                if not self.active[key]['users']:
+                    await self.stop(key)
+                raise
+            self.active[key]['users'] += 1
+            return connection
+
+    async def reap(self):
+        while True:
+            await asyncio.sleep(20)
+            async with self.lock:
+                for key, entry in list(self.active.items()):
+                    if not entry['users'] and time.monotonic() - entry['last'] >= IDLE_SECONDS:
+                        await self.stop(key)
+
+    async def accept(self, reader, writer):
+        if len(self.requests) >= 128:
+            writer.close()
+            return
+        task = asyncio.current_task()
+        self.requests.add(task)
+        remote, pipes = None, []
+        try:
+            lead = await asyncio.wait_for(reader.readexactly(33), 2)
+            if not re.fullmatch(rb'[0-9a-f]{32}\n', lead):
+                return
+            key = lead[:32].decode('ascii')
+            incoming, remote = await self.acquire(key)
+            pipes = [asyncio.create_task(pipe(reader, remote)), asyncio.create_task(pipe(incoming, writer))]
+            await asyncio.wait(pipes, return_when=asyncio.FIRST_COMPLETED)
+        except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError):
+            if remote is None:
+                writer.write(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        finally:
+            for job in pipes:
+                job.cancel()
+            await asyncio.gather(*pipes, return_exceptions=True)
+            if remote is not None:
+                remote.close()
+                entry = self.active[key]
+                entry['users'] -= 1
+                entry['last'] = time.monotonic()
+            writer.close()
+            self.requests.discard(task)
+
+
+async def pipe(reader, writer):
+    while data := await asyncio.wait_for(reader.read(65536), 180):
+        writer.write(data)
+        await asyncio.wait_for(writer.drain(), 60)
+
+
+async def main():
+    os.umask(0o077)
+    group = grp.getgrnam('dmusic').gr_gid
+    os.chown(RUNTIME, 0, group)
+    RUNTIME.chmod(0o750)
+    directory(RUNTIME / 'work', 0, 0)
+    directory(STATE, 0, 0)
+    socket = RUNTIME / 'resolve.sock'
+    if socket.is_socket():
+        socket.unlink()
+    runtime = Runtime()
+    await runtime.cleanup()
+    shutdown = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, shutdown.set)
+    server = await asyncio.start_unix_server(runtime.accept, path=socket, backlog=96)
+    os.chown(socket, 0, group)
+    socket.chmod(0o660)
+    reaper = asyncio.create_task(runtime.reap())
+    stop = asyncio.create_task(shutdown.wait())
+    async with server:
+        await asyncio.wait([reaper, stop], return_when=asyncio.FIRST_COMPLETED)
+    runtime.stopping = True
+    reaper.cancel()
+    for task in list(runtime.requests):
+        task.cancel()
+    await asyncio.gather(reaper, *runtime.requests, return_exceptions=True)
+    await runtime.cleanup()
+    if not shutdown.is_set():
+        raise RuntimeError('Resolver supervisor stopped')
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

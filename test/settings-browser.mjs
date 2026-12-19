@@ -1,3 +1,4 @@
+import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,mkdir,readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
@@ -14,7 +15,12 @@ await mkdir(output,{recursive:true});
 const folder=await mkdtemp(join(tmpdir(),'dm-prefs-'));
 const remote=process.env.TEST_ORIGIN,username=remote?process.env.TEST_USER:'test-owner';
 const password=remote?(await readFile(process.env.TEST_PASSWORD_FILE,'utf8')).trim():randomUUID();
-const server=remote?null:buildServer({folder,username,password});
+const resolver=remote?null:createServer((req,res)=>{
+  if(req.url==='/music/cookies')return res.end('{}');
+  res.writeHead(503).end();
+});
+if(resolver){resolver.listen(0,'127.0.0.1');await once(resolver,'listening')}
+const server=remote?null:buildServer({folder,username,password,ownerSocket:'',ownerUpstream:'http://127.0.0.1:'+resolver.address().port+'/music'});
 if(server){server.listen(0,'127.0.0.1');await once(server,'listening')}
 const url=remote||'http://127.0.0.1:'+server.address().port;
 if(remote&&(!remote.startsWith('https://')||new URL(remote).origin!==remote))throw Error('Use the exact HTTPS site origin');
@@ -64,14 +70,14 @@ async function run(width,height){
   await button('tab:appearance');assert.equal(await prefs('offset').inputValue(),'1.2');
   await button('resetPrefs');await button('tab:playback');await button('resetPrefs');
   step='login';await click('.profile');await p.fill('[name=username]',username);await p.fill('[name=password]',password);await click('#login button');
-  await p.waitForSelector('[data-do="tab:accounts"]');await button('tab:accounts');
+  await p.waitForSelector('#browseHome');await settings();await p.waitForSelector('[data-do="tab:accounts"]');await button('tab:accounts');
   await p.waitForFunction(()=>!document.querySelector('[data-do=refreshAccounts]').disabled);
-  assert.equal(await p.locator('.platformLine').count(),3);assert.equal(await p.locator('.prefError').count(),0);
+  assert.equal(await p.locator('.platformLine').count(),12);assert.equal(await p.locator('.prefError').count(),0);
   await checkWidth();await shot('accounts');
   if(process.env.TEST_QR==='1'&&width>900){
    step='refresh';await button('refreshAccounts');await p.waitForFunction(()=>!document.querySelector('[data-do=refreshAccounts]').disabled,null,{timeout:42000});
    assert.equal(await p.locator('.prefError').count(),0);
-   for(const method of ['qq','netease','kugou','qq_wx']){
+   for(const method of ['qq','netease','kugou','bilibili','qq_wx']){
     step='QR '+method;
     await button('connect:'+(method==='qq_wx'?'qq':method));
     if(method.startsWith('qq'))await button('qr:'+method);
@@ -100,6 +106,6 @@ async function run(width,height){
 try{
  for(const [width,height] of [[1440,900],[390,844],[320,660]])await run(width,height);
 }finally{
- await browser.close();if(server){server.closeAllConnections();server.close()}
+ await browser.close();if(resolver){resolver.closeAllConnections();resolver.close()}if(server){server.closeAllConnections();server.close()}
  await rm(folder,{recursive:true,force:true});
 }

@@ -74,7 +74,11 @@ try{
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
  const paused=await state();assert(paused.paused&&paused.time>=41&&paused.time<45,JSON.stringify(paused));
  await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
- await click('.qualityJump');await click('[data-do="tier:high"]');
+ await click('.qualityBadge');
+ assert.equal(await page.locator('dialog[open]').count(),0);
+ assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').textContent(),'无损');
+ await click('[data-do="tier:high"]');
+ assert.match(await page.locator('.qualityBadge').textContent(),/高品质/);
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>41&&a.src.includes('quality=high')&&!a.seeking});
  assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
  console.log(engine,'rapid paused changes and temporary playback switch passed');
@@ -95,7 +99,7 @@ try{
  await click('[data-do="tab:playback"]');
  assert.equal(await page.locator('[data-pref=quality]').inputValue(),'high');
  await click('.profile');await click('[data-do=logout]');
- await page.waitForSelector('[aria-label="站主登录"]');
+ await page.waitForSelector('[aria-label="登录"]');
  await click('#account [data-do=preferences]');
  assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
  assert.equal(await page.locator('[data-do="tab:accounts"]').count(),0);

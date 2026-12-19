@@ -1,0 +1,49 @@
+import {join} from 'node:path';
+import {openLibrary} from './library.mjs';
+import {createCatalog} from './catalog.mjs';
+import {platformAccess} from './platforms.mjs';
+
+export function profiles(folder,pools,onChange){
+  const entries=new Map();
+  function load(id){
+    if(id!=='owner'&&!/^[a-f0-9]{32}$/.test(id))throw Error('Invalid account');
+    const admin=id==='owner';
+    const pool=admin?pools.owner:pools.member(id);
+    const library=openLibrary(admin?folder:join(folder,'members',id),admin);
+    const active=new Set();
+    const catalog=createCatalog({getClient:p=>pool.get(p),remember:library.remember,
+      info:t=>library.info(library.lookup(t.id)||t)});
+    const accounts=platformAccess(pool,()=>{
+      catalog.reset();library.reset();onChange(id);
+      for(const ctl of active)ctl.abort();
+    });
+    return {id,pool,library,active,catalog,accounts,requests:0,searches:0,uploads:0,touched:Date.now()};
+  }
+  function expire(now=Date.now()){
+    for(const [key,p] of entries){
+      if(key==='owner'||p.requests||p.accounts.isBusy()||p.touched>now-10*60_000)continue;
+      entries.delete(key);
+    }
+  }
+  function use(id,cleanup){
+    const key=id||'owner';
+    if(!entries.has(key)){
+      expire();
+      if(entries.size>=24){
+        // Do not evict an active profile. Evicted sessions keep their durable
+        // library, but must refresh expired discovery cards and search results.
+        const idle=[...entries.values()].filter(p=>p.id!=='owner'&&!p.requests&&!p.accounts.isBusy()&&p.touched<Date.now()-185000);
+        if(!idle.length)throw Object.assign(Error('正在使用的账号较多，请稍后再试'),{status:503});
+        entries.delete(idle.sort((a,b)=>a.touched-b.touched)[0].id);
+      }
+      entries.set(key,load(key));
+    }
+    const p=entries.get(key);
+    p.requests++;p.touched=Date.now();
+    cleanup.push(()=>{p.requests--;p.touched=Date.now()});
+    return p;
+  }
+  entries.set('owner',load('owner'));
+  const timer=setInterval(expire,60000);timer.unref();
+  return {use,forget:(sid,id)=>entries.get(id)?.accounts.forget(sid),close:()=>clearInterval(timer)};
+}

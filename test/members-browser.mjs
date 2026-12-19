@@ -1,0 +1,185 @@
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {buildServer} from '../server.mjs';
+import {openDesk} from '../desktop/launch.mjs';
+import {sendFile} from '../src/files.mjs';
+
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright'),engine=process.env.ENGINE||'chromium';
+const output=resolve('.cache/members'),folder=await mkdtemp(join(tmpdir(),'music-members-'));
+await mkdir(output,{recursive:true});
+const servers=[];
+async function serve(app){
+  servers.push(app);
+  app.listen(0,'127.0.0.1');await once(app,'listening');
+  return 'http://127.0.0.1:'+app.address().port;
+}
+const covers=['coast','tide','morning','evening','summit','radio'];
+const names=['隧道以北','听雨的房间','山谷夜航','舒展的海岸线','一首歌的时间','周末清单'];
+const tunes=['如果海有颜色','云上巴士','北岸','只有风在走','一路向西','再见 晚安'];
+function collection(i,source='netease',type='playlist'){
+  return `<button data-source="${source}" data-name="${names[i]}" data-external-id="${i+20}" data-content-type="${type}" data-creator="晚风电台" data-cover="https://y.gtimg.cn/${covers[i]}.jpg" data-track-count="18"></button>`;
+}
+function card(i,name=tunes[i],seconds=81){
+  return `<li class="song-card" data-source="netease" data-id="${i+1}" data-name="${name}" data-artist="北方来信" data-duration="${seconds}" data-cover="https://y.gtimg.cn/${covers[i%6]}.jpg"></li>`;
+}
+function provider(){
+  const bindings={netease:'mock-user-grant'};
+  return createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://localhost'),p=url.searchParams;
+    const action=url.pathname.slice(7),songs=tunes.map((n,i)=>card(i,n)).join('')+card(6,'北岸 (Live)')+card(7,'短试听',30);
+    if(action==='cookies'){
+      if(req.method==='POST'){
+        const pieces=[];for await(const piece of req)pieces.push(piece);
+        Object.assign(bindings,JSON.parse(Buffer.concat(pieces)));return res.end('{}');
+      }
+      return res.end(JSON.stringify(bindings));
+    }
+    if(action==='settings')return res.end('{}');
+    if(action==='search'){
+      if(!p.getAll('sources').includes('netease'))return res.end('没有找到');
+      if(p.get('type')==='album')return res.end(collection(3,'netease','album'));
+      if(p.get('type')==='playlist')return res.end(collection(2));
+      return res.end(songs);
+    }
+    if(action==='user_playlists')return res.end([1,4,0].map(i=>collection(i)).join(''));
+    if(action==='recommend')return res.end([2,5,1,3,0,4].map(i=>collection(i)).join(''));
+    if(action==='toplists')return res.end(['热歌榜','流行新歌榜','热门原创','中文说唱','民谣榜','摇滚榜'].map((title,i)=>{
+      const href='/music/toplist_songs?'+new URLSearchParams({source:'netease',toplist_id:String(i+10),toplist_name:title,cover:'https://y.gtimg.cn/'+covers[i]+'.jpg'});
+      return `<a class="toplist-card" href="${href}"></a>`;
+    }).join(''));
+    if(['toplist_songs','album','playlist'].includes(action))return res.end(songs);
+    if(action==='cover_proxy'){
+      const name=new URL(p.get('url')).pathname.slice(1,-4);
+      if(covers.includes(name))return sendFile(req,res,resolve('public/thumb/'+name+'.webp')).catch(()=>res.destroy());
+    }
+    if(action==='lyric')return res.end('[00:00]风从海边吹过\n[00:30]我在岸上等雨停');
+    if(action==='download'){
+      if(!p.has('stream'))res.setHeader('content-disposition','attachment; filename="test.mp3"');
+      return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+    }
+    res.writeHead(404).end();
+  });
+}
+const one=await serve(provider()),personal=await serve(provider());
+const app=buildServer({folder,password:randomUUID(),username:'listener',ownerSocket:'',ownerUpstream:one+'/music',memberSource:()=>personal+'/music'});
+const origin=await serve(app);
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const desk=await openDesk(app.manage);
+const admin=await browser.newPage({viewport:{width:1260,height:850}});
+const errors=[];admin.on('pageerror',e=>errors.push(e.message));
+const management=async(id)=>{await admin.locator(id).click();await admin.locator('#confirm').click();await admin.locator('dialog').waitFor({state:'hidden'})};
+const pass=randomUUID();
+async function exercise(width,height){
+  const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<500,acceptDownloads:true,colorScheme:'dark',reducedMotion:'reduce'});
+  const p=await ctx.newPage();
+  p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(engine==='webkit'?48000:15000);
+  const click=sel=>p.locator(sel).first().click(),action=k=>click('[data-do="'+k+'"]');
+  const nav=async key=>{if(width<=970)await action('menu');await click('#nav [data-view="'+key+'"]')};
+  const shot=key=>p.screenshot({path:join(output,engine+'-'+width+'-'+key+'.png')});
+  const fits=async()=>assert.deepEqual(await p.evaluate(()=>['rightPane','player'].filter(id=>{
+    const e=document.getElementById(id);return e.scrollWidth>e.clientWidth+2;
+  })),[]);
+  let step='create';
+  try{
+    await p.goto(origin,{waitUntil:'domcontentloaded'});
+    await click('.profile');await action('register');
+    await p.fill('#register [name=email]','play'+width+'@example.org');
+    await p.fill('#register [name=name]','阿屿');
+    await p.fill('#register [name=password]',pass);
+    await click('#register button');
+    step='home';
+    await p.waitForSelector('#browseHome .track');
+    await p.waitForSelector('#browseHome .card');
+    await p.waitForFunction(()=>!document.querySelector('.browseWait'));
+    await p.waitForFunction(()=>[...document.querySelectorAll('main img')].filter(img=>img.complete&&img.naturalWidth).length>=3);
+    assert.equal(await p.locator('.hero,.mix,[data-play=coast]').count(),0);
+    assert(!/原创单曲|落日飞行/.test(await p.locator('body').innerText()));
+    await fits();await shot('home');
+    step='album';
+    await p.focus('#query');await click('[data-browse-kind=album]');await p.fill('#query','海岸线');await p.press('#query','Enter');
+    await click('main .card');await p.waitForSelector('.browseBatch');
+    assert.equal(await p.locator('main .track').count(),6);
+    await action('browse:batch:import');await p.fill('#importName input','在路上');
+    await click('#importList button');await p.waitForSelector('.sub h1:has-text("在路上")');
+    step='play';
+    await p.fill('#query','北岸');await p.press('#query','Enter');await p.waitForSelector('main .browseRows');
+    await action('browse:filter');await p.locator('[data-discovery-filter=clean]').uncheck();
+    await p.waitForSelector('main .track:has-text("Live")');await p.locator('[data-discovery-filter=clean]').check();
+    await p.waitForSelector('main .track:has-text("Live")',{state:'hidden'});
+    await click('.rowPlay');
+    await p.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+    await p.locator('audio').evaluate(a=>{a.currentTime=27});
+    await p.waitForFunction(()=>document.querySelector('audio').currentTime>=27&&!document.querySelector('audio').seeking);
+    await click('.mainPlay');
+    await click('.qualityBadge');await fits();await shot('quality');
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    await action('tier:lossless');
+    await p.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&a.currentTime>=26});
+    await p.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
+    assert.match(await p.locator('.qualityBadge').textContent(),/无损/);
+    await fits();await shot('player');
+    step='history';
+    await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#browseHome');await nav('history');
+    await p.waitForSelector('.sub .track');assert.equal(await p.locator('.sub .track').count(),1);
+    assert.equal(await p.locator('.sub .track strong').first().innerText(),'北岸');
+    await click('.sub .rowPlay');await p.waitForFunction(()=>document.querySelector('audio').currentTime>.1);await click('.mainPlay');
+    step='download';
+    if(engine==='chromium'&&width===1360){
+      const download=p.waitForEvent('download');
+      await action('downloadVisible');
+      const file=await download;
+      assert.match(file.suggestedFilename(),/北岸\.mp3$/);
+      assert.deepEqual(await readFile(await file.path()),await readFile('starter/audio/evening.mp3'));
+      await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("阿屿")');
+      await admin.screenshot({path:join(output,'desk.png')});
+      await management('#allow');
+      assert.equal(await admin.locator('#allow').isChecked(),false);
+      await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#browseHome');await nav('history');
+      assert.equal(await p.locator('[data-do=downloadVisible]').count(),0);
+      await management('#allow');
+    }
+    step='account';
+    await click('.profile');await action('tab:profile');await action('change:profile');
+    await p.fill('#editAccount [name=name]','夏日来信');await click('#editAccount button');
+    await p.waitForSelector('.identityRows:has-text("夏日来信")');await fits();await shot('profile');
+    await action('change:bindEmail');await p.fill('#editAccount [name=email]','changed'+width+'@example.org');
+    await p.fill('#editAccount [name=currentPassword]','wrong');await click('#editAccount button');
+    await p.waitForSelector('#modal .error');assert.match(await p.locator('#modal .error').innerText(),/密码/);
+    await p.fill('#editAccount [name=currentPassword]',pass);await click('#editAccount button');
+    await p.waitForSelector('.hero');
+    await click('.profile');await p.fill('#login [name=username]','changed'+width+'@example.org');await p.fill('#login [name=password]',pass);await click('#login button');
+    await p.waitForSelector('#browseHome');await click('.profile');await action('tab:accounts');await p.waitForSelector('.platformLine');
+    await fits();await action('connect:spotify');await p.fill('[name=clientId]','sample-app');await p.fill('[name=clientSecret]','sample-secret');
+    await click('#grantSource button');await p.waitForSelector('[data-do="unlink:spotify"]');
+    assert(!(await p.locator('body').innerText()).includes('sample-secret'));
+    await action('unlink:spotify');await action('disconnect:spotify');
+    await p.waitForSelector('[data-do="unlink:spotify"]',{state:'detached'});
+    await click('.profile');await action('logout');await p.waitForSelector('.hero');
+    assert(!(await p.locator('body').innerText()).includes('夏日来信'));
+    assert.deepEqual(errors,[]);console.log(engine,width,'passed');
+  }catch(e){
+    console.error({step,width,errors});await shot('error');throw e;
+  }finally{await ctx.close()}
+}
+try{
+  await admin.goto(desk.url);await admin.waitForSelector('td:has-text("listener")');
+  assert.equal((await fetch(desk.url)).status,403);
+  assert.equal((await fetch(desk.origin+'/manage',{method:'POST'})).status,403);
+  assert.equal(await admin.locator('#open').isChecked(),false);
+  await management('#open');
+  for(const [w,h] of [[1360,880],[390,844],[320,680]])await exercise(w,h);
+  await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("changed320")');
+  await management('#open');await management('[data-action=disable] >> nth=0');
+  assert.equal(await admin.locator('.tag.off').count(),1);
+  assert.deepEqual(errors,[]);
+}finally{
+  desk.close();await browser.close();
+  for(const s of servers){s.closeAllConnections();s.close()}
+  await rm(folder,{recursive:true,force:true});
+}
