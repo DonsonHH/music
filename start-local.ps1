@@ -15,18 +15,21 @@ if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne '52692063F7E1
 $owned = @()
 try {
   foreach ($port in 37783,37784) {
-    $state = if ($port -eq 37783) { $work } else { Join-Path $PSScriptRoot 'private\owner-resolver' }
+    $state = if ($port -eq 37783) { Join-Path $PSScriptRoot '.cache\anonymous' } else { Join-Path $PSScriptRoot 'private\owner-resolver' }
     New-Item -ItemType Directory -Force -Path (Join-Path $state 'data\downloads') | Out-Null
     $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
     if ($listener) {
-        $existing = Get-Process -Id $listener.OwningProcess
-        if ($listener.LocalAddress -ne '127.0.0.1' -or $existing.Path -ne $binary) { throw "Local port $port already in use" }
+        throw "Port $port is occupied. Refusing to reuse a resolver with unknown state."
     } else {
         $proc = Start-Process -FilePath $binary -ArgumentList 'web','--desktop','--no-browser','--port',"$port" -WorkingDirectory $state -WindowStyle Hidden -PassThru
         $owned += $proc
         Start-Sleep -Milliseconds 900
         $listening = Get-NetTCPConnection -State Listen -LocalPort $port -OwningProcess $proc.Id
         if ($listening.LocalAddress -ne '127.0.0.1') { throw 'Refusing a non-loopback music service' }
+        if ($port -eq 37783) {
+            $guest = Invoke-RestMethod -Uri 'http://127.0.0.1:37783/music/cookies' -TimeoutSec 5
+            if ($guest.PSObject.Properties | Where-Object { $_.Value }) { throw 'Guest resolver must be anonymous' }
+        }
     }
   }
     $existingSite = Get-NetTCPConnection -State Listen -LocalPort 37820 -ErrorAction SilentlyContinue

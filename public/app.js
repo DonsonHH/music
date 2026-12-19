@@ -88,6 +88,8 @@ function shell(){
 }
 function go(target,add=true){
   closePanels();if(add&&trail[at]!==target){trail=trail.slice(0,at+1);trail.push(target);at++}
+  const hash=target==='settings'?'#settings'+(settingsTab==='playback'?'':'/'+settingsTab):'';
+  if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash);
   view=target; $('query').value=view==='search'?query:'';
   shell();render();$('rightPane').scrollTop=0;
 }
@@ -181,10 +183,16 @@ function progress(){
   $('seek').setAttribute('aria-valuetext',fmt(audio.currentTime)+' / '+fmt(duration));paint($('seek'));
   if(!$('stage').hidden)syncLyrics();
 }
-let playParams='',delegated=false,resumePosition=0;
+let playParams='',delegated=false,resumePosition=0,wantPlayback=false;
+function pauseAudio(){wantPlayback=false;audio.pause()}
+function loadRendition(src){
+  audio.src=src;
+  if(wantPlayback)startAudio();
+  else{audio.preload='metadata';audio.load()}
+}
 function stopMedia(){
   playKey++;lyricKey++;delegated=false;
-  audio.pause();audio.removeAttribute('src');audio.load();playingDetails=null;
+  pauseAudio();audio.removeAttribute('src');audio.load();playingDetails=null;
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   updateStream();
 }
@@ -196,8 +204,8 @@ function play(id,group,opts={}){
   playingDetails=null;delegated=false;
   if(!opts.keepQuality)temporaryQuality='';
   playParams=mediaQuery(current);resumePosition=opts.position||0;
-  audio.src='/api/audio/'+id+playParams;
-  if(opts.paused){audio.preload='metadata';audio.load()}else startAudio();
+  wantPlayback=!opts.paused;
+  loadRendition('/api/audio/'+id+playParams);
   player();if(view!=='settings')render();else updateStream();
   if(!$('stage').hidden)loadLyrics();
   if('mediaSession' in navigator){
@@ -206,12 +214,13 @@ function play(id,group,opts={}){
   }
 }
 async function startAudio(){
+  wantPlayback=true;
   try{await audio.play()}catch(e){if(e.name==='NotAllowedError')toast('请点一下播放按钮继续')}
 }
 function toggle(){
   if(!current)return;
   if(!audio.getAttribute('src')||audio.error)return play(current.id);
-  if(audio.paused)startAudio();else audio.pause();
+  if(audio.paused)startAudio();else pauseAudio();
 }
 function step(dir,ended=false){
   if(!current||!queue.length)return;
@@ -224,14 +233,19 @@ function step(dir,ended=false){
 }
 audio.onloadedmetadata=()=>{
   if(resumePosition&&Number.isFinite(audio.duration))audio.currentTime=Math.min(resumePosition,audio.duration-.1);
-  resumePosition=0;updateStream();
+  resumePosition=0;updateStream();if(!wantPlayback)loadDetails();
 };
 audio.onplay=audio.onpause=()=>{controlButtons();document.body.classList.toggle('playing',!audio.paused)};
-audio.onplaying=async()=>{
-  const t=current,key=playKey;
+audio.onplaying=()=>{
+  const t=current;
+  if(!t||leaving)return;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   save(owner?'ownerHistory':'history',historyIds);
-  if(playingDetails||switched)return;
+  loadDetails();
+};
+async function loadDetails(){
+  const t=current,key=playKey;
+  if(!t||playingDetails||switched||leaving)return;
   try{
     const info=await request('active/'+t.id+playParams);
     if(key!==playKey)return;
@@ -260,14 +274,13 @@ audio.onerror=async()=>{
     try{
       const {grant}=await request('delegate'+playParams,{id:current.id});
       if(attempt!==playKey)return;
-      audio.src='/api/audio/'+current.id+playParams+'&grant='+grant;startAudio();return;
+      loadRendition('/api/audio/'+current.id+playParams+'&grant='+grant);return;
     }catch{if(attempt!==playKey)return}
   }
   if(owner&&current.id.startsWith('s-')&&prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
     failedOnce=true;delegated=false;
     playParams+='&retry='+(failedSource||current.source);
-    audio.src='/api/audio/'+current.id+playParams;
-    startAudio();return;
+    loadRendition('/api/audio/'+current.id+playParams);return;
   }
   toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
   controlButtons();
@@ -532,8 +545,13 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 hydratePreferences();
 audio.volume=read('volume',.8);
 if('mediaSession' in navigator){
-  for(const [action,fn] of Object.entries({play:()=>audio.paused&&toggle(),pause:()=>audio.pause(),previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>audio.currentTime=e.seekTime})){
+  for(const [action,fn] of Object.entries({play:()=>audio.paused&&toggle(),pause:pauseAudio,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>audio.currentTime=e.seekTime})){
     try{navigator.mediaSession.setActionHandler(action,fn)}catch{}
   }
 }
-refresh().catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});
+function openSettingsLink(){
+  const match=location.hash.match(/^#settings(?:\/(appearance|accounts))?$/);
+  if(match)showPreferences(match[1]==='accounts'&&!owner?'playback':match[1]||'playback');
+}
+window.addEventListener('hashchange',openSettingsLink);
+refresh().then(openSettingsLink).catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});

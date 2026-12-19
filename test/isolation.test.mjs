@@ -13,7 +13,7 @@ async function listen(t,app){
  t.after(()=>{app.closeAllConnections();app.close()});
  return 'http://127.0.0.1:'+app.address().port;
 }
-async function fixture(t){
+async function fixture(t,opts={}){
  const folder=await mkdtemp(join(tmpdir(),'dm-isolate-'));
  t.after(()=>rm(folder,{recursive:true,force:true}));
  const item={source:'qq',title:'Azure',artist:'Cloud',album:'Sky',id:'s-test',remoteId:'original',duration:100,
@@ -24,6 +24,7 @@ async function fixture(t){
   const u=new URL(req.url,'http://stub'),path=u.pathname.slice(7),params=u.searchParams;
   calls.push({scope,path,quality:params.get('quality'),id:params.get('id'),cookie:req.headers.cookie});
   if(path==='cookies'){
+   if(scope==='public')return res.end(JSON.stringify(opts.guestCredentials||{}));
    if(req.method==='POST'){
     const data=[];for await(const b of req)data.push(b);
     Object.assign(cookies,JSON.parse(Buffer.concat(data)));return res.end('{"status":"ok"}');
@@ -33,7 +34,7 @@ async function fixture(t){
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired'},private:'hidden'}));
   if(path==='qr_login/qq'){
    if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-key',image_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9pWoYAAAAASUVORK5CYII=',extra:{access:'hidden'}}));
-   assert.equal(params.get('key'),'hidden-key');cookies.qq='hidden-qq';
+   assert.equal(params.get('key'),'hidden-key');await opts.beforeSuccess?.();cookies.qq='hidden-qq';
    return res.end(JSON.stringify({status:'success',cookie:cookies.qq,extra:{cookie_saved:'true'},cookies}));
   }
   if(path==='search'){
@@ -117,4 +118,50 @@ test('native player grants cannot cross sessions, songs, quality, or survive log
  assert.equal(await (await player(url)).text(),'owner');
  await req('logout',owner,{});
  assert.equal((await player(url)).status,404);
+});
+test('a configured guest resolver is quarantined before any track request',async t=>{
+ const {req,calls,login}=await fixture(t,{guestCredentials:{qq:'not-anonymous'}});
+ for(const resource of ['audio','cover','lyrics'])assert.equal((await req(resource+'/s-test')).status,503);
+ assert(calls.every(c=>c.scope==='public'&&c.path==='cookies'));
+ assert.equal(await (await req('audio/s-test',await login())).text(),'owner');
+});
+for(const cancel of ['cancel','logout']){
+ test('restore previous binding after a late QR success on '+cancel,async t=>{
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  const {req,login,cookies}=await fixture(t,{beforeSuccess:async()=>{started.resolve();await finish.promise}});
+  const owner=await login();
+  cookies.qq='previous';
+  const {id}=await (await req('platform',owner,{action:'start',source:'qq'})).json();
+  const poll=req('platform',owner,{action:'poll',source:'qq',id});
+  await started.promise;
+  if(cancel==='logout')await req('logout',owner,{});
+  else await req('platform',owner,{action:'cancel',source:'qq',id});
+  finish.resolve();
+  assert.equal((await poll).status,404);
+  assert.equal(cookies.qq,'previous');assert.equal(cookies.netease,'hidden-netease');
+ });
+}
+test('unavailable private socket fails closed even when guest networking works',async t=>{
+ const {folder,guest,calls}=await fixture(t);
+ const password=randomUUID();
+ const base=await listen(t,buildServer({username:'tester',folder,password,upstream:guest+'/music',ownerUpstream:guest+'/music',ownerSocket:join(folder,'absent.sock')}));
+ const headers={origin:base,'content-type':'application/json','x-donson':'1'};
+ const login=await fetch(base+'/api/login',{method:'POST',headers,body:JSON.stringify({username:'tester',password})});
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ const res=await fetch(base+'/api/audio/s-test',{headers:{cookie}});
+ assert.equal(res.status,502);assert.equal(calls.length,0);
+ assert.equal((await fetch(base+'/api/audio/s-test')).status,206);
+});
+test('slow or unavailable owner providers do not discard healthy results or use a guest endpoint',async t=>{
+ const {MusicDL}=await import('../src/upstream.mjs');
+ const called=[];
+ const transport=async(socket,url)=>{
+  const platform=url.searchParams.get('sources');called.push([socket,platform]);
+  if(platform==='qq')throw Error('provider unavailable');
+  return new Response('<li class="song-card" data-id="123" data-source="'+platform+'" data-name="Demo" data-artist="Test"></li>');
+ };
+ const d=new MusicDL('http://127.0.0.1:37784/music','',{socket:'owner-only',priority:'kuwo',transport});
+ const rows=await d.search('Demo',new AbortController().signal);
+ assert.deepEqual(rows.map(r=>r.source),['kuwo','netease','kugou']);
+ assert.equal(called.length,4);assert(called.every(([socket])=>socket==='owner-only'));
 });

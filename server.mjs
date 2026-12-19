@@ -190,6 +190,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
           if(!file)return json(res,dl.details(t));
           return json(res,{source:t.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
         }
+        if(!personal&&!file)await pool.requireAnonymous(dl,signal);
         if(kind==='lyrics'){
           if(file)return json(res,{lrc:t.lrc||''});
           if(pool.lyrics>=6)fail(429,'歌词请求繁忙');

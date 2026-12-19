@@ -94,14 +94,25 @@ export function platformAccess(ownerPool){
       if(item.expires<=Date.now()){pending.delete(name);return {status:'expired'}}
       if(item.next>Date.now())error(429,'请稍后再试');
       item.next=Date.now()+1500;
-      const result=await api('qr_login/'+source,signal,{query:{key:item.key},ms:33000});
-      if(!valid()||pending.get(name)!==item)error(404,'授权已取消');
+      // The upstream writes a successful grant before answering the poll. Keep
+      // this transaction alive through cancellation so a late write can be undone.
+      const before=(await credentials(signal))[name]||'';
+      const current=()=>valid()&&pending.get(name)===item&&item.expires>Date.now();
+      if(!current())error(404,'授权已取消');
+      const tx=AbortSignal.timeout(55000);
+      const result=await api('qr_login/'+source,tx,{query:{key:item.key},ms:40000});
       const status=['success','scanned','waiting','expired','failed'].includes(result.status)?result.status:'failed';
-      if(['success','expired','failed'].includes(status))pending.delete(name);
       if(status==='success'){
         ownerPool.reset();
-        if(!(await credentials(signal))[name]?.trim())return {status:'failed'};
+        const after=(await credentials(tx))[name]||'';
+        if(!current()&&after!==before){
+          await api('cookies',tx,{body:{[name]:before}});
+          if(((await credentials(tx))[name]||'')!==before)error(502,'未能恢复原授权，请检查连接');
+        }
+        if(!after.trim()){pending.delete(name);return {status:'failed'}}
       }
+      if(!current())error(404,'授权已取消');
+      if(['success','expired','failed'].includes(status))pending.delete(name);
       return {status};
     }finally{busy.delete(name)}
   }

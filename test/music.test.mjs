@@ -13,7 +13,10 @@ async function listen(s){
 }
 async function setup(t,handler){
  const folder=await mkdtemp(join(tmpdir(),'donson-music-test-'));
- const password=randomUUID(),up=createServer(handler||((req,res)=>res.writeHead(502).end()));
+ const password=randomUUID(),up=createServer((req,res)=>{
+   if(req.url==='/music/cookies')return res.end('{}');
+   if(handler)return handler(req,res);res.writeHead(502).end();
+ });
  const upstream=(await listen(up))+'/music';
  const own=createServer(handler||((req,res)=>res.writeHead(502).end()));
  const ownerUpstream=(await listen(own))+'/music';

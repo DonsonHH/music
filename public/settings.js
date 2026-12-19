@@ -59,7 +59,7 @@ function setSleep(value){
 }
 function checkSleep(){
   if(timerEnd>0&&Date.now()>=timerEnd){
-    setSleep('off');audio.pause();toast('定时已结束');updateSleep();
+    setSleep('off');pauseAudio();toast('定时已结束');updateSleep();
   }
 }
 function updateSleep(){
@@ -86,6 +86,8 @@ function shortQuality(){
   return playingDetails?.format||'音质';
 }
 function updateStream(){
+  const title=document.querySelector('.prefHead strong');
+  if(title)title.textContent=current?.title||'未选择曲目';
   for(const el of document.querySelectorAll('[data-stream-info]'))el.textContent=streamInfo();
   for(const el of document.querySelectorAll('[data-do="quality"]')){
     el.title=streamInfo();el.setAttribute('aria-label','播放音质，'+streamInfo());
@@ -176,7 +178,7 @@ function accountRows(){
   if(!owner)return '';
   const lines=['qq','netease','kugou'].map(src=>{
     const data=platformData[src];
-    const state=!data?'待检查':!data.bound?'未连接':data.expired?'授权已失效':data.warning?'需要复核':'已保存授权';
+    const state=!data?'待检查':!data.bound?'未连接':data.expired?'授权已失效':data.warning?'需要复核':data.checked?'已保存授权':'已保存 · 待检查';
     const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
     const action=`<button class="connect" data-do="connect:${src}">${data?.bound?'重新扫码':'扫码连接'}</button>`;
     return `<div class="platformLine"><span class="serviceIcon service-${src}">${icon(src==='qq'?'music':src==='netease'?'disc':'wave',23)}</span>
@@ -192,7 +194,13 @@ async function refreshAccounts(probe){
   paint();
   try{
     const r=await request('platform',{action:probe?'status':'bindings'});
-    if(seq===settingsSeq)platformData=r.platforms;
+    if(seq===settingsSeq){
+      for(const [src,info] of Object.entries(r.platforms)){
+        const previous=platformData[src];
+        if(!r.checked&&info.bound&&previous?.bound)continue;
+        platformData[src]={...info,checked:r.checked};
+      }
+    }
   }catch(e){if(seq===settingsSeq)platformError=e.message}
   finally{if(seq===settingsSeq){checking=false;paint()}}
 }

@@ -43,19 +43,22 @@ async function run(width,height){
   await p.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
   await p.waitForSelector('.card');await click('.card[data-play=coast]');await p.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
   step='playback';await settings();await p.waitForSelector('.preferences');await checkWidth();
+  assert.equal(new URL(p.url()).hash,'#settings');
   assert.equal(await p.locator('[data-do="tab:accounts"]').count(),0);
   assert.equal((await ctx.request.post(url+'/api/platform',{headers:{Origin:url,'X-Donson':'1'},data:{action:'bindings'}})).status(),401);
   await prefs('quality').selectOption('lossless');await prefs('priority').selectOption('qq');
   await prefs('fallback').uncheck();await prefs('sleep').selectOption('end');
   await p.waitForFunction(()=>document.querySelector('.prefHead [data-stream-info]').innerText.includes('kbps'));
   await shot('playback');
+  await button('next');
+  await p.waitForFunction(()=>document.querySelector('.prefHead strong').textContent==='晨光'&&document.querySelector('audio').currentTime>0);
   await p.locator('audio').evaluate(a=>{a.currentTime=a.duration-.32});
   await p.waitForFunction(()=>document.querySelector('audio').ended&&document.querySelector('#sleepSelect').value==='off');
   step='appearance';await button('tab:appearance');await prefs('theme').selectOption('light');
   await prefs('font').fill('125');await prefs('offset').fill('1.2');await prefs('motion').fill('0');
   await checkWidth();await shot('appearance');
   assert(await p.locator('body').evaluate(el=>el.classList.contains('light')&&el.classList.contains('still')));
-  await p.reload({waitUntil:'domcontentloaded',timeout:60000});await settings();
+  await p.reload({waitUntil:'domcontentloaded',timeout:60000});await p.waitForSelector('.lyricSample');await settings();
   assert.equal(await prefs('quality').inputValue(),'lossless');assert(!await prefs('fallback').isChecked());
   assert.equal(await prefs('priority').inputValue(),'qq');
   await button('tab:appearance');assert.equal(await prefs('offset').inputValue(),'1.2');
@@ -75,7 +78,10 @@ async function run(width,height){
     await p.waitForFunction(()=>document.querySelector('#qrFrame img')?.naturalWidth>50||document.querySelector('#qrAgain')?.hidden===false,null,{timeout:35000});
     const ok=await p.locator('#qrFrame img').count();
     if(!ok){console.log('unavailable',method,await p.locator('#qrText').textContent());errors.push('QR '+method)}
-    if(method==='qq'&&ok)await p.waitForFunction(()=>document.querySelector('#qrFrame img')?.complete);
+    if(method==='qq'&&ok){
+      const poll=await p.waitForResponse(r=>r.url().endsWith('/api/platform')&&r.request().postDataJSON()?.action==='poll',{timeout:46000});
+      assert.equal((await poll.json()).status,'waiting');
+    }
     await click('#modal [data-do=close]');
     await p.waitForTimeout(1350);
    }

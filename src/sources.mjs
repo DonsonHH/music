@@ -1,4 +1,4 @@
-import {MusicDL} from './upstream.mjs';
+import {MusicDL,smallText} from './upstream.mjs';
 import {request as httpRequest} from 'node:http';
 import {Readable} from 'node:stream';
 
@@ -38,11 +38,21 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession}){
       get(params){
         const config=preferences(params);
         const key=JSON.stringify(config);
-        if(!clients.has(key)){
-          // Only five qualities, five priorities, and two fallback states.
-          clients.set(key,new MusicDL(base,cookie,{...config,socket,transport:socketRequest}));
+        const existing=clients.get(key);
+        clients.delete(key);
+        if(clients.size>=8)clients.delete(clients.keys().next().value);
+        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest});
+        clients.set(key,client);
+        return client;
+      },
+      async requireAnonymous(client,signal){
+        const check=AbortSignal.any([signal,AbortSignal.timeout(2500)]);
+        const r=await client.request('cookies',{},check);
+        const state=JSON.parse(await smallText(r,256000));
+        if(!state||typeof state!=='object'||Array.isArray(state)||Object.values(state).some(Boolean)){
+          clients.clear();
+          throw Object.assign(Error('匿名音源暂不可用'),{status:503});
         }
-        return clients.get(key);
       },
       reset(){clients.clear()}
     };

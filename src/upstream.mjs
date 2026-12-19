@@ -75,6 +75,21 @@ export class MusicDL {
   }
   async search(q,signal,sources=platforms){
     if(!safeQuery(q))return [];
+    if(this.options.socket&&sources.length>1){
+      // A blocked provider must not hold the other platforms' results hostage.
+      // Keep the first result from each working source in the initial page.
+      const timeout=AbortSignal.timeout(5500);
+      const batch=AbortSignal.any([signal,timeout]);
+      const settled=await Promise.allSettled(sources.map(src=>this.search(q,batch,[src])));
+      signal.throwIfAborted();
+      const groups=settled.filter(r=>r.status==='fulfilled').map(r=>r.value);
+      if(!groups.length)throw Error('music sources unavailable');
+      const items=[];
+      for(let i=0;i<Math.max(...groups.map(group=>group.length));i++){
+        for(const group of groups)if(group[i])items.push(group[i]);
+      }
+      return [...new Map(items.map(t=>[t.id,t])).values()].sort((a,b)=>this.rank(a)-this.rank(b)).slice(0,60);
+    }
     const args=new URLSearchParams({q,type:'song',page:'1',page_size:'30'});
     for(const source of sources)args.append('sources',source);
     const response=await this.request('search',args,AbortSignal.any([signal,AbortSignal.timeout(15000)]),{'HX-Request':'true'});
