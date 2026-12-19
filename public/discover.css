@@ -1,0 +1,139 @@
+/* Signed-in discovery, search and remote collections. */
+.discovery{min-width:0}
+#search:has(#browsePicker){position:relative;z-index:4}
+#browsePicker{position:absolute;left:0;top:calc(100% + 8px);width:100%;min-width:min(252px,calc(100vw - 80px));display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:var(--side);border:1px solid var(--line);box-shadow:0 10px 26px var(--shadow);border-radius:15px;padding:6px}
+#browsePicker button{padding:9px 5px;border-radius:10px;color:var(--muted);font-size:14px}
+#browsePicker button:hover{background:var(--hover);color:var(--font)}
+#browsePicker button[aria-pressed=true]{background:var(--active);color:var(--accent);font-weight:600}
+.browseFeature{isolation:isolate;position:relative;overflow:hidden;border-radius:22px;display:flex;align-items:center;justify-content:space-between;min-height:clamp(262px,22vw,390px);background:linear-gradient(120deg,#27264b,#855d8b 62%,#ab674c);padding:3% 5%;color:white}
+.browseBackdrop,.browseBackdrop img,.browseFeature:before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.browseBackdrop{z-index:-2;background:url(/art/sunset.webp) center 48%/cover}
+.browseBackdrop img{object-fit:cover;filter:blur(44px) saturate(1.45);transform:scale(1.3)}
+.browseFeature:before{content:"";background:linear-gradient(102deg,#17162ccf 2%,#15122276 57%,#342c4b33),linear-gradient(22deg,#24162b3b,transparent)}
+.browseCopy{max-width:58%;min-width:0}
+.browseCopy h1{font-size:clamp(36px,3.6vw,66px);font-weight:720;letter-spacing:.04em;line-height:1.3;margin:13px 0 8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.browseCopy p{font-size:15px;color:#fffd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.browseCopy .primary{background:#fff;color:#1a1628}
+.browseCopy .round{background:#ffffff21;color:white;border:1px solid #fff3;padding:0;width:40px}
+.browseCopy .round:hover{background:#ffffff40}
+.browseDisc{position:absolute;right:15%;width:clamp(156px,16vw,305px);aspect-ratio:1;isolation:isolate;transform:rotate(-7deg);border-radius:6%;transition:transform .35s}
+.browseDisc>span:first-child{position:absolute;width:97%;aspect-ratio:1;top:2%;left:41%;border-radius:50%;box-shadow:5px 8px 15px #0e0d1740;
+background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%),repeating-radial-gradient(circle,#16141e33 0 1px,transparent 1.5px 3px),conic-gradient(#13121b,#51495c 16%,#13121b 27%,#1e1c26 41%,#14121b 56%,#71667e 70%,#111019 82%,#13121b)}
+.browseSleeve,.browseSleeve img{width:100%;height:100%;border-radius:6%;object-fit:cover}
+.browseSleeve{position:relative;background:url(/thumb/sunset.webp) 72% center/cover;box-shadow:0 10px 26px #08071354,inset 0 0 0 1px #fff2;overflow:hidden}
+.browseSleeve img{position:absolute;inset:0}
+.browseDisc:hover{transform:translateY(-4px) rotate(-4deg)}
+.browseArt{display:grid;place-items:center;isolation:isolate;background:linear-gradient(40deg,#483779,#927581);color:#fff9}
+.browseArt img,.browseArt>svg{position:absolute;inset:0;margin:auto;object-fit:cover}
+.browseArt img{width:100%;height:100%}
+.browseArt.tone1{background:linear-gradient(45deg,#215f69,#87b3a8)}.browseArt.tone2{background:linear-gradient(45deg,#684157,#e49887)}
+.browseArt.tone3{background:linear-gradient(45deg,#424264,#899db9)}.browseArt.tone4{background:linear-gradient(45deg,#653452,#bc849d)}
+.browseGrid{row-gap:26px}
+.browseGrid .card{overflow:hidden}
+.browseCaption{display:block;min-width:0}
+.browseCompact{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px}
+.browseCompact .card{display:flex;align-items:center;gap:14px;justify-content:flex-start;border-radius:11px}
+.browseCompact .card:hover{background:var(--hover)}
+.browseCompact .browseArt{margin:0;flex:none;width:clamp(54px,4.8vw,78px);border-radius:10px}
+.browseCompact .art i{display:none}
+.browseCompact .card strong{font-size:15px}
+.browseTitle,.browseTools,.browseTabs,.browseChecks,.browseChecks label,.browseBatch,.browseActions,.browseSelected,.browseConnect,.browseWait,.browseMore,.browseWarning,.browseEmpty{display:flex;align-items:center}
+.browseTitle{gap:21px;margin:15px 0 20px}
+.browseTitle>div{min-width:0}
+.browseTitle h1,.browseTitle small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.browseTitle h1{font-size:clamp(27px,2.2vw,38px);line-height:1.4;letter-spacing:.02em}
+.browseTitle small{display:block;font-size:14px;margin-top:5px}
+.browseTitle .link,.browseBatch small{margin-left:auto;flex:none}
+.browseHeadArt{position:relative;overflow:hidden;flex:none;width:clamp(86px,9vw,142px);aspect-ratio:1;border-radius:14px;box-shadow:0 6px 18px #08060e17}
+.browseTools{flex-wrap:wrap;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.browseTabs{gap:27px;margin-right:auto}
+.browseTabs button{position:relative;color:var(--muted);font-weight:550;letter-spacing:.03em;height:38px;font-size:16px}
+.browseTabs button[aria-pressed=true]{color:var(--accent)}
+.browseTabs button[aria-pressed=true]:after{content:"";position:absolute;left:0;right:0;bottom:-15px;height:3px;border-radius:3px;background:var(--accent)}
+.browseSource{position:relative;display:inline-flex;max-width:100%}
+.browseSource select,.browseFilter,.browseTags button{font:inherit;color:var(--font);font-size:14px;appearance:none;cursor:pointer;padding:0 15px;line-height:1;border:1px solid var(--line);border-radius:20px;height:37px;background:var(--surface);white-space:nowrap}
+.browseSource select{padding-right:35px;min-width:130px}
+.browseSource svg{position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted)}
+.browseFilter:hover,.browseFilter[aria-expanded=true],.browseTags button:hover,.browseSource select:hover{color:var(--accent);background:var(--active)}
+.browseChecks{gap:12px 25px;flex-wrap:wrap;margin:0 0 20px;padding:0 2px}
+.browseChecks label{cursor:pointer;gap:9px;font-size:14px}
+.browseChecks input,.browseRows input{width:17px;height:17px;flex:none;cursor:pointer;margin:0}
+.browseChecks input:focus-visible,.browseRows input:focus-visible,.browseSource select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.browseTags{margin:0 0 21px}
+.browseTags h2{font-size:18px;margin-bottom:12px}
+.browseTags button{margin:0 10px 12px 0;padding:0 21px;max-width:100%;overflow-wrap:anywhere;height:auto;min-height:38px;white-space:normal;line-height:1.5}
+.browseBatch,.browseActions,.browseSelected{gap:10px;flex-wrap:wrap}
+.browseBatch{margin:0 0 10px}
+.browseBatch.selecting{z-index:2;position:sticky;top:0;background:var(--bg);padding:10px 0 12px;border-bottom:1px solid var(--line)}
+.browseSelected{font-size:14px;gap:18px;margin-right:8px}
+.browseSelected button,.browseWarning button,.browseEmpty button{color:var(--accent);font-weight:550;min-height:32px}
+.browseActions .pill{padding:0 16px;white-space:nowrap;font-size:14px;height:37px;gap:6px}
+.browseActions .downloadTracks svg{transform:rotate(180deg)}
+.browseRows .track{content-visibility:auto;contain-intrinsic-size:auto 68px}
+.browseRows .track:has(input:checked){background:var(--active)}
+.browseRows.choosing .num{display:none}
+.browseGrid+.browseBatch{margin-top:24px}
+.browseWarning{gap:15px;color:var(--muted);font-size:14px;background:var(--hover);border-radius:12px;padding:8px 17px;margin:0 0 16px;justify-content:space-between;overflow-wrap:anywhere}
+.browseWarning summary{cursor:pointer}
+.browseWarning p{margin:5px 0}
+.browseWarning button{flex:none}
+.browseWait,.browseMore,.browseEmpty{justify-content:center;margin:25px auto;gap:12px;color:var(--muted);font-size:14px}
+.browseWait .spin{width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--accent)}
+.browseBatch .browseWait{margin:0;min-height:37px}
+.browseConnect{padding:20px 24px;border-radius:14px;gap:13px;background:var(--side);border:1px solid var(--line);color:var(--muted);font-size:14px}
+.browseConnect button{margin-left:auto;flex:none}
+.browseConnect svg,.browseEmpty svg{color:var(--accent)}
+.browseEmpty{min-height:200px;flex-direction:column}
+@media(max-width:1150px){
+  .browseFeature{min-height:240px}.browseDisc{width:163px}.browseCompact{gap:15px}.browseCompact .card{gap:10px}
+  .browseCompact .card strong{font-size:14px}.browseGrid small{font-size:12px}
+}
+@media(max-width:760px){
+  .browseFeature{min-height:clamp(192px,38vw,254px);border-radius:17px}
+  .browseBackdrop{background-image:url(/thumb/sunset.webp)}
+  .browseDisc{width:25%;right:14%}.browseCopy{max-width:57%}.browseCopy h1{font-size:clamp(26px,5.7vw,37px);margin:8px 0 6px}
+  .browseCopy p{font-size:13px}.browseCopy .heroActs{margin-top:17px}.browseCopy .pill{height:36px;padding:0 15px;font-size:13px}
+  .browseCopy .round{height:36px;width:36px}
+  .browseCompact{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+  .browseTitle{gap:12px;margin:8px 0 15px}.browseTitle h1{font-size:24px}.browseTitle small{font-size:12px}
+  .browseTitle .ic{margin-left:-10px;width:30px}.browseHeadArt{width:70px;border-radius:10px}
+  .browseTools{margin-bottom:15px;gap:8px}.browseTabs{gap:20px}.browseTabs button{font-size:15px;height:36px}
+  .browseTags button,.browseSource select,.browseFilter{font-size:13px;height:35px}
+  .browseTags button{height:auto;margin:0 8px 10px 0;padding:5px 14px}
+  .browseSource select{min-width:112px;padding:0 28px 0 12px}.browseSource svg{right:9px}
+  .browseFilter{padding:0 11px;gap:6px}
+  .browseChecks{margin-bottom:14px}.browseChecks label{font-size:13px;min-height:26px}
+  .browseActions,.browseBatch{gap:8px}.browseActions .pill{height:35px;font-size:13px;padding:0 12px}
+  .browseSelected{width:100%;margin:0}.browseSelected button:last-child{margin-left:auto}
+  .browseBatch small{font-size:12px;margin-left:0}.browseBatch.selecting{padding-top:5px}
+  .browseConnect{padding:16px;gap:10px;font-size:13px}
+}
+@media(max-width:560px){
+  .browseFeature{min-height:clamp(177px,48vw,232px);padding:18px 5%}
+  .browseCopy h1{font-size:clamp(25px,7vw,33px)}.browseCopy p{font-size:12px}
+  .browseCopy .heroActs{gap:8px}.browseCopy .pill{padding:0 13px;height:34px}.browseCopy .round{height:34px;width:34px}
+  .browseDisc{width:27%;right:13%}.browseCopy .eyebrow{gap:5px;letter-spacing:.025em}
+  .browseCompact{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
+  .browseCompact .card{flex:0 0 42%;display:block;scroll-snap-align:start}
+  .browseCompact .browseArt{margin-bottom:8px;width:100%}.browseCompact .card strong,.browseGrid .card strong{font-size:14px}
+  .browseCompact .card small,.browseGrid .card small{font-size:11px}
+  .browseGrid{row-gap:18px}.browseTabs{gap:15px}.browseTools:has(.browseTabs){gap:13px 8px}
+  .browseTabs button[aria-pressed=true]:after{bottom:-4px}
+  .browseTitle{gap:7px}.browseTitle h1{font-size:22px}
+  .browseHeadArt{width:60px;margin-right:5px}
+  .browseConnect svg,.browseActions .pill:not(.primary) svg{display:none}
+  .browseActions .pill{padding:0 11px;font-size:13px}.browseChecks{gap:5px 12px}
+  .browseSelected{gap:12px;font-size:13px}
+  .browseRows.choosing .track{padding:0 5px;gap:8px}.browseRows.choosing .track time,.browseRows.choosing .track>.ic.liked,.browseRows.choosing .track>.ic[data-do^="like:"]{display:none}
+}
+@media(max-width:440px){
+  .browseTabs{width:100%;gap:26px}.browseTabs button{font-size:15px}
+  .browseTools:has(.browseTabs){padding-bottom:13px}
+  .browseActions{gap:6px}.browseActions .pill{padding:0 10px}
+  .browseCopy .eyebrow{font-size:10px}.browseCopy .heroActs{margin-top:14px}
+}
+@media(max-width:360px){
+  .browseCopy .pill{padding:0 11px}.browseCopy .heroActs{gap:5px}
+  .browseActions .pill{font-size:12px;padding:0 9px}.browseActions .pill svg{display:none}
+  .browseCompact .card{flex-basis:47%}
+}
