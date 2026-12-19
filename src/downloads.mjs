@@ -86,7 +86,7 @@ export function downloads(enabled){
     if(!Array.isArray(ids)||!ids.length||ids.length>40)fail(400,'每批最多下载 40 首');
     const tracks=[...new Set(ids)].map(id=>context.library.lookup(id));
     if(tracks.some(t=>!t||t.source==='studio'))fail(404,'请重新打开曲目列表');
-    const bound=tracks.some(t=>t.source!=='local')?await context.accounts.boundSources(signal):new Set();
+    const bound=tracks.some(t=>t.source!=='local')?await context.accounts.boundSources(signal):new Map();
     signal.throwIfAborted();check();
     const valid=tracks.filter(t=>t.source==='local'||(!t.preview&&!['apple','spotify'].includes(t.source)&&bound.has(t.source)));
     if(!valid.length)fail(403,'没有可下载的整曲，请先连接对应的个人音乐平台账号');
@@ -95,7 +95,7 @@ export function downloads(enabled){
       fail(429,'请稍后再创建下载');
     const key=randomBytes(18).toString('hex');
     const skipped=tracks.length-valid.length;
-    tickets.set(key,{sid:context.sid,userId:context.userId,tracks:valid,name:safeName(typeof name==='string'?name:'我的歌单'),client:context.client,
+    tickets.set(key,{sid:context.sid,userId:context.userId,grants:bound,tracks:valid,name:safeName(typeof name==='string'?name:'我的歌单'),client:context.client,
       phase:'ready',completed:0,skipped,expires:Date.now()+90000});
     return {key,count:valid.length,skipped};
   }
@@ -106,7 +106,7 @@ export function downloads(enabled){
     if(active.size>=4||[...active].some(task=>task.userId===job.userId)){
       job.phase='failed';fail(429,'请等当前下载结束');
     }
-    const task={sid:context.sid,userId:job.userId,controller};active.add(task);
+    const task={sid:context.sid,userId:job.userId,controller,job};active.add(task);
     const timeout=setTimeout(()=>controller.abort(),15*60_000);timeout.unref();
     const {signal}=controller;
     context={...context,client:job.client};
@@ -114,6 +114,11 @@ export function downloads(enabled){
     const open=async track=>{
       check();signal.throwIfAborted();
       if(!context.library.lookup(track.id))fail(404,'曲目已移除');
+      if(track.source!=='local'){
+        const grants=await context.accounts.boundSources(signal);
+        if(!grants.has(track.source)||grants.get(track.source)!==job.grants.get(track.source))
+          fail(403,'平台授权已失效或变更，请重新连接后下载');
+      }
       const file=await openTrack(track,context,signal);
       signal.throwIfAborted();check();
       return file;
@@ -161,8 +166,10 @@ export function downloads(enabled){
       job.expires=Date.now()+60000;
     }
   }
-  function invalidate(id){
-    for(const job of tickets.values())if(job.userId===id)forget(job.sid);
+  function invalidate(id,source){
+    const affected=job=>job.userId===id&&(!source||job.tracks.some(t=>t.source===source));
+    for(const [key,job] of tickets)if(affected(job))tickets.delete(key);
+    for(const task of active)if(affected(task.job))task.controller.abort();
   }
   return {prepare,send,forget,stop,invalidate,close(){clearInterval(cleanup);stop()},progress(key,sid){
     const {phase,completed,skipped}=status(key,sid);return {phase,completed,skipped};

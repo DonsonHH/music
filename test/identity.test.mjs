@@ -207,6 +207,17 @@ test('the registration limiter is independent of login and bounded per IP',async
   await assert.rejects(accounts.action(malformed,null,'192.0.2.5'),wrong(400));
   assert.ok(await accounts.login({username,password},ip));
 });
+test('losing an initialized account file never silently restores the old owner password',async t=>{
+  const {accounts,folder,start,password}=await fixture(t);
+  const change={action:'changePassword',currentPassword:password,newPassword:randomUUID()};
+  await accounts.action(change,'owner',ip);
+  const filename=join(folder,'accounts.json');
+  const prior=await readFile(filename);
+  await rm(filename);
+  assert.throws(()=>start(),/账号数据损坏/);
+  await writeFile(filename,prior);
+  assert.equal(start().get('owner').role,'owner');
+});
 test('a damaged identity store fails closed without bootstrapping a new owner',async t=>{
   const {accounts,folder,start}=await fixture(t);
   await open(accounts);

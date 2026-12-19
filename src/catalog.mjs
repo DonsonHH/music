@@ -92,7 +92,8 @@ function parseItems(html,sources,op){
         count:Number(d['data-track-count'])||0,description:plain(d['data-description'])});
     }
   }
-  return result;
+  // Detach the selected strings from the upstream HTML before caching.
+  return structuredClone(result);
 }
 
 function score(item,q){
@@ -191,6 +192,12 @@ async function load(client,request,signal){
   const data=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
   const notes=data.flatMap(d=>d.warnings);
+  // These are single-provider paged results. An HTTP 200 error fragment
+  // must not turn a partially read collection into a successful final page.
+  if(remotePage&&notes.length&&!(op==='link'&&sources[0]==='bilibili'&&notes.every(n=>n.includes('没有可见'))))
+    throw bad(notes[0],502);
+  if(remotePage&&page>1&&(!data[0].pages||page>data[0].pages))
+    throw bad('歌单分页已变化，请刷新后重试。',502);
   results.forEach((r,i)=>{
     if(r.status==='rejected')notes.push(batches[i].map(p=>sourceNames[p]).join('、')+' 暂时无法连接。');
   });
@@ -201,7 +208,7 @@ async function load(client,request,signal){
     expires:Date.now()+(op==='mine'?30000:90000)};
 }
 
-export function createCatalog({getClient,remember,info}){
+export function createCatalog({getClient,remember,info,getBindings=async()=>new Map()}){
   // Every map belongs to a single profile. Only transient handles leave here.
   const items=new Map(),cache=new Map();
   let generation=0,weight=0;
@@ -240,15 +247,22 @@ export function createCatalog({getClient,remember,info}){
       if(!request.sources.length)return {title:request.title,sources:[],items:[],tracks:[],warnings:[],connected:false,more:false,filtered:0};
     }
     const {sources}=request;
-    const key=JSON.stringify([op,sources,request.args,remotePage?page:1]);
+    const key=JSON.stringify([op,request.path,sources,request.args,remotePage?page:1]);
     let found=cache.get(key);
-    if(!found||found.expires<Date.now()){
+    if(params.get('retry')==='1'||!found||found.expires<Date.now()){
       found=await load(client,request,signal);
       check();save(key,found);
     }
     const clean=params.get('clean')!=='0',short=params.get('short')!=='0',priority=params.get('priority');
     const warnings=[...found.warnings];
-    const tracks=found.tracks.filter(t=>allowedTrack(t,{clean,short}));
+    let bound;
+    if(found.tracks.some(t=>t.requiresMembership)){
+      try{bound=await getBindings(signal)}
+      catch{warnings.push('暂时无法确认音乐平台授权，已保留公开结果。')}
+      check();
+    }
+    const preview=t=>t.preview||!!(t.requiresMembership&&!bound?.has(t.source));
+    const tracks=found.tracks.filter(t=>allowedTrack(t,{clean,short})&&!(short&&preview(t)));
     const filtered=found.tracks.length-tracks.length;
     const entries=[...found.items];
     if(op==='search'){
@@ -256,12 +270,12 @@ export function createCatalog({getClient,remember,info}){
       const compare=(a,b)=>score(a,q)-score(b,q)||Number(b.source===priority)-Number(a.source===priority);
       tracks.sort(compare);entries.sort(compare);
     }
-    if(filtered&&!tracks.length&&short&&found.tracks.every(t=>t.preview))warnings.push('该平台仅返回试听片段，可在筛选中显示试听。');
+    if(filtered&&!tracks.length&&short&&found.tracks.every(preview))warnings.push('该平台仅返回试听片段，可在筛选中显示试听。');
     const limit=op==='categories'?200:60;
     const slice=rows=>remotePage?rows:rows.slice((page-1)*limit,page*limit);
     const mapped=slice(tracks).map(track=>{
       remember(track);
-      return {...info(track),preview:track.preview};
+      return {...info(track),preview:preview(track)};
     });
     return {title:found.title,sources,tracks:mapped,items:slice(entries).map(browserItem),warnings,filtered,
       more:remotePage?page<found.pages:page*limit<Math.max(tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};

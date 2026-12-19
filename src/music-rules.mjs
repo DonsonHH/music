@@ -21,7 +21,7 @@ function alternateVersion(raw){
   for(const match of title.matchAll(/[(【\[]([^)\]】]+)[)\]】]/g))if(versionWord.test(match[1]))return true;
   const suffix=title.split(/\s*[-‐‑–—|·:]\s*/).slice(1);
   return suffix.some(part=>versionWord.test(part))||
-    /(?:^|\s)(?:remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)(?:\s+(?:ver\.?|version))?$|\blive\s+(?:at|from|in|version|ver\.?)\b|\blive版|(?:现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐|加速|降速)版$|(?:现场|混音|伴奏|翻唱)$|(?:演唱会|现场)\s*(?:live|20\d\d)?$/i.test(title);
+    /(?:^|\s|[\p{Script=Han}])(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)(?:\s+(?:ver\.?|version))?$|\blive版|(?:现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐|加速|降速)版$|(?:现场|混音|伴奏|翻唱)$|(?:演唱会|现场)\s*(?:live|20\d\d)?$/iu.test(title);
 }
 export function allowedTrack(track,{clean=true,short=true}={}){
   return !(clean&&alternateVersion(track.title)||

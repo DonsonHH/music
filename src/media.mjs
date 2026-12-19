@@ -1,0 +1,32 @@
+import {stat} from 'node:fs/promises';
+import {join,extname} from 'node:path';
+import {sendFile} from './files.mjs';
+import {relay} from './upstream.mjs';
+
+const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
+const slots={audio:8,covers:24,lyrics:6};
+
+export async function serveMedia(req,res,kind,track,context){
+  const {root,library,personal,pool,params,signal,json}=context;
+  const file=track.file&&join(track.source==='studio'?join(root,'starter','audio'):join(library.folder,'files'),track.file);
+  const dl=pool.get(params);
+  if(kind==='active'){
+    if(!file)return json(res,dl.details(track));
+    return json(res,{source:track.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
+  }
+  if(kind==='cover'&&!track.image)fail(404,'没有封面');
+  if(kind==='lyrics'&&file)return json(res,{lrc:track.lrc||''});
+  if(kind==='audio'&&file)return sendFile(req,res,file,true,signal);
+  if(kind==='audio'&&req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
+  const slot=kind==='cover'?'covers':kind;
+  if(pool[slot]>=slots[slot])fail(429,'音源请求繁忙，请稍后再试');
+  pool[slot]++;
+  try{
+    if(!personal)await pool.requireAnonymous(dl,signal);
+    if(kind==='lyrics')return json(res,{lrc:await dl.lyrics(track,signal)});
+    if(kind==='cover')return await relay(await dl.cover(track,signal),res,req.method==='HEAD',true,signal);
+    const retry=personal&&params.get('retry')===dl.active(track).source;
+    const stream=await dl.stream(track,req.headers.range,signal,retry);
+    return await relay(stream,res,req.method==='HEAD',false,signal);
+  }finally{pool[slot]--}
+}

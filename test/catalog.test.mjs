@@ -28,11 +28,11 @@ function fixture(reply){
   return {calls,stored,catalog,explore:(params,abort=signal)=>catalog.explore(new URLSearchParams(params),abort)};
 }
 test('version and short preview filters are independent and keep normal titles and unknown durations',()=>{
-  for(const title of ['Day (Live)','夜曲（Remix）','Day - DEMO','夜曲现场版','夜曲 (Acoustic)']){
+  for(const title of ['Day (Live)','夜曲 Live','一路向北Live','Song Live','Day – Live at Wembley','夜曲（Remix）','Day - DEMO','夜曲现场版','夜曲 (Acoustic)']){
     assert.equal(allowedTrack({title,duration:120}),false,title);
     assert.equal(allowedTrack({title,duration:120},{clean:false}),true,title);
   }
-  for(const title of ['Olive','Delivery','Demon','Alive','Live Forever','I Live for You','Cover Me','Live and Let Die']){
+  for(const title of ['Olive','Delivery','Demon','Alive','Live Forever','Live in the Moment','I Live in Paris','I Live for You','Cover Me','Live and Let Die']){
     assert.equal(allowedTrack({title,duration:60}),true,title);
   }
   assert.equal(allowedTrack({title:'Day',duration:0}),true);
@@ -116,6 +116,34 @@ test('only native complete attachments can be downloaded and partial/error bodie
   assert.equal(await (await client.download(t,signal)).text(),'x');
   assert.equal(calls,invalid.length+1);
 });
+test('VIP eligibility is separate from a confirmed preview and only applies to the current binding',async()=>{
+  let granted=false,preview=false;
+  const calls=[];
+  const client=new MusicDL('http://localhost/music','',{fallback:false,short:true});
+  client.request=async path=>{
+    calls.push(path);
+    if(path==='search')return new Response(song('soda','41','Member',213,{only_vip_playable:'true'})+
+      song('soda','42','Sample',213,{only_vip_playable:'true',preview_only:'true'}));
+    if(path==='inspect')return Response.json({valid:true,preview_only:preview});
+    if(path==='download')return new Response('audio',{headers:{'content-type':'audio/mpeg','content-disposition':'attachment; filename="audio.mp3"'}});
+    throw Error('unplanned request');
+  };
+  const stored=[];
+  const catalog=createCatalog({getClient:()=>client,remember:t=>stored.push(t),info:t=>t,
+    getBindings:async()=>new Map(granted?[['soda','grant']]:[])});
+  const browse=short=>catalog.explore(new URLSearchParams({op:'search',source:'soda',q:'test',short}),signal);
+  assert.deepEqual((await browse(1)).tracks,[]);
+  assert.equal((await browse(0)).tracks[0].preview,true);
+  granted=true;catalog.reset();
+  const result=await browse(1);assert.equal(result.tracks.length,1);
+  const t=stored.at(-1);assert.equal(t.title,'Member');assert.equal(t.preview,false);
+  assert.equal(await (await client.download(t,signal)).text(),'audio');
+  assert(calls.includes('inspect'));
+  preview=true;
+  await assert.rejects(client.download(t,signal),{status:403});
+  await assert.rejects(client.stream(t,undefined,signal));
+  assert.equal(calls.filter(p=>p==='download').length,1);
+});
 test('soda download requires an explicit successful non-preview inspection and never returns a signed link',async()=>{
   const client=new MusicDL('http://localhost/music','');
   const t={id:'s-1',source:'soda',remoteId:'123',title:'Lake',duration:200};
@@ -148,6 +176,18 @@ test('same-title fallback includes the selected eligible provider while staying 
   client.request=async(_,p)=>p.source==='qq'?new Response('',{status:404}):new Response('ok',{headers:{'content-type':'audio/mpeg'}});
   assert.equal(await (await client.stream(t,undefined,signal)).text(),'ok');
   assert.equal(client.active(t).source,'migu');
+});
+test('a chunk boundary cannot turn a 30-second sample into a full attachment',async()=>{
+  const t={id:'s-short',source:'qq',remoteId:'42',title:'Rain',duration:213};
+  const bytes=Buffer.alloc(72);bytes.write('ftyp',4);bytes.writeUInt32BE(48,24);
+  bytes.write('mvhd',28);bytes.writeUInt32BE(1000,44);bytes.writeUInt32BE(30000,48);
+  const client=new MusicDL('http://localhost/music','');
+  client.request=async()=>new Response(new ReadableStream({start(c){
+    c.enqueue(bytes.subarray(0,16));c.enqueue(bytes.subarray(16,49));c.enqueue(bytes.subarray(49));c.close();
+  }}),{headers:{'content-type':'audio/mp4','content-disposition':'attachment; filename="rain.m4a"'}});
+  await assert.rejects(client.download(t,signal),{status:403});
+  bytes.writeUInt32BE(213000,48);
+  assert.deepEqual(Buffer.from(await (await client.download(t,signal)).arrayBuffer()),bytes);
 });
 test('a measured short MP4 sample is rejected by default or marked as a preview when explicitly shown',async()=>{
   const t={id:'s-1',source:'qq',remoteId:'123',title:'Lake',duration:190};
@@ -191,6 +231,40 @@ test('playlist and album search expose opaque per-account handles, safe covers a
     await assert.rejects(f.explore({op:'detail',id:entry.id}),{status:404});
     await assert.rejects(f.catalog.cover(entry.id,signal),{status:404});
   }
+});
+test('fallback ignores a short cut sharing the same title and artist',async()=>{
+  const client=new MusicDL('http://localhost/music','',{});
+  const original={id:'s-long',source:'qq',remoteId:'1',title:'North',artist:'Aria',duration:216};
+  client.search=async()=>[{...original,source:'kuwo',remoteId:'2',id:'s-cut',duration:83}];
+  client.request=async(_,p)=>p.source==='qq'?new Response('',{status:404}):new Response('cut',{headers:{'content-type':'audio/mpeg'}});
+  await assert.rejects(client.stream(original,undefined,signal));
+});
+test('same numeric album and playlist IDs cannot share a detail cache entry',async()=>{
+  const f=fixture((path,p)=>path==='search'?item('qq','42',p.get('type'),p.get('type')):song('qq',path,path));
+  for(const type of ['playlist','album']){
+    const found=await f.explore({op:'search',source:'qq',type,q:'42'});
+    const result=await f.explore({op:'detail',id:found.items[0].id});
+    assert.equal(result.title,type);assert.equal(result.tracks[0].title,type);
+  }
+});
+test('an upstream error page cannot finish an incomplete multi-page collection',async()=>{
+  const f=fixture((path,p)=>path==='search'?item('qq','123'):p.get('page')==='1'?
+    song('qq','1','First')+'<div data-current-page="1" data-total-pages="2">':
+    '<div class="error-msg">获取歌单失败</div>');
+  const [playlist]=(await f.explore({op:'search',source:'qq',type:'playlist',q:'songs'})).items;
+  const page=await f.explore({op:'detail',id:playlist.id});
+  assert.equal(page.more,true);
+  await assert.rejects(f.explore({op:'detail',id:playlist.id,page:2}),{status:502});
+});
+test('a retry of a partial search really asks affected providers again',async()=>{
+  let attempts=0;
+  const f=fixture(()=>song('qq','64','Sea')+(++attempts===1?'<div class="error-msg">QQ音乐 超时</div>':''));
+  const params={op:'search',source:'qq',q:'Sea'};
+  assert.equal((await f.explore(params)).warnings.length,1);
+  await f.explore(params);
+  assert.equal(attempts,1);
+  assert.deepEqual((await f.explore({...params,retry:1})).warnings,[]);
+  assert.equal(attempts,2);
 });
 test('categories, all category, official chart and account playlists follow only the expected upstream routes',async()=>{
   const f=fixture((path,p)=>{

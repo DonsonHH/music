@@ -1,5 +1,6 @@
 let pendingBatch=null,downloading=false;
 function canDownload(){return owner&&policy.downloadsEnabled}
+function registerLink(){return '<button class="switchAuth link" data-do="register">创建账号</button>'}
 function accountMenu(){
   if(owner){
     popup(viewer.name,option('tab:profile','我的账号','user')+option('tab:accounts','音乐平台','radio')+
@@ -9,7 +10,7 @@ function accountMenu(){
   popup('登录 Donson Music',`<form id="login">
     <label>邮箱或用户名<input required autofocus type="text" name="username" maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入登录邮箱或用户名"></label>
     <label>密码<input required type="password" name="password" autocomplete="current-password" placeholder="输入密码"></label>
-    <button class="pill primary">登录</button></form>${policy.registrationOpen?'<button class="switchAuth link" data-do="register">创建账号</button>':''}`);
+    <button class="pill primary">登录</button></form>${policy.registrationOpen?registerLink():''}`);
 }
 const emailField=()=>`<label>邮箱<input name="email" required type="email" maxlength="254" autocomplete="email" placeholder="name@example.com" autocapitalize="none"></label>`;
 const passwordField=(key,caption)=>`<label>${caption}<input name="${key}" required type="password" ${key==='currentPassword'?'autocomplete="current-password"':'autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 个字符"'}></label>`;
@@ -54,7 +55,7 @@ function manualAuth(source){
     <button class="pill primary">保存授权</button></form>`);
 }
 function bindingChanged(){
-  discoveryReset();
+  coverQueue.reset();discoveryReset();
   if(current?.id.startsWith('s-'))stopMedia();
   if(view==='home'||view.startsWith('browse:'))render();
 }

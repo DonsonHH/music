@@ -2,7 +2,12 @@ import {icon} from './icons.js';
 const $=id=>document.getElementById(id),audio=$('audio'),modal=$('modal');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
-const picture=(t,cls='')=>`<img class="${cls}" alt="" src="${esc(cls==='large'?t.cover:t.cover.replace('/art/','/thumb/'))}" loading="lazy">`;
+function picture(t,cls=''){
+  const url=cls==='large'||cls==='sleeve'?t.cover:t.cover.replace('/art/','/thumb/');
+  if(cls!=='sleeve'&&/^\/api\/(?:explore-)?cover\//.test(url))
+    return `<img class="${cls}" alt="" data-cover-url="${esc(url)}" decoding="async">`;
+  return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(url)}" loading="lazy">`;
+}
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
 const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
 const db=new Map(),get=id=>db.get(id),songs=ids=>ids.map(get).filter(Boolean);
@@ -28,9 +33,10 @@ function toast(text){
 // personal module
 // discovery module
 let expiry,leaving=false,afterLogin='';
+// cover module
 function clearSession(){
   if(leaving)return;
-  discoveryStop();disposeQR();stopMedia();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
+  discoveryStop();disposeQR();stopMedia();coverQueue.reset();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
   audio.onseeked=audio.onloadedmetadata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
@@ -41,12 +47,32 @@ function armExpiry(ms){
   clearTimeout(expiry);
   if(owner)expiry=setTimeout(clearSession,Math.max(0,ms));
 }
+let checkingSession=false,loadedLibrary=false;
 async function recheck(){
-  if(!owner||leaving||document.hidden)return;
-  try{const data=await request('session');if(!data.owner||data.user?.id!==viewer?.id)clearSession();else {policy=data.policy;armExpiry(data.remaining)}}catch{}
+  if(!loadedLibrary||leaving||document.hidden||checkingSession)return;
+  const previous=viewer?.id;
+  checkingSession=true;
+  try{
+    const data=await request('session');
+    if(leaving||viewer?.id!==previous)return;
+    if(data.user?.id!==previous)return clearSession();
+    const controlsChanged=policy.downloadsEnabled!==data.policy.downloadsEnabled;
+    policy=data.policy;
+    if(owner){
+      armExpiry(data.remaining);
+      if(controlsChanged){
+        if(modal.querySelector('[data-do^="download:"]')||modal.querySelector('[data-do^="downloadPart:"]'))modal.close();
+        render();
+      }
+    }else if(modal.open&&$('login')){
+      const button=modal.querySelector('[data-do="register"]');
+      if(!policy.registrationOpen)button?.remove();
+      else if(!button)$('login').insertAdjacentHTML('afterend',registerLink());
+    }
+  }catch{}finally{checkingSession=false}
 }
 window.addEventListener('storage',e=>{if(owner&&e.key==='dm.logout'||e.key==='dm.accountChange')clearSession()});
-window.addEventListener('pageshow',recheck);
+window.addEventListener('pageshow',event=>{if(event.persisted)recheck()});
 window.addEventListener('focus',recheck);
 document.addEventListener('visibilitychange',recheck);
 async function request(path,data,raw,signal){
@@ -71,12 +97,12 @@ async function refresh(){
   const changed=owner!==data.owner;
   viewer=data.user;policy=data.policy;owner=data.owner;isAdmin=viewer?.role==='owner';
   if(changed){
-    discoveryReset();stopMedia();current=null;queue=[];db.clear();results=[];visible=[];
+    discoveryReset();stopMedia();coverQueue.reset();current=null;queue=[];db.clear();results=[];visible=[];
     historyIds=[];likes=[];lists=[];query='';$('query').value='';
     trail=['home'];at=0;view='home';settingsTab='playback';platformData={};settingsSeq++;
     hydratePreferences();
   }
-  armExpiry(data.remaining);library=data.tracks;
+  armExpiry(data.remaining);library=data.tracks;loadedLibrary=true;
   mixes[0].ids=['coast','morning','radio','evening','summit','tide',...library.filter(t=>t.public&&t.source!=='studio').map(t=>t.id)];
   for(const t of [...(data.recent||[]),...library])db.set(t.id,t);
   likes=owner?data.likes:read('likes',[]).filter(id=>library.some(t=>t.id===id));
@@ -213,6 +239,7 @@ function requestSeek(position){
 }
 function pauseAudio(){wantPlayback=false;audio.pause()}
 function loadRendition(src){
+  if(src.includes('/api/audio/s-'))coverQueue.pause();
   audio.src=src;
   if(wantPlayback)startAudio();
   else{audio.preload='metadata';audio.load()}
@@ -377,7 +404,7 @@ $('tools').oninput=e=>{
 };
 function stageArt(){
   const t=current;if(!t)return;
-  $('sleeve').innerHTML=`<button class="bigCover" data-do="toggle" aria-label="播放或暂停">${picture(t,'large')}</button><div class="stageMeta"><div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)} · ${esc(t.album||sources[t.source])}</small></div>${heart(t.id)}</div>`;
+  $('sleeve').innerHTML=`<button class="bigCover" data-do="toggle" aria-label="播放或暂停">${picture(t,'sleeve')}</button><div class="stageMeta"><div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)} · ${esc(t.album||sources[t.source])}</small></div>${heart(t.id)}</div>`;
   $('stageLabel').textContent=t.source==='studio'?'器乐随笔':'正在播放';
   const apply=colors=>colors.forEach((c,i)=>$('stage').style.setProperty('--c'+i,c));
   apply(palette[t.id]||palette.evening);
@@ -541,7 +568,7 @@ async function action(code){
   case 'unlink':unlinkSource(id);break;
   case 'disconnect':await disconnectSource(id);break;
   case 'close':closePanels();break;
-  case 'account':login();break;
+  case 'account':login();recheck();break;
   case 'upload':upload();break;
   case 'logout':await request('logout',{});save('logout',Date.now());clearSession();break;
   case 'lastSlide':case 'nextSlide':case 'slide':
@@ -562,7 +589,12 @@ async function action(code){
   case 'shuffle':random=!random;controlButtons();toast(random?'随机播放':'已关闭随机播放');break;
   case 'mute':audio.muted=!audio.muted;if(!audio.volume){audio.volume=.65;audio.muted=false}player();break;
   case 'queue':$('queue').hidden=!$('queue').hidden;renderQueue();break;
-  case 'enqueue':if(id!==current.id){queue=queue.filter(x=>x!==id);queue.splice(queue.indexOf(current.id)+1,0,id)}modal.close();toast('将在下一首播放');break;
+  case 'enqueue':
+    modal.close();
+    if(!current){queue=[id];current=get(id);player();toast('已加入播放队列');break}
+    if(id===current.id){toast('这首歌已在当前播放位');break}
+    queue=queue.filter(x=>x!==id);queue.splice(queue.indexOf(current.id)+1,0,id);
+    toast('将在下一首播放');break;
   case 'dequeue':
     if(queue.length===1)return toast('队列里只剩这一首了');
     if(id===current.id)step(1);

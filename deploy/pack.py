@@ -4,18 +4,18 @@ import hashlib,tarfile,io,os,datetime
 root=Path(__file__).resolve().parents[1]
 out=root/'.cache'/'build'
 out.mkdir(parents=True,exist_ok=True)
-binary=Path(os.environ.get('MUSIC_DL_BIN',root/'.cache'/'release'/'music-dl'))
+binary=Path(os.environ.get('MUSIC_DL_BIN',root/'.cache'/'release'/'1.1.11'/'music-dl'))
 digest=lambda b:hashlib.sha256(b).hexdigest()
 if digest(binary.read_bytes())!='bb1fe96199712350699e0acf4f65a2bb48c22ce1b8901c70b03efd8c1aa3343b':
  raise ValueError('Unexpected go-music-dl Linux ARM64 binary')
 art='coast evening morning radio summit tide'.split()
-names=['server.mjs','src/upstream.mjs','src/files.mjs','src/selections.mjs','src/page.mjs',
+names=['server.mjs','src/upstream.mjs','src/files.mjs','src/media.mjs','src/selections.mjs','src/page.mjs',
        'src/sources.mjs','src/platforms.mjs','src/vendor/qrcode.cjs','src/vendor/LICENSE.qrcode','public/settings.js',
        'deploy/donson-music-owner.service','deploy/private_bridge.py',
        'public/index.html','public/style.css','public/app.js','public/icons.js','public/mark.svg',
        'deploy/donson-music.service','deploy/donson-music-source.service']
 names+=['src/'+name+'.mjs' for name in 'identity sessions library profiles uploads catalog downloads control music-rules'.split()]
-names+=['public/discover.js','public/discover.css','public/personal.js','public/personal.css',
+names+=['public/discover.js','public/discover.css','public/covers.js','public/personal.js','public/personal.css',
        'deploy/members.py','deploy/control.py','deploy/donson-music-members.service']
 names+=['starter/audio/'+x+'.mp3' for x in art]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('art','thumb') for x in art+['sunset']]
@@ -37,6 +37,6 @@ def pack(path,files):
  return digest(manifest)
 if __name__=='__main__':
  tag=datetime.date.today().strftime('%Y%m%d')+'-'+pack('release.tar.gz',files)[:10]
- pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs','test/isolation.test.mjs','test/catalog.test.mjs','test/identity.test.mjs','test/profiles.test.mjs')})
+ pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs','test/isolation.test.mjs','test/catalog.test.mjs','test/identity.test.mjs','test/profiles.test.mjs','test/catalog-memory.mjs')})
  (out/'tag.txt').write_text(tag)
  print(tag,len(files),'files',digest((out/'release.tar.gz').read_bytes()))

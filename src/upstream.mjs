@@ -17,8 +17,10 @@ const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (_,e)
   return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[e] ?? (n>=0 && n<=0x10ffff?String.fromCodePoint(n):'');
 });
 const normalized = s => s.normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
-const same = (a,b) => a.artist && a.artist!=='未知歌手' && normalized(a.title)===normalized(b.title) &&
-  normalized(a.artist)===normalized(b.artist) && a.source!==b.source;
+const same = (a,b) => a.artist && !['','未知歌手','unknown'].includes(normalized(a.artist)) &&
+  normalized(a.title)===normalized(b.title) && normalized(a.artist)===normalized(b.artist) &&
+  a.source!==b.source && !b.preview && !previewSource(b.source) &&
+  (!a.duration||!b.duration||Math.abs(a.duration-b.duration)<=3);
 const safeQuery = q => q && q.length<=100 && !/[:/\\]|www\.|[\x00-\x1f]/i.test(q);
 
 export function attributes(tag){
@@ -38,10 +40,15 @@ export function decodeCards(html) {
     if(!validResourceId(d.source,d.id)||!d.name)continue;
     const id='s-'+createHash('sha256').update(d.source+'\n'+d.id).digest('hex').slice(0,26);
     const extra={};
-    let preview=previewSource(d.source);
+    let preview=previewSource(d.source),requiresMembership=false;
     try {
       const meta=JSON.parse(d.extra||'{}');
-      preview ||= [meta?.preview_only,meta?.only_vip_playable].some(v=>/^(?:true|1|t)$/i.test(String(v).trim()));
+      const flagged=value=>/^(?:true|1|t)$/i.test(String(value).trim());
+      preview ||= flagged(meta?.preview_only);
+      if(flagged(meta?.only_vip_playable)){
+        if(d.source==='soda')requiresMembership=true;
+        else preview=true;
+      }
       // Never keep signed URLs, headers, bearer tokens or arbitrary metadata.
       for(const [key,value] of Object.entries(meta)){
         if(/^(?:song_?id|album_?id|mid|song_?mid|media_?mid|album_?mid|file_?id|(?:file_?|sq_|hq_|res_|ogg_(?:128|320)_)?hash|album_audio_id|audio_id|musicrid|rid|content_id|copyright_id|resource_type|format_type|bvid|cid|track_id|tsid|songtype|netease_level|level|privilege)$/i.test(key)
@@ -51,9 +58,11 @@ export function decodeCards(html) {
     }catch{}
     tracks.set(id,{id,remoteId:d.id,title:d.name.slice(0,200),artist:(d.artist||'未知歌手').slice(0,200),
       album:(d.album||'').slice(0,200),duration:/^\d{1,7}$/.test(d.duration)?Number(d.duration):0,source:d.source,preview,
-      image:safeCover(d.cover),extra,public:false});
+      image:safeCover(d.cover),extra,public:false,...(requiresMembership?{requiresMembership:true}:{})});
   }
-  return [...tracks.values()];
+  // Regex substrings can keep a multi-megabyte provider response alive.
+  // Materialize only the approved fields before entering profile caches.
+  return structuredClone([...tracks.values()]);
 }
 
 export function safeCover(value){
@@ -116,14 +125,38 @@ function measuredDuration(headers,bytes){
 
 // Commit to a source only once it actually produces audio. Keep one read
 // ahead, and propagate cancellation to the original response body.
-async function startedAudio(response,t){
+async function startedAudio(response,t,attachment=false){
   const reader=response.body.getReader();
   const first=await reader.read();
   if(first.done||!first.value?.length){
     await reader.cancel();return;
   }
+  let prefix=first.value;
+  let duration=measuredDuration(response.headers,prefix);
+  // Attachment headers may be split even when the file is small. Inspect
+  // at most 64 KiB before releasing a download, without delaying playback.
+  if(attachment&&!duration){
+    const total=Number(response.headers.get('content-length'))||Infinity;
+    const limit=Math.min(total,65536);
+    if(prefix.byteLength<limit){
+      const buf=Buffer.allocUnsafe(limit);
+      buf.set(prefix);let n=prefix.byteLength;
+      let tail;
+      while(n<limit){
+        const next=await reader.read();
+        if(next.done)break;
+        const take=Math.min(next.value.length,limit-n);
+        buf.set(next.value.subarray(0,take),n);n+=take;
+        if(take<next.value.length)tail=next.value.subarray(take);
+      }
+      if(n<limit&&Number.isFinite(total)){await reader.cancel();return}
+      prefix=buf.subarray(0,n);
+      duration=measuredDuration(response.headers,prefix);
+      if(tail)prefix=Buffer.concat([prefix,tail]);
+    }
+  }
   const body=new ReadableStream({
-    start(controller){controller.enqueue(first.value)},
+    start(controller){controller.enqueue(prefix)},
     async pull(controller){
       const next=await reader.read();
       if(next.done)controller.close();
@@ -132,7 +165,6 @@ async function startedAudio(response,t){
     cancel(reason){return reader.cancel(reason)}
   });
   const started=new Response(body,{status:response.status,headers:response.headers});
-  const duration=measuredDuration(response.headers,first.value);
   const facts={};
   if(duration>0&&duration<86400)facts.observedDuration=duration;
   if(t.preview||previewSource(t.source)||duration>0&&duration<60&&(!t.duration||t.duration>=60))facts.preview=true;
@@ -256,7 +288,7 @@ export class MusicDL {
         headers.has('content-length')&&!(Number(headers.get('content-length'))>0)){
         await r.body?.cancel();throw denied();
       }
-      const started=await startedAudio(r,t);
+      const started=await startedAudio(r,t,true);
       if(!started||mediaFacts.get(started).preview){await started?.body.cancel();throw denied()}
       return started;
     }finally{clearTimeout(timer)}
@@ -292,6 +324,10 @@ export class MusicDL {
       try{
         const quality=this.options.quality||'high';
         const selected=qualityFor(candidate.source,quality);
+        // A VIP tag is an access condition, not proof of either full audio
+        // or a sample. Probe only the track being played, using this profile.
+        if(candidate.requiresMembership&&this.options.short!==false&&
+          !await this.canDownload(candidate,AbortSignal.any([signal,firstByte.signal])))return;
         const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
           AbortSignal.any([signal,firstByte.signal]),range?{range}:{},limit);
         if(response.status===416)return response;

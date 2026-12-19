@@ -3,7 +3,7 @@ import {openLibrary} from './library.mjs';
 import {createCatalog} from './catalog.mjs';
 import {platformAccess} from './platforms.mjs';
 
-export function profiles(folder,pools,onChange){
+export function profiles(folder,pools,onChange,onExpired){
   const entries=new Map();
   function load(id){
     if(id!=='owner'&&!/^[a-f0-9]{32}$/.test(id))throw Error('Invalid account');
@@ -11,12 +11,13 @@ export function profiles(folder,pools,onChange){
     const pool=admin?pools.owner:pools.member(id);
     const library=openLibrary(admin?folder:join(folder,'members',id),admin);
     const active=new Set();
-    const catalog=createCatalog({getClient:p=>pool.get(p),remember:library.remember,
+    const catalog=createCatalog({getClient:p=>pool.get(p),getBindings:signal=>accounts.boundSources(signal),
+      remember:library.remember,
       info:t=>library.info(library.lookup(t.id)||t)});
     const accounts=platformAccess(pool,()=>{
       catalog.reset();library.reset();onChange(id);
       for(const ctl of active)ctl.abort();
-    });
+    },source=>onExpired(id,source));
     return {id,pool,library,active,catalog,accounts,requests:0,searches:0,queries:[],uploads:0,touched:Date.now()};
   }
   function expire(now=Date.now()){

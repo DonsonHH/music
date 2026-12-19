@@ -51,7 +51,7 @@ async function qrImage(data,source,signal){
   return code.createDataURL(6,24);
 }
 
-export function platformAccess(ownerPool,onBindingChange=()=>{}){
+export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}){
   const pending=new Map(),busy=new Set(),lastStart=new Map();
   const revisions=new Map();
   function revision(name,value){
@@ -82,9 +82,16 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
     for(const name of providers){
       const bound=!!bindings[name]?.trim();
       const warning=String(settings?.audioQualityWarnings?.[name]||'');
-      const expired=bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
+      const token=revision(name,bindings[name]),grant=revisions.get(name);
+      if(bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning)){
+        if(!grant.expired)onExpired(name);
+        grant.expired=true;
+      }else if(!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
+      // Reading the cookie list alone never clears a confirmed expiry. A
+      // new credential gets its own fresh revision in revision() above.
+      const expired=bound&&!!grant.expired;
       const tiers=(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
-      platforms[name]={bound,expired,warning:!!warning,tiers,revision:revision(name,bindings[name])};
+      platforms[name]={bound,expired,warning:!!warning||expired,tiers,revision:token};
     }
     return {platforms,checked:!!settings};
   }
@@ -193,7 +200,13 @@ export function platformAccess(ownerPool,onBindingChange=()=>{}){
   }
   async function boundSources(signal){
     const values=await credentials(signal);
-    return new Set(providers.filter(p=>!!values[p]?.trim()&&!busy.has(p)));
+    const authorized=new Map();
+    for(const p of providers){
+      if(!values[p]?.trim()||busy.has(p))continue;
+      const id=revision(p,values[p]);
+      if(!revisions.get(p).expired)authorized.set(p,id);
+    }
+    return authorized;
   }
   return {handle,forget,boundSources,isBusy:()=>busy.size>0};
 }

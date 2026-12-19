@@ -54,7 +54,7 @@ const browser=await chromium.launch({headless:true,...(process.env.CHROME_CHANNE
 async function check(width){
   const page=await browser.newPage({viewport:{width,height:860},reducedMotion:'reduce',colorScheme:'dark'});
   const calls=[],errors=[];
-  let fail=true;
+  let fail=true,pageFailure=true;
   page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url()),path=url.pathname;
@@ -70,6 +70,9 @@ async function check(width){
     if(op==='link')return respond({items:[item('folder','B 站收藏夹')]});
     if(op==='categories')return respond({items:[item('category','流行')]});
     if(op==='category')return respond({items:[item('playlist','流行精选')]});
+    if(op==='detail'&&params.page==='2'&&pageFailure){
+      pageFailure=false;return respond({error:'第二页暂时不可用'},502);
+    }
     if(op==='detail')return respond(twoPages(params.page));
     if(op==='search'){
       if(q==='慢查询')await new Promise(resolve=>setTimeout(resolve,300));
@@ -101,6 +104,10 @@ async function check(width){
     await main.locator('[data-track-select]').nth(1).check();await act('batch:queue');
     assert.deepEqual(JSON.parse(await page.locator('#commands').textContent()).ids,['b']);
     await act('type:album');await main.getByText('一张<歌单>',{exact:true}).click();await tracks(2);
+    await act('batch:import');await main.getByText('第二页暂时不可用').waitFor();
+    assert.equal(JSON.parse(await page.locator('#commands').textContent()).action,'queue');
+    await act('retry');await tracks(3);
+    assert.equal(calls.at(-1).page,'2');assert.equal(calls.at(-1).retry,'1');
     await act('batch:import');await page.waitForFunction(()=>document.querySelector('#commands').textContent.includes('"import"'));
     assert.deepEqual(JSON.parse(await page.locator('#commands').textContent()).ids,['a','b','c']);
     await query.evaluate(el=>{

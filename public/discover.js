@@ -92,12 +92,13 @@ const discovery=(()=>{
       if(!old?.saved)db.set(t.id,t);
     }
   }
-  async function load(e){
+  async function load(e,retry=false){
     if(e.pending||!owner||leaving)return false;
     const controller=e.pending=new AbortController();
     e.error='';e.expired=false;
     try{
       const params=new URLSearchParams({...e.params,...flags(),page:e.page+1});
+      if(retry)params.set('retry','1');
       const data=await request('explore?'+params,undefined,false,controller.signal);
       if(controller.signal.aborted||!owner||leaving)return false;
       remember(data);e.result=merge(e.result,data,['detail','chart','category','link'].includes(e.params.op));e.page++;
@@ -393,7 +394,7 @@ const discovery=(()=>{
       const slot=arg?home?.[arg]:e;
       if(!slot||slot.pending)return;
       if(!slot.error){slot.result=null;slot.page=0;slot.selected.clear()}
-      slot.error='';load(slot);render();return;
+      slot.error='';load(slot,true);render();return;
     }
     if(!e)return;
     switch(act){

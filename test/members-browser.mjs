@@ -101,6 +101,29 @@ async function exercise(width,height){
     assert.equal(await p.locator('.hero,.mix,[data-play=coast]').count(),0);
     assert(!/原创单曲|落日飞行/.test(await p.locator('body').innerText()));
     await fits();await shot('home');
+    if(width===1360){
+      step='cover concurrency';
+      const seen=new Set(),pending=new Set();
+      let peak=0;
+      await p.route('**/api/cover/*',async route=>{
+        const r=route.request();seen.add(r.url());pending.add(r);peak=Math.max(peak,pending.size);
+        await new Promise(resolve=>setTimeout(resolve,400));
+        try{await route.continue()}catch{}finally{pending.delete(r)}
+      });
+      await p.reload({waitUntil:'domcontentloaded'});
+      await p.waitForSelector('#browseHome .track');
+      await p.waitForTimeout(1100);
+      assert(seen.size>=1,'expected real cover requests');
+      assert(peak<=3,'concurrent covers '+peak);
+      await p.unroute('**/api/cover/*');
+    }
+    step='first enqueue';
+    assert.equal(await p.locator('#now .open').count(),0);
+    const initial=await p.locator('#browseHome .track').first().getAttribute('data-track');
+    await action('more:'+initial);await action('enqueue:'+initial);
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    assert.equal(await p.locator('#now .open strong').textContent(),tunes[0]);
+    await action('queue');assert.equal(await p.locator('#queue .track').count(),1);await click('#queue [data-do=close]');
     step='album';
     await p.focus('#query');await click('[data-browse-kind=album]');await p.fill('#query','海岸线');await p.press('#query','Enter');
     await click('main .card');await p.waitForSelector('.browseBatch');
@@ -140,9 +163,11 @@ async function exercise(width,height){
       await admin.screenshot({path:join(output,'desk.png')});
       await management('#allow');
       assert.equal(await admin.locator('#allow').isChecked(),false);
-      await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#browseHome');await nav('history');
-      assert.equal(await p.locator('[data-do=downloadVisible]').count(),0);
+      await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await p.waitForSelector('[data-do=downloadVisible]',{state:'detached',timeout:3000});
       await management('#allow');
+      await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await p.waitForSelector('[data-do=downloadVisible]',{timeout:3000});
     }
     step='account';
     await click('.profile');await action('tab:profile');await action('change:profile');
@@ -176,11 +201,19 @@ try{
   assert.equal(restricted.path,new URL(admin.url()).pathname);
   assert.notEqual(restricted.path,'/');
   assert.equal(await admin.locator('#open').isChecked(),false);
+  await admin.locator('#add').click();
+  await admin.fill('#fields [name=email]','manual@example.org');
+  await admin.fill('#fields [name=name]','手动成员');
+  await admin.fill('#fields [name=password]',randomUUID());
+  await admin.locator('#confirm').click();await admin.waitForSelector('td:has-text("手动成员")');
+  assert.equal(await admin.locator('#open').isChecked(),false);
   await management('#open');
   for(const [w,h] of [[1360,880],[390,844],[320,680]])await exercise(w,h);
   await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("changed320")');
   await management('#open');await management('[data-action=disable] >> nth=0');
   assert.equal(await admin.locator('.tag.off').count(),1);
+  await management('[data-action=disable] >> nth=0');assert.equal(await admin.locator('.tag.off').count(),0);
+  await admin.locator('#close').click();await admin.getByText('管理中心已退出').waitFor();
   assert.deepEqual(errors,[]);
 }finally{
   desk.close();await browser.close();

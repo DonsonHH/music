@@ -17,6 +17,7 @@ export function buildPage(root){
   const script=rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
     .replace('// settings module',()=>read('settings.js'))
     .replace('// personal module',()=>read('personal.js'))
+    .replace('// cover module',()=>read('covers.js'))
     .replace('// discovery module',()=>read('discover.js'));
   if(!['hydratePreferences','discoveryRender','musicBatch'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');

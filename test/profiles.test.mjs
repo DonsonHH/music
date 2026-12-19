@@ -22,7 +22,7 @@ async function fixture(t){
     servers.push(server);server.listen(0,'127.0.0.1');await once(server,'listening');
     return 'http://127.0.0.1:'+server.address().port;
   }
-  const authorizations={},calls=[];
+  const authorizations={},warnings={},calls=[];
   async function resolver(name,cookies={}){
     authorizations[name]=cookies;
     const service=createServer(async(req,res)=>{
@@ -37,6 +37,7 @@ async function fixture(t){
         }
         return res.end(JSON.stringify(cookies));
       }
+      if(path==='settings')return res.end(JSON.stringify({audioQualityWarnings:warnings[name]||{}}));
       if(path==='search'){
         if(p.get('type')==='playlist')return res.end(`<button data-source="qq" data-name="${name}" data-external-id="47" data-content-type="playlist" data-cover="https://y.gtimg.cn/album.jpg"></button>`);
         const song=(id,title,duration)=>`<li class="song-card" data-source="qq" data-id="${id}" data-name="${title}" data-duration="${duration}" data-artist="${name}" data-extra='{&#34;url&#34;:&#34;private-data&#34;}'></li>`;
@@ -75,7 +76,7 @@ async function fixture(t){
     await app.manage({action:'policy',registrationOpen:true});
     return [await enroll('alpha',a),await enroll('beta',b)];
   };
-  return {app,folder,request,api,pair,authorizations,calls,cookie,restart:async()=>{
+  return {app,folder,request,api,pair,authorizations,warnings,calls,cookie,restart:async()=>{
     app.closeAllConnections();app.close();
     return api(await listen(buildServer(options)));
   }};
@@ -187,6 +188,28 @@ test('profile security, settings, platform refresh and session revocation stay s
   assert.equal((await request(search,b.sid)).status,200);
   assert.equal((await request('login','',{username:'new@example.org',password:password+'!'})).status,401);
   assert.equal((await request('account','',{action:'reset',email:b.email})).status,400);
+});
+test('confirmed expired grants, stale download tickets and replacement authorizations are distinct',async t=>{
+  const {request,pair,authorizations,warnings,calls}=await fixture(t);
+  const [a]=await pair();
+  const id=(await (await request(search,a.sid)).json()).tracks[0].id;
+  const create=()=>request('download',a.sid,{ids:[id]});
+  const old=await (await create()).json();
+  warnings.alpha={qq:'cookie expired'};
+  const status=await (await request('platform',a.sid,{action:'status'})).json();
+  assert(status.platforms.qq.expired);
+  const read=await (await request('platform',a.sid,{action:'bindings'})).json();
+  assert.equal(read.platforms.qq.expired,true);
+  assert.equal((await create()).status,403);
+  assert([403,404].includes((await request('download/'+old.key,a.sid)).status));
+  assert.equal(calls.filter(r=>r.path==='download').length,0);
+  authorizations.alpha.qq='fresh-fixture';
+  const newGrant=await (await create()).json();assert(newGrant.key);
+  authorizations.alpha.qq='a-different-fixture';
+  assert([403,404].includes((await request('download/'+newGrant.key,a.sid)).status));
+  assert.equal(calls.filter(r=>r.path==='download').length,0);
+  const permitted=await (await create()).json();
+  assert.equal(await (await request('download/'+permitted.key,a.sid)).text(),'alpha-1');
 });
 test('the final logout purges discovery handles while another active device keeps them usable',async t=>{
   const {request,pair,cookie}=await fixture(t);

@@ -2,8 +2,8 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {readFileSync,writeFileSync,mkdirSync,existsSync,realpathSync} from 'node:fs';
-import {unlink,stat} from 'node:fs/promises';
-import {join,dirname,extname} from 'node:path';
+import {unlink} from 'node:fs/promises';
+import {join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {relay,allowedTrack} from './src/upstream.mjs';
@@ -16,6 +16,7 @@ import {upload} from './src/uploads.mjs';
 import {serveControl} from './src/control.mjs';
 import {buildPage} from './src/page.mjs';
 import {sendFile} from './src/files.mjs';
+import {serveMedia} from './src/media.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
 const token=()=>randomBytes(24).toString('base64url');
@@ -60,7 +61,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
     sessions.revokeMedia(id);
     // Invalidate prepared downloads as well as streams on a platform rebind.
     files.invalidate(id);
-  });
+  },files.invalidate);
   const peer=req=>origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
   let searches=0;
   const server=createServer(async(req,res)=>{
@@ -205,7 +206,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(!personal)fail(404,'下载已过期');
         if(ticket[1]==='download-status')return json(res,files.progress(ticket[2],sid));
         followPrivate();
-        return await files.send(ticket[2],{library,sid},controller,res);
+        return await files.send(ticket[2],{library,sid,accounts},controller,res);
       }
       const media=path.match(/^\/api\/(audio|lyrics|cover|active)\/([\w-]+)$/);
       if(!write&&media){
@@ -213,26 +214,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         const t=lookup(id);
         if(!t||params.has('key'))fail(404,'曲目不存在');
         if(personal&&!t.file)followPrivate();
-        const dl=pool.get(params);
-        const file=t.file&&join(t.source==='studio'?join(root,'starter','audio'):join(library.folder,'files'),t.file);
-        if(kind==='active'){
-          if(!file)return json(res,dl.details(t));
-          return json(res,{source:t.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
-        }
-        if(kind==='cover'&&!t.image)fail(404,'没有封面');
-        if(kind==='lyrics'&&file)return json(res,{lrc:t.lrc||''});
-        if(kind==='audio'&&file)return await sendFile(req,res,file,true,signal);
-        if(kind==='audio'&&req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
-        const slot=kind==='cover'?'covers':kind;
-        if(pool[slot]>={audio:8,covers:24,lyrics:6}[slot])fail(429,'音源请求繁忙，请稍后再试');
-        pool[slot]++;
-        try{
-          if(!personal)await pool.requireAnonymous(dl,signal);
-          if(kind==='lyrics')return json(res,{lrc:await dl.lyrics(t,signal)});
-          if(kind==='cover')return await relay(await dl.cover(t,signal),res,req.method==='HEAD',true,signal);
-          const stream=await dl.stream(t,req.headers.range,signal,params.get('retry')===dl.active(t).source&&personal);
-          return await relay(stream,res,req.method==='HEAD',false,signal);
-        }finally{pool[slot]--}
+        return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json});
       }
       if(write&&path==='/api/upload')return json(res,await upload(req,params,profile,signal,sessionValid));
       if(write&&path==='/api/track'){

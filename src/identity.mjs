@@ -1,5 +1,5 @@
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
-import {mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 
@@ -88,7 +88,12 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
     users.set(user.id,user);
     if(user.email)emails.set(user.email,user.id);
   }
+  // Distinguish a first launch from accidental loss of an existing account
+  // store. Never reactivate a retired bootstrap password after file loss.
+  const initialized=join(folder,'accounts.initialized');
+  const mark=()=>writeFileSync(initialized,'1\n',{mode:0o600,flag:'wx',flush:true});
   const data=load(filename);
+  if(!data&&existsSync(initialized))damaged();
   let onDisk=!!data;
   if(data){
     ({registrationOpen,downloadsEnabled}=data);
@@ -104,6 +109,7 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
       index(user);
     }
     if(!users.has('owner'))damaged();
+    if(!existsSync(initialized))mark();
   }else index({id:'owner',name:ownerUsername,email:'',disabled:false,createdAt:0,lastLoginAt:0,credential:null});
 
   // A single Node process owns this file. Persist each finished mutation atomically before publishing it.
@@ -115,12 +121,15 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
       if(position===-1)next.users.push(user);else next.users[position]=user;
     }
     const tmp=filename+'.'+randomBytes(12).toString('hex')+'.tmp';
+    let createdMarker=false;
     try{
       mkdirSync(folder,{recursive:true,mode:0o700});
       writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:'wx',flush:true});
+      if(!onDisk){mark();createdMarker=true}
       renameSync(tmp,filename);
     }catch{
       try{unlinkSync(tmp)}catch{}
+      if(createdMarker)try{unlinkSync(initialized)}catch{}
       fail(503,'账号信息暂时无法保存，请稍后再试');
     }
     onDisk=true;
