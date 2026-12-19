@@ -53,7 +53,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
   const pools=sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberBroker,memberSource});
   const servePage=buildPage(root);
-  const sessions=sessionStore(sessionMs,(sid,id)=>{people.forget(sid,id);files.forget(sid)});
+  const sessions=sessionStore(sessionMs,(sid,id)=>{people.forget(sid,id,sessions.count(id)===0);files.forget(sid)});
   const identity=createIdentity({folder,ownerUsername:username,ownerPasswordDigest:secret,notify:id=>sessions.revoke(id)});
   const files=downloads(()=>identity.policy().downloadsEnabled);
   const people=profiles(folder,pools,id=>{
@@ -93,12 +93,12 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       if(write&&(req.headers.origin!==here||req.headers['x-donson']!=='1'))fail(403,'请在本站操作');
       const ip=peer(req),sid=sessions.identify(req,path,params,ip,!!origin);
       const session=sessions.get(sid),userId=session?.userId;
-      const viewer=identity.get(userId),owner=!!viewer;
+      const viewer=identity.get(userId),signedIn=!!viewer;
       if(req.headers['x-music-user']&&req.headers['x-music-user']!==(userId||'guest'))fail(401,'账号已切换，请刷新页面');
       if(params.has('profile')&&params.get('profile')!==userId)fail(404,'曲目不存在');
       const secure=origin?'; Secure':'';
       const setSession=(id,ttl)=>res.setHeader('Set-Cookie',(origin?'__Host-dm=':'dm=')+id+'; HttpOnly; Path=/; SameSite=Strict; Max-Age='+ttl+secure);
-      const summary=()=>({owner,user:viewer,policy:identity.policy(),remaining:owner?session.expires-Date.now():0});
+      const summary=()=>({owner:signedIn,user:viewer,policy:identity.policy(),remaining:signedIn?session.expires-Date.now():0});
       const sessionValid=()=>!signal.aborted&&!!session&&sessions.get(sid)===session;
       function requireUser(){if(!sessionValid())fail(401,'请先登录')}
       async function readChange(limit){
@@ -136,8 +136,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(/^\/(art|thumb)\//.test(path)||path==='/mark.svg')res.setHeader('Cache-Control','public, max-age=86400');
         return await sendFile(req,res,join(root,'public',path));
       }
-      if(!write&&params.get('scope')==='owner'&&!owner)fail(404,'曲目不存在');
-      const personal=owner&&(write||params.get('scope')!=='guest');
+      if(!write&&params.get('scope')==='owner'&&!signedIn)fail(404,'曲目不存在');
+      const personal=signedIn&&(write||params.get('scope')!=='guest');
       const profile=people.use(personal?userId:null,cleanup);
       const {library,accounts,catalog}=profile,pool=personal?profile.pool:pools.guest;
       const lookup=id=>library.lookup(id,personal);
@@ -162,6 +162,11 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         requireUser();
         if(!personal)fail(403,'请使用个人曲库');
         if(searches>=12||profile.searches>=6)fail(429,'搜索繁忙，请稍后重试');
+        const now=Date.now();
+        profile.queries=profile.queries.filter(t=>t>now-60000);
+        const cost=(params.get('op')||'search')==='search'&&(!params.has('source')||params.get('source')==='all')?3:1;
+        if(profile.queries.length+cost>120)fail(429,'操作过快，请稍后再试');
+        for(let i=0;i<cost;i++)profile.queries.push(now);
         searches++;profile.searches++;followPrivate();
         try{
           if(path==='/api/explore'){
@@ -259,7 +264,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
     if(!result.policy.downloadsEnabled)files.stop();
     return {...result,users:result.users.map(user=>({...user,sessions:sessions.count(user.id)}))};
   };
-  server.on('close',()=>{sessions.revoke();files.stop();people.close()});
+  server.on('close',()=>{sessions.revoke();files.close();people.close()});
   return server;
 }
 if(process.argv[1]&&existsSync(process.argv[1])&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){

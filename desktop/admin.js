@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state,busy=false,confirmation;
+let state,busy=false,confirmation,pageProof;
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'尚未登录';
 function draw(){
   $('desk').hidden=!state;
@@ -28,7 +28,12 @@ async function submit(data){
   $('desk').inert=true;
   for(const el of document.querySelectorAll('button'))el.disabled=true;
   try{
-    const res=await fetch('/manage',{method:'POST',headers:{'Content-Type':'application/json','X-Donson':'1'},body:JSON.stringify(data)});
+    if(!pageProof){
+      const init=await fetch('proof',{headers:{'X-Donson':'1'}});
+      pageProof=(await init.json()).proof;
+      if(!pageProof)throw Error('请从桌面重新打开管理中心');
+    }
+    const res=await fetch('manage',{method:'POST',headers:{'Content-Type':'application/json','X-Donson':'1','X-Page-Proof':pageProof},body:JSON.stringify(data)});
     const result=await res.json();
     if(!res.ok||!result.ok)throw Error(result.error||'操作未确认，请刷新后检查');
     if(data.action==='close'){

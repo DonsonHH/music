@@ -1,0 +1,30 @@
+// Pure rules shared by the provider adapter, local-library search and the UI.
+// buildPage embeds these declarations in the browser module at startup.
+export const sourceNames=Object.freeze({netease:'网易云音乐',qq:'QQ 音乐',kugou:'酷狗音乐',kuwo:'酷我音乐',
+  migu:'咪咕音乐',soda:'汽水音乐',apple:'Apple Music',spotify:'Spotify',bilibili:'哔哩哔哩',
+  jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'});
+const sourceIds=Object.keys(sourceNames);
+export const musicSupport=Object.freeze({
+  song:sourceIds,playlist:sourceIds,album:sourceIds.filter(p=>!['bilibili','fivesing'].includes(p)),
+  categories:['netease','qq','kugou','kuwo','migu','qianqian','joox','soda','apple','spotify'],
+  charts:['netease','qq','kugou','kuwo','soda','migu','apple','spotify'],
+  mine:['netease','qq','kugou','soda','spotify','bilibili'],
+  recommend:['netease','qq','kugou','kuwo','spotify']
+});
+export const previewSource=source=>source==='apple'||source==='spotify';
+const versionWord=/\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐版|加速版|降速版/i;
+function alternateVersion(raw){
+  const title=String(raw||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'').trim();
+  if(!versionWord.test(title))return false;
+  // "Live Forever" and "Cover Me" can be original titles. Look for version
+  // annotations, suffixes and conventional descriptions of concert recordings.
+  for(const match of title.matchAll(/[(【\[]([^)\]】]+)[)\]】]/g))if(versionWord.test(match[1]))return true;
+  const suffix=title.split(/\s*[-‐‑–—|·:]\s*/).slice(1);
+  return suffix.some(part=>versionWord.test(part))||
+    /(?:^|\s)(?:remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)(?:\s+(?:ver\.?|version))?$|\blive\s+(?:at|from|in|version|ver\.?)\b|\blive版|(?:现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐|加速|降速)版$|(?:现场|混音|伴奏|翻唱)$|(?:演唱会|现场)\s*(?:live|20\d\d)?$/i.test(title);
+}
+export function allowedTrack(track,{clean=true,short=true}={}){
+  return !(clean&&alternateVersion(track.title)||
+    short&&track.source!=='local'&&track.source!=='studio'&&
+      (track.preview||previewSource(track.source)||track.duration>0&&track.duration<60));
+}

@@ -1,18 +1,11 @@
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {allowedTrack,sourceNames,previewSource} from './music-rules.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
 const platforms = ['netease','qq','kuwo','kugou'];
-export const sourceNames=Object.freeze({netease:'网易云音乐',qq:'QQ音乐',kugou:'酷狗音乐',kuwo:'酷我音乐',
-  migu:'咪咕音乐',soda:'汽水音乐',apple:'Apple Music',spotify:'Spotify',bilibili:'Bilibili',
-  jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'});
-const previewSource=source=>source==='apple'||source==='spotify';
-const version=/(?:\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场版?|演唱会|混音版?|伴奏|翻唱|试唱|清唱版|纯音乐版|加速版|降速版)/i;
-export function allowedTrack(t,{clean=true,short=true}={}){
-  return !(clean&&version.test(String(t.title||'').normalize('NFKC'))||
-    short&&(t.preview||previewSource(t.source)||t.duration>0&&t.duration<60));
-}
+export {allowedTrack,sourceNames};
 function qualityFor(source,requested){
   if(previewSource(source))return 'preview';
   if(requested==='hires'&&['qq','qianqian','jamendo','joox'].includes(source))return 'lossless';
@@ -142,7 +135,7 @@ async function startedAudio(response,t){
   const duration=measuredDuration(response.headers,first.value);
   const facts={};
   if(duration>0&&duration<86400)facts.observedDuration=duration;
-  if(t.preview||previewSource(t.source)||duration>0&&duration<60&&t.duration>=60)facts.preview=true;
+  if(t.preview||previewSource(t.source)||duration>0&&duration<60&&(!t.duration||t.duration>=60))facts.preview=true;
   mediaFacts.set(started,facts);
   return started;
 }
@@ -321,7 +314,10 @@ export class MusicDL {
     const previous=this.resolved.get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
-    const otherSources=platforms.filter(s=>s!==current.source&&s!==t.source);
+    const priority=this.options.priority;
+    const pool=Object.hasOwn(sourceNames,priority)?[priority,...platforms]:platforms;
+    const otherSources=[...new Set(pool)].filter(s=>s!==current.source&&s!==t.source&&
+      (!previewSource(s)||this.options.short===false)).slice(0,4);
     for(const query of [t.title+' '+t.artist,t.title]){
       const alternatives=await this.search(query,signal,otherSources).catch(()=>{signal.throwIfAborted();return []});
       const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))

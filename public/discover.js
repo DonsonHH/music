@@ -1,17 +1,8 @@
 // The main page supplies session state, transport, player and batch actions.
 // Keep search text, remote collection IDs and selections in memory per profile.
 const discovery=(()=>{
-  const labels={all:'全部平台',local:'我的曲库',netease:'网易云音乐',qq:'QQ 音乐',kugou:'酷狗音乐',
-    kuwo:'酷我音乐',migu:'咪咕音乐',soda:'汽水音乐',apple:'Apple Music',spotify:'Spotify',
-    bilibili:'哔哩哔哩',jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'};
-  const all=Object.keys(labels).slice(2);
-  const platforms={
-    song:[...all,'local'],playlist:all,album:all.filter(x=>x!=='bilibili'&&x!=='fivesing'),
-    mine:['netease','qq','kugou','soda','spotify','bilibili'],
-    charts:['netease','qq','kugou','kuwo','migu','soda','apple','spotify'],
-    categories:['netease','qq','kugou','kuwo','migu','qianqian','joox','soda','apple','spotify'],
-    recommend:['netease','qq','kugou','kuwo','spotify']
-  };
+  const labels={all:'全部平台',local:'我的曲库',...sourceNames};
+  const platforms={...musicSupport,song:[...musicSupport.song,'local']};
   const sections={mine:'平台歌单',charts:'排行榜',categories:'歌单广场',recommend:'推荐歌单'};
   const types={song:'单曲',playlist:'歌单',album:'专辑'};
   const navIcons={mine:'queue',charts:'wave',categories:'disc'};
@@ -237,8 +228,7 @@ const discovery=(()=>{
   }
   function matches(t,q){
     const norm=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\s()·]+/g,'');
-    if(t.source!=='local'&&prefs.short!==false&&(t.preview||t.duration>0&&t.duration<60))return false;
-    if(prefs.clean!==false&&/(?:\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场版?|演唱会|混音版?|伴奏|翻唱|试唱|清唱版|纯音乐版|加速版|降速版)/i.test(String(t.title).normalize('NFKC')))return false;
+    if(!allowedTrack(t,prefs))return false;
     return t.source!=='studio'&&norm([t.title,t.artist,t.album].join(' ')).includes(norm(q));
   }
   function tracksOf(e){

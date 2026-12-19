@@ -46,6 +46,7 @@ function page(){
 
 export async function openDesk(control,{idleMs=15*60_000}={}){
   const {html,csp}=page(),ticket='/open/'+random(),cookie='music_'+random().slice(0,12)+'='+random();
+  const prefix='/music-'+random()+'/',proof=random();
   const until=Date.now()+45000;
   let origin,redeemed=false,busy=false;
   const timer=setTimeout(close,45000);
@@ -64,12 +65,14 @@ export async function openDesk(control,{idleMs=15*60_000}={}){
     if('http://'+req.headers.host!==origin||req.headers['sec-fetch-site']==='cross-site')return send(403,{});
     if(req.method==='GET'&&req.url===ticket&&!redeemed&&Date.now()<until){
       redeemed=true;clearTimeout(timer);idle.refresh();
-      res.setHeader('Set-Cookie',cookie+'; Path=/; HttpOnly; SameSite=Strict');
-      res.writeHead(303,{Location:'/'});return res.end();
+      res.setHeader('Set-Cookie',cookie+'; Path='+prefix+'; HttpOnly; SameSite=Strict');
+      res.writeHead(303,{Location:prefix});return res.end();
     }
     if(!redeemed||!req.headers.cookie?.split(/;\s*/).includes(cookie))return send(403,{error:'请从桌面重新打开管理中心'});
-    if(req.method==='GET'&&req.url==='/'){idle.refresh();return send(200,html,'text/html; charset=utf-8')}
-    if(req.method!=='POST'||req.url!=='/manage'||req.headers.origin!==origin||req.headers['x-donson']!=='1'||
+    if(req.method==='GET'&&req.url===prefix){idle.refresh();return send(200,html,'text/html; charset=utf-8')}
+    if(req.method==='GET'&&req.url===prefix+'proof'&&req.headers['x-donson']==='1')
+      return send(200,{proof});
+    if(req.method!=='POST'||req.url!==prefix+'manage'||req.headers.origin!==origin||req.headers['x-page-proof']!==proof||req.headers['x-donson']!=='1'||
         req.headers['content-type']!=='application/json')return send(403,{});
     if(busy)return send(429,{error:'操作处理中'});
     busy=true;
@@ -79,7 +82,7 @@ export async function openDesk(control,{idleMs=15*60_000}={}){
       const data=JSON.parse(Buffer.concat(chunks));
       if(!data||!['overview','policy','create','revoke','disable','close'].includes(data.action))return send(400,{});
       if(data.action==='close'){
-        res.setHeader('Set-Cookie',cookie+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
+        res.setHeader('Set-Cookie',cookie+'; Path='+prefix+'; HttpOnly; SameSite=Strict; Max-Age=0');
         res.once('finish',()=>setTimeout(close,120).unref());return send(200,{ok:true});
       }
       idle.refresh();
@@ -101,9 +104,11 @@ async function main(){
     try{
       const first=await fetch(desk.url,{redirect:'manual'});
       const cookie=first.headers.get('set-cookie')?.split(';')[0];
-      const page=await fetch(desk.origin,{headers:{cookie}});
+      const base=desk.origin+first.headers.get('location');
+      const page=await fetch(base,{headers:{cookie}});
       if(first.status!==303||!page.ok||!(await page.text()).includes('Donson Music'))throw Error(failure);
-      const response=await fetch(desk.origin+'/manage',{method:'POST',headers:{cookie,origin:desk.origin,'x-donson':'1','content-type':'application/json'},body:'{"action":"overview"}'});
+      const {proof}=await (await fetch(base+'proof',{headers:{cookie,'x-donson':'1'}})).json();
+      const response=await fetch(base+'manage',{method:'POST',headers:{cookie,origin:desk.origin,'x-page-proof':proof,'x-donson':'1','content-type':'application/json'},body:'{"action":"overview"}'});
       const data=await response.json();
       if(!response.ok||!data.ok||!data.users.some(u=>u.role==='owner'))throw Error(failure);
       console.log(JSON.stringify({ok:true,count:data.users.length,policy:data.policy}));

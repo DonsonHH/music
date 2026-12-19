@@ -51,6 +51,7 @@ class Runtime:
         if not re.fullmatch(r'(?:[a-z0-9./:_-]+@)?sha256:[a-f0-9]{64}', self.image):
             raise ValueError('Use an immutable resolver image')
         self.lock = asyncio.Lock()
+        self.start_slots = asyncio.Semaphore(2)
         self.active = {}
         self.requests = set()
         self.stopping = False
@@ -95,10 +96,12 @@ class Runtime:
         for _ in range(70):
             await asyncio.sleep(.08)
             if path.is_socket() and not path.is_symlink():
-                self.active[key] = {'users': 0, 'last': time.monotonic()}
                 return
-        await self.stop(key)
         raise OSError('Resolver timeout')
+
+    async def launch(self, key, bridge):
+        async with self.start_slots:
+            await self.start(key, bridge)
 
     async def acquire(self, key):
         async with self.lock:
@@ -106,30 +109,39 @@ class Runtime:
                 raise OSError('Invalid resolver request')
             bridge = RUNTIME / 'work' / key
             path = bridge / 'resolver.sock'
-            if key not in self.active:
+            entry = self.active.get(key)
+            if entry and entry['failed'] and not entry['users']:
+                await self.stop(key)
+                entry = None
+            if not entry:
                 if len(self.active) >= MAX_ACTIVE:
-                    idle = [(r['last'], k) for k, r in self.active.items() if not r['users']]
+                    idle = [(r['last'], k) for k, r in self.active.items() if not r['users'] and r['ready'].done()]
                     if not idle or time.monotonic() - min(idle)[0] < 15:
                         raise OSError('At capacity')
                     await self.stop(min(idle)[1])
-                await self.start(key, bridge)
-            try:
-                if not path.is_socket() or path.is_symlink():
-                    raise OSError('Invalid resolver socket')
-                connection = await asyncio.open_unix_connection(path)
-            except OSError:
-                if not self.active[key]['users']:
-                    await self.stop(key)
-                raise
-            self.active[key]['users'] += 1
-            return connection
+                # Reserve capacity before starting Docker. Requests for this
+                # account share its launch, other accounts can proceed in parallel.
+                entry = {'ready': asyncio.create_task(self.launch(key, bridge)),
+                         'users': 0, 'last': time.monotonic(), 'failed': False}
+                self.active[key] = entry
+            entry['users'] += 1
+        try:
+            await asyncio.shield(entry['ready'])
+            if not path.is_socket() or path.is_symlink():
+                raise OSError('Invalid resolver socket')
+            return await asyncio.open_unix_connection(path)
+        except BaseException:
+            entry['users'] -= 1
+            entry['failed'] = True
+            raise
 
     async def reap(self):
         while True:
             await asyncio.sleep(20)
             async with self.lock:
                 for key, entry in list(self.active.items()):
-                    if not entry['users'] and time.monotonic() - entry['last'] >= IDLE_SECONDS:
+                    if (not entry['users'] and entry['ready'].done() and
+                            (entry['failed'] or time.monotonic() - entry['last'] >= IDLE_SECONDS)):
                         await self.stop(key)
 
     async def accept(self, reader, writer):
@@ -145,7 +157,7 @@ class Runtime:
                 return
             key = lead[:32].decode('ascii')
             incoming, remote = await self.acquire(key)
-            pipes = [asyncio.create_task(pipe(reader, remote)), asyncio.create_task(pipe(incoming, writer))]
+            pipes = [asyncio.create_task(pipe(reader, remote)), asyncio.create_task(pipe(incoming, writer, timeout=90))]
             await asyncio.wait(pipes, return_when=asyncio.FIRST_COMPLETED)
         except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError):
             if remote is None:
@@ -163,8 +175,10 @@ class Runtime:
             self.requests.discard(task)
 
 
-async def pipe(reader, writer):
-    while data := await asyncio.wait_for(reader.read(65536), 180):
+async def pipe(reader, writer, timeout=None):
+    # A GET request can be idle for the entire duration of a streaming
+    # response. Only the response direction has an idle read deadline.
+    while data := await asyncio.wait_for(reader.read(65536), timeout):
         writer.write(data)
         await asyncio.wait_for(writer.drain(), 60)
 
@@ -196,6 +210,7 @@ async def main():
     for task in list(runtime.requests):
         task.cancel()
     await asyncio.gather(reaper, *runtime.requests, return_exceptions=True)
+    await asyncio.gather(*(e['ready'] for e in runtime.active.values()), return_exceptions=True)
     await runtime.cleanup()
     if not shutdown.is_set():
         raise RuntimeError('Resolver supervisor stopped')

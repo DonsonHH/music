@@ -39,7 +39,8 @@ function host(){
   // discover module
   go('home');
 }
-const script=asset('icons.js').replace('export function icon','function icon')+'\n('+
+const rules=readFileSync(new URL('../src/music-rules.mjs',import.meta.url),'utf8').replace(/^export /gm,'');
+const script=rules+'\n'+asset('icons.js').replace('export function icon','function icon')+'\n('+
   host.toString().replace('// discover module',()=>asset('discover.js'))+')();';
 const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${asset('style.css')}${asset('discover.css')}</style>
 <body><div id="rightPane" style="height:100dvh"><header><button id="switch">切换账号</button>

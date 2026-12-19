@@ -6,7 +6,7 @@ const picture=(t,cls='')=>`<img class="${cls}" alt="" src="${esc(cls==='large'?t
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
 const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
 const db=new Map(),get=id=>db.get(id),songs=ids=>ids.map(get).filter(Boolean);
-const sources={studio:'原创器乐',local:'本地',qq:'QQ 音乐',netease:'网易云音乐',kuwo:'酷我',kugou:'酷狗',soda:'汽水音乐',migu:'咪咕音乐',qianqian:'千千音乐',bilibili:'哔哩哔哩',spotify:'Spotify',apple:'Apple Music',jamendo:'Jamendo',joox:'JOOX',fivesing:'5sing'};
+const sources={studio:'原创器乐',local:'本地',...sourceNames};
 const nav=[['home','发现音乐','compass'],['library','音乐库','library'],['likes','我喜欢的','heart'],['history','最近播放','recent']];
 const mixes=[
   {name:'落日飞行',art:'sunset',thumb:'morning',ids:['coast','morning','radio','evening','summit','tide'],desc:'沿着海岸线，听一场橘色的日落。'},
@@ -264,7 +264,30 @@ function step(dir,ended=false){
   else if(ended&&n>=queue.length&&loop===0)return;
   play(queue[(n+queue.length)%queue.length]);
 }
+async function skipSample(){
+  const key=++playKey,track=current,position=playbackPosition();
+  const resume=wantPlayback;
+  audio.pause();playingDetails=null;lyricKey++;resumePosition=position;
+  if(prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
+    failedOnce=true;delegated=false;
+    try{
+      const info=await request('active/'+track.id+playParams);
+      if(key!==playKey)return;
+      const params=new URLSearchParams(playParams);
+      params.set('retry',info.source||track.source);playParams='?'+params;
+      wantPlayback=resume;
+      toast('当前来源只返回短试听，正在换源');
+      retryRendition('/api/audio/'+track.id+playParams);return;
+    }catch{if(key!==playKey)return}
+  }
+  stopMedia();toast('已跳过不足 60 秒的试听，可在筛选中调整');
+}
+function shortMedia(){
+  return current?.id.startsWith('s-')&&Number.isFinite(audio.duration)&&audio.duration>0&&audio.duration<60&&
+    (!current.duration||current.duration>=60||current.preview);
+}
 audio.onloadedmetadata=()=>{
+  if(owner&&prefs.short&&shortMedia()){skipSample();return}
   if(resumePosition!==null)requestSeek(resumePosition);
   updateStream();if(!wantPlayback)loadDetails();
 };
@@ -275,7 +298,7 @@ audio.onseeked=()=>{
 audio.onplay=audio.onpause=()=>{controlButtons();document.body.classList.toggle('playing',!audio.paused)};
 audio.onplaying=()=>{
   const t=current;
-  if(!t||leaving)return;
+  if(!t||leaving||owner&&prefs.short&&shortMedia())return;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   if(owner){
     if(lastReported!==t.id){
@@ -292,7 +315,7 @@ async function loadDetails(){
   try{
     const info=await request('active/'+t.id+playParams);
     if(key!==playKey)return;
-    playingDetails=info;updateStream();
+    playingDetails={...info,preview:info.preview||shortMedia()};updateStream();
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
     if(key===playKey&&info.source!==t.source){

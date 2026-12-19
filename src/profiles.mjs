@@ -17,7 +17,7 @@ export function profiles(folder,pools,onChange){
       catalog.reset();library.reset();onChange(id);
       for(const ctl of active)ctl.abort();
     });
-    return {id,pool,library,active,catalog,accounts,requests:0,searches:0,uploads:0,touched:Date.now()};
+    return {id,pool,library,active,catalog,accounts,requests:0,searches:0,queries:[],uploads:0,touched:Date.now()};
   }
   function expire(now=Date.now()){
     for(const [key,p] of entries){
@@ -45,5 +45,11 @@ export function profiles(folder,pools,onChange){
   }
   entries.set('owner',load('owner'));
   const timer=setInterval(expire,60000);timer.unref();
-  return {use,forget:(sid,id)=>entries.get(id)?.accounts.forget(sid),close:()=>clearInterval(timer)};
+  function forget(sid,id,last){
+    const entry=entries.get(id);
+    if(!entry)return;
+    entry.accounts.forget(sid);
+    if(last){entry.catalog.reset();entry.library.reset();entry.pool.reset()}
+  }
+  return {use,forget,close:()=>clearInterval(timer)};
 }

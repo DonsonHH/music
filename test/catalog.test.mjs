@@ -32,7 +32,7 @@ test('version and short preview filters are independent and keep normal titles a
     assert.equal(allowedTrack({title,duration:120}),false,title);
     assert.equal(allowedTrack({title,duration:120},{clean:false}),true,title);
   }
-  for(const title of ['Olive','Delivery','Demon','Alive']){
+  for(const title of ['Olive','Delivery','Demon','Alive','Live Forever','I Live for You','Cover Me','Live and Let Die']){
     assert.equal(allowedTrack({title,duration:60}),true,title);
   }
   assert.equal(allowedTrack({title:'Day',duration:0}),true);
@@ -124,6 +124,30 @@ test('soda download requires an explicit successful non-preview inspection and n
     paths.push(path);return Response.json({valid:true,preview_only:true,url:'https://example.org/hidden'});
   };
   await assert.rejects(client.download(t,signal),{status:403});assert.deepEqual(paths,['inspect']);
+});
+test('mixed personal results keep both the remote playlist and liked recordings',async()=>{
+  const f=fixture(path=>path==='cookies'?JSON.stringify({netease:'mock'}):item('netease','4')+song('netease','93','Day'));
+  const result=await f.explore({op:'mine',source:'all'});
+  assert.equal(result.items.length,1);assert.equal(result.tracks.length,1);
+});
+test('unknown catalog duration does not excuse a measured 30 second preview during playback or download',async()=>{
+  const client=new MusicDL('http://localhost/music','',{short:true,fallback:false});
+  const t={id:'s-example',source:'qq',remoteId:'64',title:'One',artist:'Test',duration:0};
+  client.request=async()=>new Response('sample',{headers:{'content-type':'audio/mpeg',
+    'content-disposition':'attachment; filename="track.mp3"','content-duration':'30'}});
+  await assert.rejects(client.stream(t,undefined,signal));
+  await assert.rejects(client.download(t,signal),{status:403});
+});
+test('same-title fallback includes the selected eligible provider while staying bounded',async()=>{
+  const client=new MusicDL('http://localhost/music','',{priority:'migu'});
+  const t={id:'s-example',source:'qq',remoteId:'64',title:'One',artist:'Test',duration:121};
+  client.search=async(q,s,sources)=>{
+    assert(sources.includes('migu'));assert(sources.length<=4);
+    return [{...t,id:'s-other',source:'migu',remoteId:'65'}];
+  };
+  client.request=async(_,p)=>p.source==='qq'?new Response('',{status:404}):new Response('ok',{headers:{'content-type':'audio/mpeg'}});
+  assert.equal(await (await client.stream(t,undefined,signal)).text(),'ok');
+  assert.equal(client.active(t).source,'migu');
 });
 test('a measured short MP4 sample is rejected by default or marked as a preview when explicitly shown',async()=>{
   const t={id:'s-1',source:'qq',remoteId:'123',title:'Lake',duration:190};

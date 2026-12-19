@@ -1,18 +1,11 @@
 import {randomBytes} from 'node:crypto';
 import {allowedTrack,attributes,decodeCards,safeCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
 
+import {musicSupport as support} from './music-rules.mjs';
 export {allowedTrack};
 
 // go-music-dl's web actions have different provider sets. An unsupported source
 // can cause an upstream page to silently select *all* sources, so validate first.
-const providers=Object.keys(sourceNames);
-const support={
-  song:providers,playlist:providers,album:providers.filter(p=>!['bilibili','fivesing'].includes(p)),
-  categories:['netease','qq','kugou','kuwo','migu','qianqian','joox','soda','apple','spotify'],
-  charts:['netease','qq','kugou','kuwo','soda','migu','apple','spotify'],
-  mine:['netease','qq','kugou','soda','spotify','bilibili'],
-  recommend:['netease','qq','kugou','kuwo','spotify']
-};
 const paths={categories:'playlist_categories',charts:'toplists',mine:'user_playlists',recommend:'recommend'};
 const titles={charts:'排行榜',categories:'歌单分类',mine:'我的歌单',recommend:'每日推荐'};
 const groups=[['netease','qq','kugou','kuwo'],['migu','qianqian','soda','fivesing'],['joox','jamendo'],['apple'],['spotify'],['bilibili']];
@@ -60,7 +53,7 @@ function spotifyUser(raw){
 }
 
 async function connectedSources(client,sources,signal){
-  const limited=AbortSignal.any([signal,AbortSignal.timeout(3500)]);
+  const limited=AbortSignal.any([signal,AbortSignal.timeout(10000)]);
   try{
     const credentials=JSON.parse(await smallText(await client.request('cookies',{},limited),256000));
     if(!credentials||typeof credentials!=='object'||Array.isArray(credentials))throw Error();
@@ -117,7 +110,7 @@ function warnings(html,sources,op){
   const text=errors.join(' '),result=[];
   for(const source of sources){
     const name=sourceNames[source];
-    if(sources.length>1&&!text.includes(name)&&!text.toLowerCase().includes(source))continue;
+    if(sources.length>1&&!text.replace(/\s+/g,'').includes(name.replace(/\s+/g,''))&&!text.toLowerCase().includes(source))continue;
     if(source==='spotify'&&/web\s*player|anonymous|匿名/i.test(text))result.push('Spotify 匿名 Web Player 暂不可用，请稍后再试。');
     else if(op==='mine')result.push(name+' 的个人歌单暂不可用，请检查平台登录状态。');
     else if(source==='bilibili'&&text.includes('没有可见'))result.push('该用户没有可见的 B 站收藏夹。');
@@ -134,7 +127,7 @@ function parse(html,sources,op){
   if(!tracks.length&&!items.length&&!notices.length&&!/class="(?:no-results|playlist-card|source-selector|category-panel|category-chip|toplist-card)|data-external-id=|暂无|没有找到|未找到|无结果|没有搜到/.test(html)){
     throw bad('平台未返回可识别的曲库内容，请稍后重试。',502);
   }
-  return {tracks,items:tracks.length||op==='detail'||op==='chart'?[]:items,title:op==='link'&&tracks.length?items[0]?.title:undefined,
+  return {tracks,items:(tracks.length&&op!=='mine')||op==='detail'||op==='chart'?[]:items,title:op==='link'&&tracks.length?items[0]?.title:undefined,
     warnings:notices,pages:Number(paging)||1};
 }
 

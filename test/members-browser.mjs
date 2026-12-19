@@ -171,6 +171,10 @@ try{
   await admin.goto(desk.url);await admin.waitForSelector('td:has-text("listener")');
   assert.equal((await fetch(desk.url)).status,403);
   assert.equal((await fetch(desk.origin+'/manage',{method:'POST'})).status,403);
+  assert.equal(await admin.evaluate(async()=> (await fetch('manage',{method:'POST',headers:{'Content-Type':'application/json','X-Donson':'1'},body:'{"action":"overview"}'})).status),403);
+  const [restricted]=await admin.context().cookies(admin.url());
+  assert.equal(restricted.path,new URL(admin.url()).pathname);
+  assert.notEqual(restricted.path,'/');
   assert.equal(await admin.locator('#open').isChecked(),false);
   await management('#open');
   for(const [w,h] of [[1360,880],[390,844],[320,680]])await exercise(w,h);

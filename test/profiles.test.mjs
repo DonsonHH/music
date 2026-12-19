@@ -188,6 +188,25 @@ test('profile security, settings, platform refresh and session revocation stay s
   assert.equal((await request('login','',{username:'new@example.org',password:password+'!'})).status,401);
   assert.equal((await request('account','',{action:'reset',email:b.email})).status,400);
 });
+test('the final logout purges discovery handles while another active device keeps them usable',async t=>{
+  const {request,pair,cookie}=await fixture(t);
+  const [a]=await pair();
+  const second=cookie(await request('login','',{username:a.email,password}));
+  const id=(await (await request(search,a.sid)).json()).tracks[0].id;
+  await request('logout',a.sid,{});
+  assert.equal((await request('audio/'+id,second)).status,200);
+  await request('logout',second,{});
+  const third=cookie(await request('login','',{username:a.email,password}));
+  assert.equal((await request('audio/'+id,third)).status,404);
+});
+test('the rolling discovery budget applies across sessions and is independent per profile',async t=>{
+  const {request,pair}=await fixture(t);
+  const [a,b]=await pair();
+  const query='explore?op=search&source=all&q=one';
+  for(let i=0;i<40;i++)assert.equal((await request(query,a.sid)).status,200);
+  assert.equal((await request(query,a.sid)).status,429);
+  assert.equal((await request(query,b.sid)).status,200);
+});
 test('member transport sends one fixed profile header on its dedicated socket, never the owner session',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'dm-unix-'));
   const path=process.platform==='win32'?'\\\\.\\pipe\\music-'+randomUUID():join(dir,'s');

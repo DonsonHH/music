@@ -13,7 +13,8 @@ export function buildPage(root){
   const entry='<script type="module" src="/app.js"></script>';
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon'))
     throw Error('Check the public page entry points');
-  const script=icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
+  const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
+  const script=rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
     .replace('// settings module',()=>read('settings.js'))
     .replace('// personal module',()=>read('personal.js'))
     .replace('// discovery module',()=>read('discover.js'));

@@ -14,7 +14,7 @@ names=['server.mjs','src/upstream.mjs','src/files.mjs','src/selections.mjs','src
        'deploy/donson-music-owner.service','deploy/private_bridge.py',
        'public/index.html','public/style.css','public/app.js','public/icons.js','public/mark.svg',
        'deploy/donson-music.service','deploy/donson-music-source.service']
-names+=['src/'+name+'.mjs' for name in 'identity sessions library profiles uploads catalog downloads control'.split()]
+names+=['src/'+name+'.mjs' for name in 'identity sessions library profiles uploads catalog downloads control music-rules'.split()]
 names+=['public/discover.js','public/discover.css','public/personal.js','public/personal.css',
        'deploy/members.py','deploy/control.py','deploy/donson-music-members.service']
 names+=['starter/audio/'+x+'.mp3' for x in art]

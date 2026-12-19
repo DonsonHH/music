@@ -63,6 +63,10 @@ async function openTrack(track,context,signal){
 export function downloads(enabled){
   const tickets=new Map();
   const active=new Set();
+  function expire(){
+    for(const [key,job] of tickets)if(job.expires<Date.now()&&job.phase!=='running')tickets.delete(key);
+  }
+  const cleanup=setInterval(expire,60000);cleanup.unref();
   function check(){if(!enabled())fail(403,'管理员已关闭下载')}
   function forget(sid){
     for(const [key,job] of tickets)if(job.sid===sid)tickets.delete(key);
@@ -86,7 +90,7 @@ export function downloads(enabled){
     signal.throwIfAborted();check();
     const valid=tracks.filter(t=>t.source==='local'||(!t.preview&&!['apple','spotify'].includes(t.source)&&bound.has(t.source)));
     if(!valid.length)fail(403,'没有可下载的整曲，请先连接对应的个人音乐平台账号');
-    for(const [k,v] of tickets)if(v.expires<Date.now())tickets.delete(k);
+    expire();
     if(tickets.size>=100||[...tickets.values()].filter(t=>t.sid===context.sid&&t.phase==='ready').length>=5)
       fail(429,'请稍后再创建下载');
     const key=randomBytes(18).toString('hex');
@@ -99,8 +103,10 @@ export function downloads(enabled){
     check();
     const job=status(key,context.sid);
     if(job.phase!=='ready')fail(409,'请重新发起下载');
-    if(active.size>=4||[...active].some(task=>task.sid===context.sid))fail(429,'请等当前下载结束');
-    const task={sid:context.sid,controller};active.add(task);
+    if(active.size>=4||[...active].some(task=>task.userId===job.userId)){
+      job.phase='failed';fail(429,'请等当前下载结束');
+    }
+    const task={sid:context.sid,userId:job.userId,controller};active.add(task);
     const timeout=setTimeout(()=>controller.abort(),15*60_000);timeout.unref();
     const {signal}=controller;
     context={...context,client:job.client};
@@ -158,7 +164,7 @@ export function downloads(enabled){
   function invalidate(id){
     for(const job of tickets.values())if(job.userId===id)forget(job.sid);
   }
-  return {prepare,send,forget,stop,invalidate,progress(key,sid){
+  return {prepare,send,forget,stop,invalidate,close(){clearInterval(cleanup);stop()},progress(key,sid){
     const {phase,completed,skipped}=status(key,sid);return {phase,completed,skipped};
   }};
 }
