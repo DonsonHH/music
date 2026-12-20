@@ -5,12 +5,16 @@ import signal
 from pathlib import Path
 
 SOCKET = Path('/bridge/resolver.sock')
+RESPONSE_IDLE = 90
+DRAIN_TIMEOUT = 60
 
 
-async def pipe(reader, writer):
-    while data := await reader.read(65536):
+async def pipe(reader, writer, timeout=None):
+    # No total deadline on audio streams. A request can be silent while its
+    # response flows. Only the response direction has an idle read timeout.
+    while data := await asyncio.wait_for(reader.read(65536), timeout):
         writer.write(data)
-        await writer.drain()
+        await asyncio.wait_for(writer.drain(), DRAIN_TIMEOUT)
 
 
 async def accept(client, out):
@@ -18,7 +22,8 @@ async def accept(client, out):
     tasks = []
     try:
         incoming, remote = await asyncio.open_connection('127.0.0.1', 37784)
-        tasks = [asyncio.create_task(pipe(client, remote)), asyncio.create_task(pipe(incoming, out))]
+        tasks = [asyncio.create_task(pipe(client, remote)),
+                 asyncio.create_task(pipe(incoming, out, RESPONSE_IDLE))]
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         if tasks[1] not in done:
             # Request EOF is a half-close. Keep the return path alive.

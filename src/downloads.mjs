@@ -86,10 +86,12 @@ export function downloads(enabled){
     if(!Array.isArray(ids)||!ids.length||ids.length>40)fail(400,'每批最多下载 40 首');
     const tracks=[...new Set(ids)].map(id=>context.library.lookup(id));
     if(tracks.some(t=>!t||t.source==='studio'))fail(404,'请重新打开曲目列表');
-    const bound=tracks.some(t=>t.source!=='local')?await context.accounts.boundSources(signal):new Map();
+    const full=tracks.filter(t=>t.source==='local'||(!t.preview&&!['apple','spotify'].includes(t.source)));
+    if(!full.length)fail(403,'所选曲目仅提供试听，无法下载整曲');
+    const bound=full.some(t=>t.source!=='local')?await context.accounts.boundSources(signal):new Map();
     signal.throwIfAborted();check();
-    const valid=tracks.filter(t=>t.source==='local'||(!t.preview&&!['apple','spotify'].includes(t.source)&&bound.has(t.source)));
-    if(!valid.length)fail(403,'没有可下载的整曲，请先连接对应的个人音乐平台账号');
+    const valid=full.filter(t=>t.source==='local'||bound.has(t.source));
+    if(!valid.length)fail(403,'下载整曲需要授权，请在设置的「音乐平台」中连接本人的平台账号');
     expire();
     if(tickets.size>=100||[...tickets.values()].filter(t=>t.sid===context.sid&&t.phase==='ready').length>=5)
       fail(429,'请稍后再创建下载');

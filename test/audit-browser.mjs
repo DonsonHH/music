@@ -154,6 +154,10 @@ try{
   const note=dialog.getByRole('status');
   assert.equal(await note.count(),1,'download error is inside the active dialog');
   assert.match(await note.innerText(),/音乐平台/);
+  await page.route('**/api/download?*',route=>route.fulfill({status:403,json:{error:'所选平台仅提供试听，无法下载整曲'}}));
+  await action('downloadPart:1');
+  await note.filter({hasText:'仅提供试听'}).waitFor();
+  assert.doesNotMatch(await note.innerText(),/连接/);
   await page.route('**/api/download?*',route=>route.fulfill({json:{key:'mock',count:40}}));
   await page.route('**/api/download/mock',route=>route.fulfill({status:204}));
   await page.route('**/api/download-status/mock',route=>route.fulfill({json:{phase:'sent',completed:40}}));
@@ -171,10 +175,14 @@ try{
   await click('[data-play=s-1]');
   const failure=()=>page.waitForFunction(()=>document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
   await failure();
+  let previousRetry='';
   for(const button of ['.mainPlay','[data-play=s-1]']){
     await click(button);
     const url=new URL(await page.locator('audio').getAttribute('src'),base);
     assert.deepEqual(url.searchParams.getAll('retry'),['manual']);
+    const retryId=url.searchParams.get('retryId');
+    assert.ok(retryId&&retryId!==previousRetry);
+    previousRetry=retryId;
     assert.equal(url.searchParams.get('fallback'),'0');
     await failure();
   }
