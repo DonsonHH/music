@@ -7,9 +7,10 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import {openLibrary} from '../src/library.mjs';
 import {createCatalog} from '../src/catalog.mjs';
-import {MusicDL,safeCover} from '../src/upstream.mjs';
+import {MusicDL,safeCover,providerCover} from '../src/upstream.mjs';
 import {sources} from '../src/sources.mjs';
 import {serveMedia} from '../src/media.mjs';
+import {downloads} from '../src/downloads.mjs';
 
 const signal=new AbortController().signal;
 async function resolver(t,reply,options={}){
@@ -85,6 +86,49 @@ test('an explicit source switch can recover while automatic repeats stay in cool
   assert.equal(await response.text(),'alternate');
   assert.equal(client.details(track).failed,false);
   assert.equal(client.details(track).source,'kuwo');
+});
+
+test('a new manual replay revisits the original, while ranges keep the chosen rendition',async t=>{
+  let available='kuwo';
+  const client=await resolver(t,(p,res,path)=>{
+    if(path==='search')return res.end(song('kuwo'));
+    if(p.get('source')!==available)return res.writeHead(404).end();
+    res.writeHead(200,{'content-type':'audio/mpeg'}).end(available);
+  });
+  const pool={audio:0,get:()=>client};
+  const site=createServer(async(req,res)=>{
+    const params=new URL(req.url,'http://localhost').searchParams;
+    try{await serveMedia(req,res,'audio',track,{personal:true,pool,params,signal})}
+    catch{res.writeHead(502).end()}
+  });
+  site.listen(0,'127.0.0.1');await once(site,'listening');
+  t.after(()=>{site.closeAllConnections();site.close()});
+  const base='http://127.0.0.1:'+site.address().port+'/audio?retry=manual&retryId=';
+  const get=async id=>(await fetch(base+id,{headers:{range:'bytes=12-'}})).text();
+  assert.equal(await get('first'),'kuwo');
+  available='qq';
+  assert.equal(await get('first'),'');
+  assert.equal(await get('second'),'qq');
+  assert.equal(client.details(track).source,'qq');
+});
+
+test('preview-only downloads do not ask for a binding, and mixed batches keep authorized full tracks',async t=>{
+  const service=downloads(()=>true);
+  t.after(()=>service.close());
+  const tracks=new Map([
+    ['s-preview',{source:'qq',preview:true}],['s-spotify',{source:'spotify'}],
+    ['s-apple',{source:'apple'}],['s-unbound',{source:'kuwo'}],['s-full',track]
+  ]);
+  const context={sid:'test',library:{lookup:id=>tracks.get(id)},
+    accounts:{boundSources:async()=>new Map([['spotify','test'],['qq','available']])}};
+  const prepare=(...ids)=>service.prepare({ids},context,signal);
+  for(const id of ['s-preview','s-spotify','s-apple']){
+    await assert.rejects(prepare(id),error=>error.status===403&&/试听/.test(error.message)&&!/连接/.test(error.message));
+  }
+  await assert.rejects(prepare('s-preview','s-unbound'),{status:403,message:/连接.*平台账号/});
+  const job=await prepare(...tracks.keys());
+  assert.equal(job.count,1);
+  assert.equal(job.skipped,4);
 });
 
 test('automatic media retries resume after the brief duplicate-request cooldown',async t=>{
@@ -194,6 +238,23 @@ test('covers retain only public Jamendo identity and bounded NetEase sizing on a
     assert.equal(safeCover('https://'+host+'@example.invalid/a.jpg'),'');
     assert.equal(safeCover('https://p1.'+host+':8443/a.jpg'),'');
   }
+});
+
+test('unvisited signed images are dropped at their own deadlines and a reset retires late writes',t=>{
+  const now=1700000000000;
+  t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const pool=sources({upstream:'http://127.0.0.1:1/',ownerUpstream:'http://127.0.0.1:2/'}).owner;
+  const cache=pool.get(new URLSearchParams()).coverSignatures;
+  const signed=(id,extra='')=>providerCover('https://p3.byteimg.com/'+id+'.jpg?x-signature=sample'+extra,'soda',cache);
+  const long=signed(1),short=signed(2,'&x-expires=1700000005');
+  assert.equal(cache.size,2);
+  t.mock.timers.tick(5001);
+  assert.equal(cache.has(short),false);assert(cache.has(long));
+  t.mock.timers.tick(895000);
+  assert.equal(cache.size,0);
+  signed(3);
+  pool.reset();signed(4);
+  assert.equal(cache.size,0);
 });
 
 test('signed Soda images stay transient, isolated between profiles and valid across playback preferences',async t=>{

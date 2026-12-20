@@ -1,5 +1,5 @@
 import {connect} from 'node:net';
-import {MusicDL,smallText,sourceNames} from './upstream.mjs';
+import {MusicDL,smallText,sourceNames,CoverSignatures} from './upstream.mjs';
 import {request as httpRequest} from 'node:http';
 import {Readable} from 'node:stream';
 
@@ -42,11 +42,11 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
   if(!ownerSocket&&new URL(upstream).port===new URL(ownerUpstream).port)throw Error('站主与访客必须使用独立音源');
   function pool(base,cookie,socket){
     const clients=new Map();
-    let coverSignatures=new Map();
+    let coverSignatures=new CoverSignatures();
     function reset(){
-      clients.clear();coverSignatures.clear();
+      clients.clear();coverSignatures.retire();
       // In-flight calls from the previous login must not refill this cache.
-      coverSignatures=new Map();
+      coverSignatures=new CoverSignatures();
     }
     return {
       audio:0,covers:0,lyrics:0,

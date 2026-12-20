@@ -27,7 +27,7 @@ export async function serveMedia(req,res,kind,track,context){
     if(kind==='cover')return await relay(await dl.cover(track,signal),res,req.method==='HEAD',true,signal);
     const requested=personal&&params.get('retry');
     const retry=requested==='manual'?'manual':requested===dl.active(track).source;
-    const stream=await dl.stream(track,req.headers.range,signal,retry);
+    const stream=await dl.stream(track,req.headers.range,signal,retry,params.get('retryId'));
     return await relay(stream,res,req.method==='HEAD',false,signal);
   }finally{pool[slot]--}
 }

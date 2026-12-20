@@ -79,6 +79,25 @@ class Bridges(unittest.IsolatedAsyncioTestCase):
     async def test_member_half_close_keeps_streaming_response(self):
         await self.half_close(True)
 
+    async def test_private_response_closes_after_idle_or_stalled_drain(self):
+        self.stub(patch.object(private_bridge, 'RESPONSE_IDLE', .06, create=True))
+        self.stub(patch.object(private_bridge, 'DRAIN_TIMEOUT', .06, create=True))
+        for payload in (b'', b'pending'):
+            request, response = asyncio.StreamReader(), asyncio.StreamReader()
+            request.feed_eof()
+            if payload:
+                response.feed_data(payload)
+            events = []
+            remote = SimpleNamespace(write_eof=lambda: events.append('fin'), close=lambda: events.append('backend'))
+            client = SimpleNamespace(write=lambda data: events.append(data), drain=asyncio.Event().wait,
+                                     close=lambda: events.append('client'))
+            with patch.object(asyncio, 'open_connection', AsyncMock(return_value=(response, remote))):
+                await asyncio.wait_for(private_bridge.accept(request, client), 1)
+            self.assertIn('fin', events)
+            if payload:
+                self.assertIn(payload, events)
+            self.assertEqual(events[-2:], ['backend', 'client'])
+
     async def test_cancelled_waiter_does_not_retire_a_shared_launch(self):
         started, finish = asyncio.Event(), asyncio.Event()
         async def start(*_):

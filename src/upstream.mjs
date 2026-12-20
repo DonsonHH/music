@@ -92,6 +92,38 @@ export function safeCover(value){
     return url.href;
   }catch{return ''}
 }
+// One idle timer per profile, including when no further cover is requested.
+export class CoverSignatures extends Map {
+  #timer;
+  #next=Infinity;
+  #retired=false;
+  set(key,value){
+    if(this.#retired)return this;
+    super.set(key,value);
+    if(value.expires<this.#next)this.#schedule(value.expires);
+    return this;
+  }
+  #schedule(at){
+    clearTimeout(this.#timer);
+    this.#next=at;
+    if(at===Infinity)return;
+    this.#timer=setTimeout(()=>{
+      const now=Date.now();
+      let next=Infinity;
+      for(const [key,{expires}] of this){
+        if(expires<=now)this.delete(key);
+        else next=Math.min(next,expires);
+      }
+      this.#schedule(next);
+    },Math.max(1,at-Date.now()));
+    this.#timer.unref?.();
+  }
+  retire(){
+    this.#retired=true;
+    clearTimeout(this.#timer);
+    this.clear();
+  }
+}
 // Keep short-lived CDN parameters in this profile's memory, never on a track.
 // Preserve their original escaping and ordering instead of re-encoding them.
 export function providerCover(value,source,signatures){
@@ -216,10 +248,10 @@ export class MusicDL {
     if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.search||u.hash) throw Error('音乐源必须是本机 HTTP 服务');
     this.base=u.href.replace(/\/$/,'');
     this.options=options;
-    this.coverSignatures=options.coverSignatures||new Map();
+    this.coverSignatures=options.coverSignatures||new CoverSignatures();
     this.observed=new Map();
     this.headers=cookie?{cookie:'music_dl_session='+cookie}:{};
-    this.resolved=new Map();this.failures=new Map();this.pending=new Map();
+    this.resolved=new Map();this.failures=new Map();this.pending=new Map();this.replayed=new Set();
   }
   async request(path,params,signal,headers={},timeout=12500,body){
     const ctl=new AbortController();
@@ -335,18 +367,30 @@ export class MusicDL {
       return started;
     }finally{clearTimeout(timer)}
   }
-  async stream(t,range,signal,retry=false){
+  async stream(t,range,signal,retry=false,retryId){
     signal.throwIfAborted();
-    if(retry)this.failures.delete(t.id);
-    else if(this.failed(t))throw Error('unavailable');
     const pending=this.pending.get(t.id);
     // A concurrent Range request may have already performed the switch. Do
     // not replay its retry flag or fan out again after a failed resolution.
     if(pending){
       await pending;signal.throwIfAborted();
-      if(this.failed(t))throw Error('unavailable');
-      retry=false;
+      if(retry!=='manual')retry=false;
     }
+    if(retry==='manual'){
+      // A click starts one new rendition. Its subsequent byte ranges and
+      // WebKit delegate must stick with the source chosen by the first read.
+      const key=retryId&&/^[a-zA-Z0-9_-]{1,64}$/.test(retryId)?t.id+'|'+retryId:null;
+      if(key&&this.replayed.has(key))retry=false;
+      else{
+        if(key){
+          if(this.replayed.size>=500)this.replayed.delete(this.replayed.values().next().value);
+          this.replayed.add(key);
+        }
+        this.resolved.delete(t.id);this.observed.delete(t.id);
+      }
+    }
+    if(retry)this.failures.delete(t.id);
+    else if(this.failed(t))throw Error('unavailable');
     const ctl=new AbortController();
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);

@@ -23,7 +23,7 @@ export function profiles(folder,pools,onChange,onExpired){
   function expire(now=Date.now()){
     for(const [key,p] of entries){
       if(key==='owner'||p.requests||p.accounts.isBusy()||p.touched>now-10*60_000)continue;
-      entries.delete(key);
+      p.pool.reset();entries.delete(key);
     }
   }
   function use(id,cleanup){
@@ -36,7 +36,8 @@ export function profiles(folder,pools,onChange,onExpired){
         // library, but must refresh expired discovery cards and search results.
         const idle=[...entries.values()].filter(p=>p.id!=='owner'&&!p.requests&&!p.accounts.isBusy()&&p.touched<Date.now()-185000);
         if(!idle.length)throw Object.assign(Error('正在使用的账号较多，请稍后再试'),{status:503});
-        entries.delete(idle.sort((a,b)=>a.touched-b.touched)[0].id);
+        const oldest=idle.sort((a,b)=>a.touched-b.touched)[0];
+        oldest.pool.reset();entries.delete(oldest.id);
       }
       entries.set(key,load(key));
     }
@@ -57,5 +58,9 @@ export function profiles(folder,pools,onChange,onExpired){
     entry.accounts.forget(sid);
     if(last){entry.catalog.reset();entry.library.reset();entry.pool.reset()}
   }
-  return {use,forget,publicLibrary:()=>entries.get('owner')?.library.snapshot(false),close:()=>clearInterval(timer)};
+  function close(){
+    clearInterval(timer);
+    for(const p of entries.values())p.pool.reset();
+  }
+  return {use,forget,publicLibrary:()=>entries.get('owner')?.library.snapshot(false),close};
 }

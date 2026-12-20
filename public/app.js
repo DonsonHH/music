@@ -263,6 +263,8 @@ function retryRendition(src){
 }
 function setRetry(mode){
   const params=new URLSearchParams(playParams);
+  if(mode==='manual')params.set('retryId',crypto.getRandomValues(new Uint32Array(2)).join('-'));
+  else params.delete('retryId');
   params.set('retry',mode);playParams='?'+params;
 }
 function stopMedia(){

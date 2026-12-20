@@ -159,7 +159,6 @@ async function startDownload(ids,name){
     }
     if(!leaving)downloadNotice('下载状态已过期，请检查浏览器中的下载记录');
   }catch(error){
-    if(!leaving)downloadNotice(error.status===403&&error.message.includes('平台')?
-      '下载整曲需要授权，请在设置的「音乐平台」中连接本人的平台账号':error.message);
+    if(!leaving)downloadNotice(error.message);
   }finally{downloading=false}
 }
