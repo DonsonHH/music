@@ -620,6 +620,7 @@ async function action(code){
   case 'tier':if(Object.hasOwn(qualityLabels,id)){selectQuality(id)}break;
   case 'refreshAccounts':await refreshAccounts(true);break;
   case 'connect':connectSource(id);break;
+  case 'manual':if(id==='soda')manualAuth(id);break;
   case 'qr':await startQR(id);break;
   case 'unlink':unlinkSource(id);break;
   case 'disconnect':await disconnectSource(id);break;

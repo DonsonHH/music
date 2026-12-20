@@ -1,0 +1,248 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import {openLibrary} from '../src/library.mjs';
+import {createCatalog} from '../src/catalog.mjs';
+import {MusicDL,safeCover} from '../src/upstream.mjs';
+import {sources} from '../src/sources.mjs';
+import {serveMedia} from '../src/media.mjs';
+
+const signal=new AbortController().signal;
+async function resolver(t,reply,options={}){
+  const server=createServer((req,res)=>{
+    const url=new URL(req.url,'http://localhost');
+    reply(url.searchParams,res,url.pathname.split('/').pop(),req);
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close()});
+  return new MusicDL('http://127.0.0.1:'+server.address().port+'/music','',options);
+}
+const song=(source,cover='')=>'<li class="song-card" data-source="'+source+'" data-id="9" data-artist="Ada" data-name="River" data-cover="'+cover+'" data-duration="152"></li>';
+const catalogFor=client=>createCatalog({getClient:()=>client,remember:()=>{},info:({title,source})=>({title,source})});
+
+test('a stalled Kugou search leaves the other providers available within the same deadline',async t=>{
+  const calls=[];
+  let open=0,peak=0;
+  const client=await resolver(t,(p,res)=>{
+    const names=p.getAll('sources');calls.push(names);
+    peak=Math.max(peak,++open);res.once('close',()=>open--);
+    if(names.includes('kugou'))return;
+    setTimeout(()=>res.end(names.map(name=>song(name)).join('')),10);
+  });
+  const result=await catalogFor(client).explore(new URLSearchParams({q:'River',op:'search'}));
+  assert.deepEqual(result.tracks.map(t=>t.source),result.sources.filter(s=>s!=='kugou'));
+  assert.deepEqual(result.warnings,['酷狗音乐 暂时无法连接。']);
+  assert.equal(calls.length,result.sources.length);
+  assert.ok(calls.every(names=>names.length===1));
+  assert.ok(peak>1&&peak<=6);
+});
+
+test('album and playlist search isolate provider errors and cancellation stops queued work',async t=>{
+  let count=0;
+  const started=Promise.withResolvers();
+  const client=await resolver(t,(p,res)=>{
+    if(p.get('q')==='cancel'){
+      if(++count===6)started.resolve();
+      return;
+    }
+    const source=p.get('sources');
+    if(source==='jamendo')return res.writeHead(502).end();
+    res.end('<button data-source="'+source+'" data-content-type="'+p.get('type')+'" data-name="River" data-external-id="9"></button>');
+  });
+  const catalog=catalogFor(client);
+  for(const type of ['album','playlist']){
+    const r=await catalog.explore(new URLSearchParams({q:'River',type}));
+    assert.deepEqual(r.items.map(i=>i.source),r.sources.filter(s=>s!=='jamendo'));
+    assert.deepEqual(r.warnings,['Jamendo 暂时无法连接。']);
+  }
+  const ctl=new AbortController();
+  const pending=catalog.explore(new URLSearchParams({q:'cancel'}),ctl.signal);
+  await Promise.race([started.promise,new Promise(resolve=>setTimeout(resolve,1500).unref())]);ctl.abort();
+  await assert.rejects(pending,{name:'AbortError'});assert.equal(count,6);
+});
+
+const track={id:'s-one',source:'qq',remoteId:'1',artist:'Ada',title:'River',duration:152};
+test('an explicit source switch can recover while automatic repeats stay in cooldown',async t=>{
+  const calls=[];
+  let healthy=false;
+  const client=await resolver(t,(p,res,path)=>{
+    calls.push(path);
+    if(path==='search')return res.end(healthy?song('kuwo'):'没有找到');
+    if(healthy&&p.get('source')==='kuwo')return res.writeHead(200,{'content-type':'audio/mpeg'}).end('alternate');
+    res.writeHead(404).end();
+  });
+  await assert.rejects(client.stream(track,undefined,signal));
+  const failed=calls.length;
+  assert.equal(client.details(track).failed,true);
+  healthy=true;
+  await assert.rejects(client.stream(track,'bytes=0-1',signal));
+  assert.equal(calls.length,failed);
+  const response=await client.stream(track,undefined,signal,true);
+  assert.equal(await response.text(),'alternate');
+  assert.equal(client.details(track).failed,false);
+  assert.equal(client.details(track).source,'kuwo');
+});
+
+test('automatic media retries resume after the brief duplicate-request cooldown',async t=>{
+  let now=Date.now(),attempts=0;
+  t.mock.method(Date,'now',()=>now);
+  const client=await resolver(t,(p,res)=>{
+    if(!attempts++)return res.writeHead(404).end();
+    res.writeHead(200,{'content-type':'audio/mpeg'}).end('recovered');
+  },{fallback:false});
+  await assert.rejects(client.stream(track,undefined,signal));
+  now+=1000;
+  await assert.rejects(client.stream(track,'bytes=0-',signal));
+  now+=1001;
+  assert.equal(await (await client.stream(track,undefined,signal)).text(),'recovered');
+  assert.equal(attempts,2);
+});
+
+test('manual replay probes the selected source immediately with fallback disabled, only for a member',async t=>{
+  let healthy=false;
+  const client=await resolver(t,(p,res,path)=>{
+    if(!healthy||path!=='download'||p.get('source')!=='qq')return res.writeHead(404).end();
+    res.writeHead(200,{'content-type':'audio/mpeg'}).end('restored');
+  },{fallback:false});
+  const pool={audio:0,get:()=>client,requireAnonymous:async()=>{}};
+  const site=createServer(async(req,res)=>{
+    const params=new URL(req.url,'http://localhost').searchParams;
+    try{await serveMedia(req,res,'audio',track,{personal:params.get('scope')==='owner',pool,params,signal})}
+    catch{res.writeHead(502).end()}
+  });
+  site.listen(0,'127.0.0.1');await once(site,'listening');
+  t.after(()=>{site.closeAllConnections();site.close()});
+  const base='http://127.0.0.1:'+site.address().port+'/api/audio/s-one?fallback=0&';
+  assert.equal((await fetch(base+'scope=owner')).status,502);
+  healthy=true;
+  assert.equal((await fetch(base+'scope=guest&retry=manual')).status,502);
+  assert.equal((await fetch(base+'scope=owner&retry=unknown')).status,502);
+  assert.equal(await (await fetch(base+'scope=owner&retry=manual')).text(),'restored');
+  assert.equal(client.details(track).failed,false);
+});
+
+test('share text trims trailing punctuation and routes Spotify URIs through upstream HTTP link detection',async t=>{
+  const received=[];
+  const client=await resolver(t,(p,res)=>{
+    received.push(p.get('q'));
+    res.end(song(p.get('sources')));
+  });
+  const catalog=catalogFor(client);
+  for(const [op,q,canonical] of [
+    ['link','分享 (https://music.163.com/#/playlist?id=12345).','https://music.163.com/#/playlist?id=12345'],
+    ['search',"Song [https://music.163.com/#/song?id=67]',;!",'https://music.163.com/#/song?id=67'],
+    ['link','专辑（spotify:album:aB123）。','https://open.spotify.com/album/aB123'],
+    ['search','spotify:playlist:Pl412','https://open.spotify.com/playlist/Pl412'],
+    ['link','Track (SPOTIFY:track:920kB)!','https://open.spotify.com/track/920kB']
+  ]){
+    const result=await catalog.explore(new URLSearchParams({op,q,short:'0'}));
+    assert.equal(received.at(-1),canonical);
+    assert.equal(result.tracks[0].title,'River');
+  }
+  for(const q of ['spotify:artist:abc','spotify:track:aa/bb','spotify:track:track123?token=private','spotify:album:']){
+    await assert.rejects(catalog.explore(new URLSearchParams({op:'link',q})),{status:400});
+  }
+  assert.equal(received.length,5);
+});
+
+test('CRC-protected MP3 frames and 64-bit movie durations retain short-preview protection',async t=>{
+  let bytes=Buffer.alloc(80),mime='audio/mpeg';
+  const client=await resolver(t,(p,res)=>{
+    res.writeHead(200,{'content-type':mime,'content-disposition':'attachment; filename="fixture"'});
+    res.end(bytes);
+  },{fallback:false,short:false});
+  for(const [tag,protection,mono] of [['Xing',0,false],['Info',0,true],['Xing',1,false]]){
+    bytes.fill(0);bytes.set([0xff,0xfa|protection,0x90,mono?0xc0:0]);
+    const pos=(mono?21:36)+(protection?0:2);
+    bytes.write(tag,pos);bytes.writeUInt32BE(1,pos+4);bytes.writeUInt32BE(1148,pos+8);
+    await assert.rejects(client.download(track,signal),{status:403});
+  }
+  mime='audio/mp4';
+  bytes.fill(0);bytes.write('ftyp',4);bytes.write('mvhd',28);
+  bytes[32]=1;bytes.writeUInt32BE(100_000_000,52);
+  bytes.writeBigUInt64BE(0xffffffffn,56);
+  await assert.rejects(client.download(track,signal),{status:403});
+  bytes.writeBigUInt64BE(0xffffffffffffffffn,56);
+  await (await client.stream(track,undefined,signal)).arrayBuffer();
+  assert.equal(client.details(track).observedDuration,undefined);
+  assert.equal(client.details(track).preview,false);
+});
+
+test('covers retain only public Jamendo identity and bounded NetEase sizing on approved image hosts',async t=>{
+  const urls=[];
+  const client=await resolver(t,(p,res)=>{urls.push(p.get('url'));res.end()});
+  const original='https://usercontent.jamendo.com/?type=album&id=12345&width=300';
+  const image='https://p1.music.126.net/xx.jpg';
+  for(const [raw,want] of [
+    [original+'&token=fixture#hidden',original],
+    [image+'?param=300y300&auth=fixture',image+'?param=300y300'],
+    [image,image+'?param=300y300'],
+    [image+'?param=1920y1920',image+'?param=300y300'],
+    [image+'?param=90y90#fragment',image+'?param=90y90']
+  ]){
+    await (await client.cover({source:'netease',image:raw},signal)).text();
+    assert.equal(urls.at(-1),want);
+  }
+  for(const host of ['127.net','netease.com','tencentmusic.com','bdstatic.com','bdimg.com','douyinstatic.com','bytecdn.cn','bytecdntp.com']){
+    const value='https://p1.'+host+'/a.jpg';
+    assert.ok(safeCover(value).startsWith(value));
+    assert.equal(safeCover('https://'+host+'.example.invalid/a.jpg'),'');
+    assert.equal(safeCover('https://'+host+'@example.invalid/a.jpg'),'');
+    assert.equal(safeCover('https://p1.'+host+':8443/a.jpg'),'');
+  }
+});
+
+test('signed Soda images stay transient, isolated between profiles and valid across playback preferences',async t=>{
+  const covers=[];
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const base='https://p3.byteimg.com/item.jpg';
+  const signed=base+'?x-expires='+Math.floor((now+30000)/1000)+'&x-signature=fixture%2Bunique%3D';
+  const resolverImage=signed+'&token=hidden&user_id=private#fragment';
+  const guest=await resolver(t,(p,res)=>res.end());
+  const owner=await resolver(t,(p,res,path)=>{
+    if(path==='cover_proxy'){
+      covers.push(p.get('url'));return res.writeHead(200,{'content-type':'image/jpeg'}).end('image');
+    }
+    if(p.get('type')==='album'){
+      return res.end('<button data-source="soda" data-content-type="album" data-name="River" data-external-id="9" data-cover="'+resolverImage+'"></button>');
+    }
+    res.end(song('soda',resolverImage));
+  });
+  const pool=()=>sources({upstream:guest.base,ownerUpstream:owner.base}).owner;
+  const first=pool(),second=pool(),normal=new URLSearchParams(),records=[];
+  const catalog=createCatalog({getClient:p=>first.get(p),remember:x=>records.push(x),info:({title})=>({title})});
+  const query=new URLSearchParams({q:'River',source:'soda',quality:'standard'});
+  const results=await catalog.explore(query);
+  assert.equal(records[0].image,base);
+  assert.doesNotMatch(JSON.stringify([records,results]),/x-signature|unique|hidden|private|fragment/);
+  const folder=await mkdtemp(join(tmpdir(),'dm-cover-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const library=openLibrary(folder,false),id=records[0].id;
+  library.remember(records[0]);library.listen(id);library.editTrack({id,action:'save'});
+  for(const file of ['library.json','recent.json']){
+    const json=await readFile(join(folder,file),'utf8');
+    assert.ok(json.includes(base));
+    assert.doesNotMatch(json,/x-signature|unique|hidden|private|fragment/);
+  }
+  assert.doesNotMatch(JSON.stringify(library.snapshot(true)),/byteimg|unique|signature/);
+  const load=async p=>{
+    await (await p.get(normal).cover(records[0],signal)).text();
+    return covers.at(-1);
+  };
+  assert.equal(await load(first),signed);
+  assert.equal(await load(second),base);
+  now+=31000;
+  assert.equal(await load(first),base);
+  now-=31000;
+  query.set('type','album');
+  const albums=await catalog.explore(query);
+  assert.doesNotMatch(JSON.stringify(albums),/byteimg|unique|signature/);
+  await (await catalog.cover(albums.items[0].id,signal)).text();
+  assert.equal(covers.at(-1),signed);
+  first.reset();assert.equal(await load(first),base);
+});

@@ -28,6 +28,17 @@ export async function sendFile(req,res,file,media=false,signal){
   await pipeline(createReadStream(file,{start,end}),res,{signal});
 }
 
+// Shared by local uploads and the remote preview check. The optional CRC
+// precedes side information, which varies by MPEG version and channel mode.
+export function mp3FrameDuration(b){
+  if(b.length<4||b[0]!==255||(b[1]&0xe6)!==0xe2)return;
+  const version=(b[1]>>3)&3,mono=(b[3]>>6)===3;
+  const rate=[44100,48000,32000][(b[2]>>2)&3]/[4,0,2,1][version];
+  const pos=4+(b[1]&1?0:2)+(version===3?(mono?17:32):(mono?9:17));
+  if(!Number.isFinite(rate)||pos+12>b.length||!['Xing','Info'].includes(b.toString('ascii',pos,pos+4))||!(b[pos+7]&1))return;
+  return b.readUInt32BE(pos+8)*(version===3?1152:576)/rate;
+}
+
 // Some WebKit media backends cannot probe a Blob. Read only the first MP3 frame.
 export async function mp3Duration(file){
   const handle=await open(file,'r');
@@ -36,10 +47,7 @@ export async function mp3Duration(file){
     await handle.read(b,0,10,0);
     const offset=b.toString('ascii',0,3)==='ID3'?10+b.subarray(6,10).reduce((v,x)=>v*128+(x&127),0):0;
     const {bytesRead}=await handle.read(b,0,b.length,offset);
-    if(bytesRead<64||b[0]!==255||(b[1]&254)!==250)return 0;
-    const rate=[44100,48000,32000][(b[2]>>2)&3],pos=4+((b[3]>>6)===3?17:32)+(b[1]&1?0:2);
-    if(!rate||!['Xing','Info'].includes(b.toString('ascii',pos,pos+4))||!(b.readUInt32BE(pos+4)&1))return 0;
-    const secs=Math.round(b.readUInt32BE(pos+8)*1152/rate);
+    const secs=Math.round(mp3FrameDuration(b.subarray(0,bytesRead))||0);
     return secs<=86400?secs:0;
   }finally{await handle.close()}
 }

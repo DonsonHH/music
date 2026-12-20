@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {allowedTrack,sourceNames,previewSource} from './music-rules.mjs';
+import {mp3FrameDuration} from './files.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
 const platforms = ['netease','qq','kuwo','kugou'];
@@ -33,7 +34,7 @@ export function validResourceId(source,value){
   if(source==='fivesing'&&/^(?:yc|fc|bz)\/\d+$/i.test(value))return true;
   return /^[\w.-]+(?:[:|][\w.+-]+)*$/.test(value)&&!/^\.{1,2}$/.test(value);
 }
-export function decodeCards(html) {
+export function decodeCards(html,signatures) {
   const tracks = new Map();
   for(const [tag] of html.matchAll(/<li\b[^>]*\bclass="song-card(?:\s[^"]*)?"[^>]*>/gi)){
     const d=Object.fromEntries(Array.from(tag.matchAll(/\bdata-([\w-]+)=(["'])(.*?)\2/gs), m=>[m[1],decode(m[3])]));
@@ -58,22 +59,63 @@ export function decodeCards(html) {
     }catch{}
     tracks.set(id,{id,remoteId:d.id,title:d.name.slice(0,200),artist:(d.artist||'未知歌手').slice(0,200),
       album:(d.album||'').slice(0,200),duration:/^\d{1,7}$/.test(d.duration)?Number(d.duration):0,source:d.source,preview,
-      image:safeCover(d.cover),extra,public:false,...(requiresMembership?{requiresMembership:true}:{})});
+      image:providerCover(d.cover,d.source,signatures),extra,public:false,...(requiresMembership?{requiresMembership:true}:{})});
   }
   // Regex substrings can keep a multi-megabyte provider response alive.
   // Materialize only the approved fields before entering profile caches.
   return structuredClone([...tracks.values()]);
 }
 
+const neteaseArt=/(^|\.)(126\.net|127\.net|music\.163\.com|netease\.com)$/i;
+const jamendoArt=/(^|\.)jamendo\.(?:net|com)$/i;
+const sodaArt=/(^|\.)(qishui\.com|douyinpic\.com|douyinstatic\.com|byteimg\.com|bytecdn\.cn|bytecdntp\.com|pstatp\.com|snssdk\.com|ibytedtos\.com)$/i;
+const otherArt=/(^|\.)(qpic\.cn|gtimg\.cn|y\.qq\.com|tencentmusic\.com|kugou\.com|kgimg\.com|kuwo\.cn|kwcdn\.com|migu\.cn|migumusic\.com|12530\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|hdslb\.com|biliimg\.com|joox(?:cdn)?\.com|dmhmusic\.com|91q\.com|taihe\.com|bdstatic\.com|bdimg\.com|5sing\.com)$/i;
+
+// This is the only form that may enter library.json or recent.json.
 export function safeCover(value){
   try{
-    if(!value||value.length>2048)return '';
+    if(!value||value.length>2048||/[\x00-\x1f\\]/.test(value))return '';
     const url=new URL(value.startsWith('//')?'https:'+value:value);
-    if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||
-      !/(^|\.)(126\.net|music\.163\.com|qpic\.cn|gtimg\.cn|y\.qq\.com|kugou\.com|kgimg\.com|kuwo\.cn|kwcdn\.com|migu\.cn|migumusic\.com|12530\.com|mzstatic\.com|scdn\.co|spotifycdn\.com|hdslb\.com|biliimg\.com|jamendo\.(?:net|com)|joox(?:cdn)?\.com|dmhmusic\.com|91q\.com|taihe\.com|qishui\.com|douyinpic\.com|byteimg\.com|pstatp\.com|snssdk\.com|ibytedtos\.com|5sing\.com)$/i.test(url.hostname))return '';
+    if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port)return '';
+    const query=new URLSearchParams(url.search);
     url.search='';url.hash='';
+    if(neteaseArt.test(url.hostname)){
+      const size=query.get('param')?.match(/^([1-9]\d{0,2})y([1-9]\d{0,2})$/);
+      url.searchParams.set('param',size&&Number(size[1])<=300&&Number(size[2])<=300?size[0]:'300y300');
+    }else if(jamendoArt.test(url.hostname)){
+      const type=query.get('type'),id=query.get('id'),width=query.get('width');
+      if(/^(?:album|track|artist|playlist|user)$/.test(type)&&/^[1-9]\d{0,19}$/.test(id)){
+        url.searchParams.set('type',type);url.searchParams.set('id',id);
+        url.searchParams.set('width',/^[1-9]\d{0,2}$/.test(width)&&Number(width)<=300?width:'300');
+      }
+    }else if(!sodaArt.test(url.hostname)&&!otherArt.test(url.hostname))return '';
     return url.href;
   }catch{return ''}
+}
+// Keep short-lived CDN parameters in this profile's memory, never on a track.
+// Preserve their original escaping and ordering instead of re-encoding them.
+export function providerCover(value,source,signatures){
+  const image=safeCover(value);
+  if(!image||!signatures||source!=='soda'||!value.includes('?')||!image.startsWith('https:')||
+    !sodaArt.test(new URL(image).hostname))return image;
+  const query=value.split('#',1)[0].split('?')[1]||'';
+  const fields=query.split('&').filter(field=>/^(?:x-expires|expires|x-signature|signature|sign|rk3s)=[\w.+/%=-]{1,512}$/i.test(field));
+  if(!fields.some(s=>/^(?:x-signature|signature|sign)=/i.test(s)))return image;
+  let expires=Date.now()+900_000;
+  for(const field of fields){
+    if(!/^(?:x-)?expires=/i.test(field))continue;
+    const seconds=field.split('=')[1];
+    if(!/^\d{1,12}$/.test(seconds))return image;
+    expires=Math.min(expires,Number(seconds)*1000);
+  }
+  if(expires>Date.now()){
+    signatures.delete(image);
+    if(signatures.size>=512)signatures.delete(signatures.keys().next().value);
+    // A one-field join can still be a V8 slice of the entire HTML page.
+    const queryString=structuredClone('?'+fields.join('&'));
+    signatures.set(image,{query:queryString,expires});
+  }
+  return image;
 }
 export async function smallText(response,limit){
   if(!response.ok){await response.body?.cancel();throw Error('upstream');}
@@ -105,9 +147,10 @@ function measuredDuration(headers,bytes){
     const i=b.indexOf('mvhd',8);
     if(i<12||i+32>b.length)return;
     const v=b[i+4];
-    if(v>1||v===1&&i+40>b.length)return;
-    const rate=b.readUInt32BE(i+(v?24:16)),duration=v?Number(b.readBigUInt64BE(i+28)):b.readUInt32BE(i+20);
-    if(rate&&duration&&duration!==0xffffffff)return duration/rate;
+    if(v>1||v===1&&i+36>b.length)return;
+    const rate=b.readUInt32BE(i+(v?24:16)),duration=v?b.readBigUInt64BE(i+28):b.readUInt32BE(i+20);
+    if(rate&&duration&&duration!==(v?0xffffffffffffffffn:0xffffffff))return Number(duration)/rate;
+    return;
   }
   // MPEG Layer III with a Xing or Info frame count. Ignore ordinary CBR
   // headers, embedded tags and unrecognised containers instead of guessing.
@@ -115,12 +158,7 @@ function measuredDuration(headers,bytes){
   if(b.length>=10&&b.toString('ascii',0,3)==='ID3'){
     i=10+((b[6]&127)<<21)+((b[7]&127)<<14)+((b[8]&127)<<7)+(b[9]&127);
   }
-  if(i+4>b.length||b[i]!==255||(b[i+1]&0xe6)!==0xe2)return;
-  const version=(b[i+1]>>3)&3,mono=(b[i+3]>>6)===3;
-  const rate=[44100,48000,32000][(b[i+2]>>2)&3]/[4,0,2,1][version];
-  const x=i+4+(version===3?(mono?17:32):(mono?9:17));
-  if(!Number.isFinite(rate)||x+12>b.length||!['Xing','Info'].includes(b.toString('ascii',x,x+4))||!(b[x+7]&1))return;
-  return b.readUInt32BE(x+8)*(version===3?1152:576)/rate;
+  return mp3FrameDuration(b.subarray(i));
 }
 
 // Commit to a source only once it actually produces audio. Keep one read
@@ -178,6 +216,7 @@ export class MusicDL {
     if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||u.username||u.password||u.search||u.hash) throw Error('音乐源必须是本机 HTTP 服务');
     this.base=u.href.replace(/\/$/,'');
     this.options=options;
+    this.coverSignatures=options.coverSignatures||new Map();
     this.observed=new Map();
     this.headers=cookie?{cookie:'music_dl_session='+cookie}:{};
     this.resolved=new Map();this.failures=new Map();this.pending=new Map();
@@ -220,7 +259,7 @@ export class MusicDL {
     const response=await this.request('search',args,AbortSignal.any([signal,AbortSignal.timeout(15000)]),{'HX-Request':'true'});
     const html=await smallText(response,5_000_000);
     if(!/song-card|暂无|没有找到|未找到|无结果|没有搜索到|没有搜到|无搜索结果|搜索结果为空/.test(html))throw Error('unexpected search response');
-    const found=decodeCards(html);
+    const found=decodeCards(html,sources.includes('soda')?this.coverSignatures:undefined);
     if(this.options.priority!=='auto')found.sort((a,b)=>this.rank(a)-this.rank(b));
     return found.slice(0,60);
   }
@@ -253,8 +292,11 @@ export class MusicDL {
     return smallText(r,512000);
   }
   async cover(t,signal){
-    const url=safeCover(t.image);
+    let url=safeCover(t.image);
     if(!url)throw Error('missing cover');
+    const signature=t.source==='soda'&&this.coverSignatures.get(url);
+    if(signature?.expires>Date.now())url+=signature.query;
+    else if(signature)this.coverSignatures.delete(url);
     return this.request('cover_proxy',{url,source:t.source},AbortSignal.any([signal,AbortSignal.timeout(12000)]));
   }
   // This is a media suitability check. The caller owns registration, private
@@ -294,20 +336,29 @@ export class MusicDL {
     }finally{clearTimeout(timer)}
   }
   async stream(t,range,signal,retry=false){
-    if(this.failed(t))throw Error('unavailable');
+    signal.throwIfAborted();
+    if(retry)this.failures.delete(t.id);
+    else if(this.failed(t))throw Error('unavailable');
     const pending=this.pending.get(t.id);
-    if(pending){await pending;signal.throwIfAborted();if(this.failed(t))throw Error('unavailable')}
+    // A concurrent Range request may have already performed the switch. Do
+    // not replay its retry flag or fan out again after a failed resolution.
+    if(pending){
+      await pending;signal.throwIfAborted();
+      if(this.failed(t))throw Error('unavailable');
+      retry=false;
+    }
     const ctl=new AbortController();
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
-    const job=this.resolveStream(t,range,limited,retry);
+    const switchSource=retry===true&&this.options.fallback!==false;
+    const job=this.resolveStream(t,range,limited,switchSource);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
     try{const response=await job;this.observe(t,response);return response}
     catch(e){
       if(!signal.aborted){
         if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
-        this.failures.set(t.id,Date.now()+12000);
+        this.failures.set(t.id,Date.now()+2000);
       }
       throw e;
     }finally{

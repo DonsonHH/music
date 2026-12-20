@@ -5,12 +5,14 @@ import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFile,spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {homedir} from 'node:os';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const random=()=>randomBytes(32).toString('base64url');
 const failure='无法连接管理通道。请检查网络和本机配对。';
 function remote(){
-  const dir=join(process.env.LOCALAPPDATA||'','DonsonMusic','Admin');
+  const profile=join(homedir(),'.donson-music','Admin');
+  const dir=existsSync(profile)||!process.env.LOCALAPPDATA?profile:join(process.env.LOCALAPPDATA,'DonsonMusic','Admin');
   const key=join(dir,'device_ed25519'),known=join(dir,'known_hosts');
   const config=JSON.parse(readFileSync(join(dir,'device.json'),'utf8').replace(/^\uFEFF/,''));
   if(!/^[A-Za-z0-9][A-Za-z0-9.-]+$/.test(config.host)||!Number.isInteger(config.port)||config.port<1||config.port>65535||
