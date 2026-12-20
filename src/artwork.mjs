@@ -7,8 +7,8 @@ import {join} from 'node:path';
 const covers=['coast','morning','radio','tide','summit','evening','sunset'];
 export function artwork(root){
   const urls={},entries=new Map();
-  const names=['mark.svg','compact/sunsetmobile.webp'];
-  for(const name of covers)for(const kind of ['art','thumb','compact'])names.push(kind+'/'+name+'.webp');
+  const names=['mark.svg','compact/sunsetmobile.webp','dense/sunsetmobile.webp'];
+  for(const name of covers)for(const kind of ['art','thumb','compact','dense'])names.push(kind+'/'+name+'.webp');
   for(const name of names){
     const data=readFileSync(join(root,'public',name));
     const key=createHash('sha256').update(data).digest('hex').slice(0,20);

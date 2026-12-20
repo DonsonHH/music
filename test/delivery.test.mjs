@@ -7,12 +7,12 @@ import {randomUUID,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {buildServer} from '../server.mjs';
 
-async function app(t){
+async function app(t,options={}){
  const folder=await mkdtemp(join(tmpdir(),'music-delivery-')),password=randomUUID();
  const published={id:'l-guest',source:'local',title:'</template><script>fixture()</script>&"回声',public:true,artist:'Artist',file:'not-public.mp3',lrc:'private lyrics'};
  const hidden={id:'l-personal',source:'local',title:'Private track record',public:false,artist:'Private artist',file:'hidden.mp3'};
  await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[hidden.id]:hidden,[published.id]:published},likes:[hidden.id],lists:[]}));
- const server=buildServer({folder,password,username:'local-owner',origin:''});
+ const server=buildServer({folder,password,username:'local-owner',origin:'',...options});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
  t.after(async()=>{server.closeAllConnections();server.close();await rm(folder,{recursive:true,force:true})});
@@ -86,6 +86,31 @@ test('credentialed and anonymous requests cannot share cached dynamic results',a
  const plain=await request('/','',undefined,{'accept-encoding':'br;q=0,gzip;q=0'});
  assert(!plain.headers.has('content-encoding'));const html=await plain.text();
  assert.equal(await br.text(),html);assert.equal(await gz.text(),html);
+});
+test('account creation remains successful when the optional initial library is unavailable',async t=>{
+ const {request,server}=await app(t,{memberSource:()=>{throw Object.assign(Error('busy'),{status:503})}});
+ await server.manage({action:'policy',registrationOpen:true});
+ const email='synthetic@example.org',password=randomUUID();
+ const response=await request('/api/account?initial=1','',{action:'register',email,password});
+ assert.equal(response.status,200);
+ const registered=await response.json();
+ assert(registered.ok&&!registered.library);
+ const cookie=response.headers.get('set-cookie').split(';')[0];
+ assert.equal((await (await request('/api/session',cookie)).json()).user.email,email);
+ assert.equal((await request('/api/library',cookie)).status,503);
+ const again=await request('/api/login?initial=1','',{username:email,password});
+ assert.equal(again.status,200);assert(again.headers.has('set-cookie'));
+ assert.equal((await server.manage({action:'overview'})).users.length,2);
+});
+test('HTML representation honors relative weights and explicit exclusions',async t=>{
+ const {request}=await app(t);
+ for(const [accept,expected] of [['gzip;q=1, br;q=0.1','gzip'],['br;q=0, gzip;q=0',null],['gzip;q=0.1,identity;q=1',null],['br;q=0,*;q=0.5','gzip']]){
+   const r=await request('/','',undefined,{'accept-encoding':accept});
+   assert.equal(r.headers.get('content-encoding'),expected);await r.body.cancel();
+ }
+ const denied=await request('/','',undefined,{'accept-encoding':'identity;q=0, gzip;q=0, br;q=0'});
+ assert.equal(denied.status,406);assert.equal((await denied.arrayBuffer()).byteLength,0);
+ assert.match(denied.headers.get('cache-control'),/no-store/);
 });
 test('only exact, successful content-addressed images receive shared caching',async t=>{
  const {request,login}=await app(t),{cookie}=await login();

@@ -62,9 +62,11 @@ try{
  });
  await click('[data-play=s-clip]');
  await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+ await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
  await page.locator('audio').evaluate(a=>{a.currentTime=42});
  await page.waitForFunction(()=>document.querySelector('audio').currentTime>41&&!document.querySelector('audio').seeking);
- await click('.mainPlay');await click('#account [data-do=preferences]');
+ const before=await state();assert(before.paused&&Math.abs(before.time-42)<.5,JSON.stringify(before));
+ await click('#account [data-do=preferences]');
  await change('standard');
  await Promise.race([received.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing first rendition')),10000).unref())]);
  await change('lossless');blocked.resolve();
@@ -72,7 +74,7 @@ try{
  const early=await state();
  if(process.env.TRACE_MEDIA)console.log('first observable',early,JSON.stringify(await page.evaluate(()=>window.events)));
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
- const paused=await state();assert(paused.paused&&paused.time>=41&&paused.time<45,JSON.stringify(paused));
+ const paused=await state();assert(paused.paused&&Math.abs(paused.time-before.time)<.25,JSON.stringify(paused));
  await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
  await click('.qualityBadge');
  assert.equal(await page.locator('dialog[open]').count(),0);

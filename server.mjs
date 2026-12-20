@@ -117,10 +117,15 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         signal.throwIfAborted();
         if(identity.get(user.id)?.disabled!==false)fail(401,'无法登录');
         const initial=params.get('initial')==='1';
-        const snapshot=initial?people.use(user.id,cleanup).library.snapshot(true):null;
         setSession(sessions.signIn(user.id,sid),Math.ceil(sessionMs/1000));
-        return json(res,{ok:true,user,...(initial?{library:{owner:true,user,policy:identity.policy(),
-          remaining:sessionMs,...snapshot}}:{})});
+        if(!initial)return json(res,{ok:true,user});
+        // Registration has already committed. A busy or unavailable library
+        // must never turn successful authentication into a duplicate signup.
+        let snapshot;
+        try{snapshot=people.use(user.id,cleanup).library.snapshot(true)}
+        catch{return json(res,{ok:true,user,libraryPending:true})}
+        return json(res,{ok:true,user,library:{owner:true,user,policy:identity.policy(),
+          remaining:sessionMs,...snapshot}});
       }
       if(!write&&path==='/api/session')return json(res,summary());
       if(write&&path==='/api/login'){

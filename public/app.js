@@ -8,7 +8,7 @@ function picture(t,cls=''){
   const url=big?t.cover:t.cover.replace('/art/','/compact/');
   if(cls!=='sleeve'&&/^\/api\/(?:explore-)?cover\//.test(url))
     return `<img class="${cls}" alt="" data-cover-url="${esc(url)}" decoding="async">`;
-  const hires=!big&&url.startsWith('/compact/')?artworkURLs[url.replace('/compact/','/thumb/')]:null;
+  const hires=!big&&url.startsWith('/compact/')?artworkURLs[url.replace('/compact/','/dense/')]:null;
   return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
@@ -141,7 +141,8 @@ function go(target,add=true){
 }
 function hero(){
   const m=mixes[slide],sunset=m.art==='sunset';
-  const wide=artworkURL('/art/'+m.art+'.webp'),small=artworkURL('/thumb/'+m.art+'.webp');
+  const wide=artworkURL(sunset?'/dense/sunset.webp':'/art/'+m.art+'.webp');
+  const small=artworkURL(sunset?'/dense/sunsetmobile.webp':'/thumb/'+m.art+'.webp');
   const desktop=sunset?artworkURL('/compact/sunset.webp'):wide;
   const phone=sunset?artworkURL('/compact/sunsetmobile.webp'):small;
   return `<section class="hero slide${slide}" style="--wide:url('${desktop}');--small:url('${phone}');--full:url('${wide}');--dense:url('${small}')">
@@ -576,6 +577,7 @@ async function action(code){
   case 'unlink':unlinkSource(id);break;
   case 'disconnect':await disconnectSource(id);break;
   case 'close':closePanels();break;
+  case 'retryLibrary':location.reload();break;
   case 'account':login();recheck();break;
   case 'upload':upload();break;
   case 'logout':await request('logout',{});save('logout',Date.now());clearSession();break;

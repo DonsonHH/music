@@ -23,7 +23,7 @@ const site=buildServer({folder,username:'example-owner',password,ownerSocket:'',
 site.listen(0,'127.0.0.1');await once(site,'listening');
 const base='http://127.0.0.1:'+site.address().port;
 try{
- for(const [width,scale] of [[1440,1],[390,1],[390,3],[1440,2],[320,2],[1800,1]]){
+ for(const [width,scale] of [[1440,1],[390,1],[390,3],[1440,2],[320,2],[1800,1],[390,1.495],[1440,1.5]]){
   const ctx=await browser.newContext({viewport:{width,height:900},deviceScaleFactor:scale,reducedMotion:'reduce'});
   const page=await ctx.newPage(),requests=[],issues=[];
   page.setDefaultTimeout(42000);
@@ -36,14 +36,20 @@ try{
     const hero=document.querySelector('.hero');
     const url=getComputedStyle(hero).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)[1];
     const image=new Image();image.src=url;await image.decode();
+    const scheduled=[...document.querySelectorAll('link[rel=preload]')].filter(l=>matchMedia(l.media).matches);
     return {banner:new URL(url).pathname,card:new URL(document.querySelector('.card img').currentSrc).pathname,
+      scheduled:scheduled.map(l=>new URL(l.href).pathname),
       fits:document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+1};
   });
   assert(rendering.fits);
-  const target=width<761?(scale>=1.5?'thumb/sunset.webp':'compact/sunsetmobile.webp'):
-    (scale>=1.5||width>=1700?'art/sunset.webp':'compact/sunset.webp');
+  const target=width<761?(scale>=1.5?'dense/sunsetmobile.webp':'compact/sunsetmobile.webp'):
+    (scale>=1.5||width>=1700?'dense/sunset.webp':'compact/sunset.webp');
   assert(rendering.banner.endsWith('/'+target),JSON.stringify(rendering));
-  assert(rendering.card.includes(scale>=1.5?'/thumb/':'/compact/'));
+  assert.deepEqual(rendering.scheduled,[rendering.banner]);
+  // The browser is free to choose either srcset candidate at fractional DPR.
+  // The hero, by contrast, must match exactly one explicit preload at every DPR.
+  if(Number.isInteger(scale))assert(rendering.card.includes(scale>=2?'/dense/':'/compact/'));
+  assert.match(rendering.card,/^\/v\/[a-f0-9]{20}\/(?:compact|dense)\/coast\.webp$/);
   assert.equal(new Set(requests.filter(x=>x.includes('sunset'))).size,1,'responsive preloads must match CSS');
   assert(!requests.some(p=>p==='/api/library'||p.startsWith('/api/audio/')));
   assert(!requests.some(p=>/\.woff|\.ttf|\.css$|\.js$/.test(p)));
@@ -67,6 +73,23 @@ try{
   assert.deepEqual(issues,[]);
   await ctx.close();console.log(engine,width,scale,'passed');
  }
+ // A successfully committed registration must not show the signup form again
+ // just because the initial private library is temporarily unavailable.
+ const ctx=await browser.newContext();
+ const page=await ctx.newPage();
+ await page.route('**/api/login?initial=1',async route=>{
+   const response=await route.fetch();
+   const body=await response.json();assert(body.library.owner);
+   await route.fulfill({response,json:{ok:true,user:body.user,libraryPending:true}});
+ });
+ await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.waitForSelector('.hero');
+ await page.click('.profile');await page.fill('#login [name=username]','example-owner');await page.fill('#login [name=password]',password);
+ await page.click('#login button');
+ await page.waitForSelector('[data-do=retryLibrary]');
+ assert.equal(await page.locator('#login').count(),0);
+ await page.click('[data-do=retryLibrary]');await page.waitForSelector('#browseHome');
+ await ctx.close();console.log(engine,'authentication preserved during library retry');
 }finally{
  await browser.close();
  for(const s of [site,provider]){s.closeAllConnections();s.close()}

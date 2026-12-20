@@ -40,7 +40,6 @@ kbd{border:1px solid #90909a44;border-radius:5px;padding:1px 6px;color:var(--dim
 main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .hero{position:relative;isolation:isolate;border-radius:21px;overflow:hidden;height:clamp(270px,23.6vw,425px);background-size:cover;background-position:center 42%;display:flex;align-items:center;box-shadow:0 8px 26px #09061312;color:white}
 .hero{--hero:var(--wide);background-image:linear-gradient(90deg,rgba(11,13,36,.64),rgba(11,13,36,.15) 51%,transparent 80%),var(--hero)}
-@media(min-width:1700px),(min-width:761px) and (min-resolution:1.5dppx){.hero{--hero:var(--full)}}
 .heroCopy{margin-left:5.05%;animation:rise .38s ease-out}
 @keyframes rise{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .eyebrow{font-size:13px;display:flex;gap:8px;align-items:center;font-weight:500;letter-spacing:.13em;color:#efeafa}
@@ -158,7 +157,6 @@ body:not(.playing) .aurora i{animation-play-state:paused}
 @media(max-width:760px){
   .phoneSource{display:inline}
   .hero{--hero:var(--small)}
-  @media(min-resolution:1.5dppx){.hero{--hero:var(--dense)}}
   :root{--pad:19px;--bar:calc(74px + env(safe-area-inset-bottom))}
   #player{grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:0 13px env(safe-area-inset-bottom) 16px}
   .timeline{position:absolute;top:-8px;left:0;right:0;margin:0;gap:0}.timeline time,#now>.ic,#tools .desk,#controls .ic:nth-child(1),#controls .ic:nth-child(2),#controls .ic:nth-child(5){display:none!important}
@@ -215,6 +213,7 @@ body:not(.playing) .aurora i{animation-play-state:paused}
   #verses{font-size:20px;padding-block:calc((100dvh - var(--bar) - 92px)/2)}
 }
 @media(max-width:360px){.hero p{max-width:156px}.profile span{width:29px;height:29px}.art{margin-bottom:6px}.card strong{font-size:13px}}
+/* hero density */
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* Playback preferences */

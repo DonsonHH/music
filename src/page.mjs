@@ -12,9 +12,19 @@ function encode(html){
     br:brotliCompressSync(raw,{params:{[constants.BROTLI_PARAM_QUALITY]:5}})};
 }
 function encoding(header){
-  const allowed=String(header||'').toLowerCase().split(',').map(s=>s.trim().split(/\s*;\s*/))
-    .filter(([,q])=>!q||Number(q.replace(/^q=/,''))>0).map(([name])=>name);
-  return allowed.includes('br')?'br':allowed.includes('gzip')?'gzip':'raw';
+  if(!header)return 'raw';
+  const weights=new Map();
+  for(const item of header.toLowerCase().split(',')){
+    const [name,param]=item.trim().split(/\s*;\s*/);
+    const q=param?Number(param.replace(/^q\s*=\s*/,'')):1;
+    weights.set(name,q>=0&&q<=1?q:0);
+  }
+  const any=weights.get('*')??0;
+  const options=[['br',weights.get('br')??any],['gzip',weights.get('gzip')??any],
+    ['raw',weights.get('identity')??0]];
+  const best=options.sort((a,b)=>b[1]-a[1])[0];
+  if(best[1]>0)return best[0];
+  return weights.get('identity')===0||!weights.has('identity')&&weights.get('*')===0?null:'raw';
 }
 
 // Only the anonymous, already-public projection is eligible for the guest
@@ -35,17 +45,21 @@ export function buildPage(root,urls){
     .replace('// discovery module',()=>read('discover.js'));
   if(!['hydratePreferences','discoveryRender','musicBatch'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
-  const cssVersioned=css.replace(/url\((\/(?:art|thumb|compact)\/[a-z]+\.webp)\)/g,(_,path)=>'url('+urls[path]+')');
+  const phone='(max-width:760px)',wide='(width > 760px)',dense='(min-resolution:1.5dppx)';
+  const highDesktop='(min-width:1700px), '+wide+' and '+dense;
+  const highPhone=phone+' and '+dense;
+  const heroRules='@media '+highDesktop+'{.hero{--hero:var(--full)}}@media '+highPhone+'{.hero{--hero:var(--dense)}}';
+  const cssVersioned=css.replace('/* hero density */',heroRules).replace(/url\((\/(?:art|thumb|compact)\/[a-z]+\.webp)\)/g,(_,path)=>'url('+urls[path]+')');
   const shell=html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,()=>'<style>'+cssVersioned+'</style>')
     .replace(entry,()=>'<script type="module">'+script+'</script>');
   const render=initial=>encode(shell.replace('<!-- initial resources -->',()=>initial));
   const privatePage=render('<script>'+opening+'</script>');
   const policy="; script-src 'sha256-"+hash(script)+"' 'sha256-"+hash(opening)+"'";
   const hero=[
-    ['compact/sunsetmobile','(max-width:760px) and (max-resolution:1.49dppx)'],
-    ['thumb/sunset','(max-width:760px) and (min-resolution:1.5dppx)'],
-    ['compact/sunset','(min-width:761px) and (max-width:1699px) and (max-resolution:1.49dppx)'],
-    ['art/sunset','(min-width:1700px), (min-width:761px) and (min-resolution:1.5dppx)']
+    ['compact/sunsetmobile',phone+' and (resolution < 1.5dppx)'],
+    ['dense/sunsetmobile',highPhone],
+    ['compact/sunset',wide+' and (width < 1700px) and (resolution < 1.5dppx)'],
+    ['dense/sunset',highDesktop]
   ].map(([name,media])=>`<link rel="preload" href="${urls['/'+name+'.webp']}" as="image" fetchpriority="high" media="${media}">`).join('');
   let cached;
   function forGuest(library,settings){
@@ -53,15 +67,17 @@ export function buildPage(root,urls){
     if(cached?.library===library&&cached.key===key)return cached.page;
     const payload=library.tracks.length<=80?escapeJSON({owner:false,user:null,policy:settings,remaining:0,tracks:library.tracks}):'';
     if(!payload||payload.length>32000)return privatePage;
-    const page=render(hero+'<template id="guest-library">'+payload+'</template>');
-    cached={library,key,page};
+    const page=cached?.payload===payload?cached.page:render(hero+'<template id="guest-library">'+payload+'</template>');
+    cached={library,key,page,payload};
     return page;
   }
   return function servePage(req,res,library,settings){
-    const page=library?forGuest(library,settings):privatePage;
-    const type=encoding(req.headers['accept-encoding']),data=page[type];
-    res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy')+policy);
+    const type=encoding(req.headers['accept-encoding']);
     res.setHeader('Vary','Accept-Encoding, Cookie');
+    if(!type){res.writeHead(406,{'Content-Length':'0'});return res.end()}
+    const page=library?forGuest(library,settings):privatePage;
+    const data=page[type];
+    res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy')+policy);
     if(type!=='raw')res.setHeader('Content-Encoding',type);
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Length',data.length);
