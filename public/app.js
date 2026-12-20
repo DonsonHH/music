@@ -749,7 +749,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 hydratePreferences();
 audio.volume=read('volume',.8);
 if('mediaSession' in navigator){
-  for(const [action,fn] of Object.entries({play:()=>audio.paused&&toggle(),pause:pauseAudio,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>audio.currentTime=e.seekTime})){
+  for(const [action,fn] of Object.entries({play:()=>audio.paused&&toggle(),pause:pauseAudio,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>requestSeek(e.seekTime)})){
     try{navigator.mediaSession.setActionHandler(action,fn)}catch{}
   }
 }

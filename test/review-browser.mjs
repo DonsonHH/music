@@ -52,6 +52,13 @@ const click=q=>page.locator(q).first().click();
 const change=q=>page.locator('[data-pref=quality]').selectOption(q);
 const state=()=>page.locator('audio').evaluate(a=>({paused:a.paused,time:a.currentTime,tier:new URL(a.src).searchParams.get('quality')}));
 try{
+ if(engine==='chromium')await page.addInitScript(()=>{
+   const media=navigator.mediaSession,bind=media.setActionHandler.bind(media);
+   media.setActionHandler=(action,handler)=>{
+     if(action==='seekto')window.externalSeek=handler;
+     return bind(action,handler);
+   };
+ });
  await page.goto(origin,{waitUntil:'domcontentloaded',timeout:50000});
  if(process.env.TRACE_MEDIA)await page.evaluate(()=>{
    const audio=document.querySelector('audio');
@@ -88,6 +95,26 @@ try{
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
  const paused=await state();assert(paused.paused&&Math.abs(paused.time-before.time)<.25,JSON.stringify(paused));
  assert.equal(await page.locator('audio').getAttribute('data-missed-seek'),'true');
+ if(engine==='chromium'){
+   // A user deliberately seeking back to zero must supersede a scheduled repair.
+   const result=await page.locator('audio').evaluate(async a=>{
+     const time=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+     Object.defineProperty(a,'currentTime',{configurable:true,get(){return time.get.call(this)},set(){
+       delete this.currentTime;
+       time.set.call(this,0);
+     }});
+     const done=new Promise(resolve=>a.addEventListener('seeked',resolve,{once:true}));
+     const seek=document.querySelector('#seek');
+     seek.value=500;seek.dispatchEvent(new Event('input'));
+     await done;
+     window.externalSeek({seekTime:0});
+     await new Promise(resolve=>setTimeout(resolve,400));
+     return a.currentTime;
+   });
+   assert.equal(result,0);
+   await page.evaluate(()=>window.externalSeek({seekTime:42}));
+   await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.seeking&&a.currentTime>41});
+ }
  await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
  await click('.qualityBadge');
  assert.equal(await page.locator('dialog[open]').count(),0);
