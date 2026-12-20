@@ -1,11 +1,25 @@
 import {readFileSync} from 'node:fs';
-import {gzipSync} from 'node:zlib';
+import {gzipSync,brotliCompressSync,constants} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 
-// The shell contains no catalog, session, remote data or private assets.
-// Compute the exact CSP digest and compressed representation once at startup.
-export function buildPage(root){
+const hash=script=>createHash('sha256').update(script).digest('base64');
+const opening="window.dmOpening=fetch('/api/library',{credentials:'same-origin'}).catch(()=>null)";
+const escapeJSON=data=>JSON.stringify(data).replace(/[<>&]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+function encode(html){
+  const raw=Buffer.from(html);
+  return {raw,gzip:gzipSync(raw,{level:6}),
+    br:brotliCompressSync(raw,{params:{[constants.BROTLI_PARAM_QUALITY]:5}})};
+}
+function encoding(header){
+  const allowed=String(header||'').toLowerCase().split(',').map(s=>s.trim().split(/\s*;\s*/))
+    .filter(([,q])=>!q||Number(q.replace(/^q=/,''))>0).map(([name])=>name);
+  return allowed.includes('br')?'br':allowed.includes('gzip')?'gzip':'raw';
+}
+
+// Only the anonymous, already-public projection is eligible for the guest
+// bootstrap. No account, session or private metadata is inserted into HTML.
+export function buildPage(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
   const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
@@ -14,22 +28,41 @@ export function buildPage(root){
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon'))
     throw Error('Check the public page entry points');
   const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
-  const script=rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
+  const script='const artworkURLs='+JSON.stringify(urls)+';\n'+rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
     .replace('// settings module',()=>read('settings.js'))
     .replace('// personal module',()=>read('personal.js'))
     .replace('// cover module',()=>read('covers.js'))
     .replace('// discovery module',()=>read('discover.js'));
   if(!['hydratePreferences','discoveryRender','musicBatch'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
-  const hash=createHash('sha256').update(script).digest('base64');
-  const raw=Buffer.from(html.replace(sheet,()=>'<style>'+css+'</style>').replace(entry,()=>'<script type="module">'+script+'</script>'));
-  const gzip=gzipSync(raw,{level:6});
-  return function servePage(req,res){
-    const compressed=/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding']||'');
-    const data=compressed?gzip:raw;
-    res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy')+"; script-src 'sha256-"+hash+"'");
-    res.setHeader('Vary','Accept-Encoding');
-    if(compressed)res.setHeader('Content-Encoding','gzip');
+  const cssVersioned=css.replace(/url\((\/(?:art|thumb|compact)\/[a-z]+\.webp)\)/g,(_,path)=>'url('+urls[path]+')');
+  const shell=html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,()=>'<style>'+cssVersioned+'</style>')
+    .replace(entry,()=>'<script type="module">'+script+'</script>');
+  const render=initial=>encode(shell.replace('<!-- initial resources -->',()=>initial));
+  const privatePage=render('<script>'+opening+'</script>');
+  const policy="; script-src 'sha256-"+hash(script)+"' 'sha256-"+hash(opening)+"'";
+  const hero=[
+    ['compact/sunsetmobile','(max-width:760px) and (max-resolution:1.49dppx)'],
+    ['thumb/sunset','(max-width:760px) and (min-resolution:1.5dppx)'],
+    ['compact/sunset','(min-width:761px) and (max-width:1699px) and (max-resolution:1.49dppx)'],
+    ['art/sunset','(min-width:1700px), (min-width:761px) and (min-resolution:1.5dppx)']
+  ].map(([name,media])=>`<link rel="preload" href="${urls['/'+name+'.webp']}" as="image" fetchpriority="high" media="${media}">`).join('');
+  let cached;
+  function forGuest(library,settings){
+    const key=JSON.stringify(settings);
+    if(cached?.library===library&&cached.key===key)return cached.page;
+    const payload=library.tracks.length<=80?escapeJSON({owner:false,user:null,policy:settings,remaining:0,tracks:library.tracks}):'';
+    if(!payload||payload.length>32000)return privatePage;
+    const page=render(hero+'<template id="guest-library">'+payload+'</template>');
+    cached={library,key,page};
+    return page;
+  }
+  return function servePage(req,res,library,settings){
+    const page=library?forGuest(library,settings):privatePage;
+    const type=encoding(req.headers['accept-encoding']),data=page[type];
+    res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy')+policy);
+    res.setHeader('Vary','Accept-Encoding, Cookie');
+    if(type!=='raw')res.setHeader('Content-Encoding',type);
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Length',data.length);
     res.end(req.method==='HEAD'?undefined:data);

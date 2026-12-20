@@ -15,6 +15,7 @@ import {downloads} from './src/downloads.mjs';
 import {upload} from './src/uploads.mjs';
 import {serveControl} from './src/control.mjs';
 import {buildPage} from './src/page.mjs';
+import {artwork} from './src/artwork.mjs';
 import {sendFile} from './src/files.mjs';
 import {serveMedia} from './src/media.mjs';
 
@@ -53,7 +54,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   const secret=passwordDigest?Buffer.from(passwordDigest,'hex'):digest(raw);
   if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
   const pools=sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberBroker,memberSource});
-  const servePage=buildPage(root);
+  const assets=artwork(root);
+  const servePage=buildPage(root,assets.urls);
   const sessions=sessionStore(sessionMs,(sid,id)=>{people.forget(sid,id,sessions.count(id)===0);files.forget(sid)});
   const identity=createIdentity({folder,ownerUsername:username,ownerPasswordDigest:secret,notify:id=>sessions.revoke(id)});
   const files=downloads(()=>identity.policy().downloadsEnabled);
@@ -92,6 +94,10 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       const write=req.method==='POST';
       if(!write&&!['GET','HEAD'].includes(req.method))fail(405,'不支持的请求');
       if(write&&(req.headers.origin!==here||req.headers['x-donson']!=='1'))fail(403,'请在本站操作');
+      if(!write&&path.startsWith('/v/')){
+        if(assets.serve(req,res))return;
+        fail(404,'未找到');
+      }
       const ip=peer(req),sid=sessions.identify(req,path,params,ip,!!origin);
       const session=sessions.get(sid),userId=session?.userId;
       const viewer=identity.get(userId),signedIn=!!viewer;
@@ -110,8 +116,11 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       function enter(user){
         signal.throwIfAborted();
         if(identity.get(user.id)?.disabled!==false)fail(401,'无法登录');
+        const initial=params.get('initial')==='1';
+        const snapshot=initial?people.use(user.id,cleanup).library.snapshot(true):null;
         setSession(sessions.signIn(user.id,sid),Math.ceil(sessionMs/1000));
-        return json(res,{ok:true,user});
+        return json(res,{ok:true,user,...(initial?{library:{owner:true,user,policy:identity.policy(),
+          remaining:sessionMs,...snapshot}}:{})});
       }
       if(!write&&path==='/api/session')return json(res,summary());
       if(write&&path==='/api/login'){
@@ -132,9 +141,15 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         return json(res,result);
       }
       if(write)requireUser();
-      if(!write&&(path==='/'||path==='/index.html'))return servePage(req,res);
+      if(!write&&(path==='/'||path==='/index.html')){
+        // A Strict cookie may be missing on the first navigation from a
+        // different origin. Let the same-origin API determine the account.
+        const external=req.headers['sec-fetch-site']==='cross-site'||
+          (req.headers.referer&&!req.headers.referer.startsWith(here+'/'));
+        const guest=!session&&!sid&&!external;
+        return servePage(req,res,guest?people.publicLibrary():null,identity.policy());
+      }
       if(!write&&/^\/(app\.js|icons\.js|style\.css|mark\.svg|(?:art|thumb)\/[a-z]+\.webp)$/.test(path)){
-        if(/^\/(art|thumb)\//.test(path)||path==='/mark.svg')res.setHeader('Cache-Control','public, max-age=86400');
         return await sendFile(req,res,join(root,'public',path));
       }
       if(!write&&params.get('scope')==='owner'&&!signedIn)fail(404,'曲目不存在');

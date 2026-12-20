@@ -24,12 +24,13 @@ export function openLibrary(folder,admin){
   let state=read(db,{tracks:{},likes:[],lists:[]});
   let recent=read(journal,[]);
   const hits=new Map();
+  let guestView;
   function update(change){
     const next=structuredClone(state);
     change(next);
     if(next.lists.length>300||Object.keys(next.tracks).length>12000||next.lists.some(l=>l.ids.length>3000))
       fail(422,'曲库或歌单已满，请先整理部分曲目');
-    persist(db,next);state=next;
+    persist(db,next);state=next;guestView=undefined;
   }
   const studio=id=>admin&&selections.find(t=>t.id===id);
   const original=t=>({...t,public:state.tracks[t.id]?.public??true});
@@ -52,7 +53,7 @@ export function openLibrary(folder,admin){
       ...(personal?{saved:Object.hasOwn(state.tracks,id)||source==='studio',preview:!!t.preview}:{})};
   }
   function snapshot(personal){
-    if(!personal)return {tracks:published().map(t=>info(t,false))};
+    if(!personal)return guestView??={tracks:published().map(t=>info(t,false))};
     const saved=Object.values(state.tracks).filter(t=>t.source!=='studio');
     const visible=new Set(saved.map(t=>t.id));
     return {tracks:saved.map(t=>info(t)),likes:state.likes.filter(id=>visible.has(id)),

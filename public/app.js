@@ -2,11 +2,14 @@ import {icon} from './icons.js';
 const $=id=>document.getElementById(id),audio=$('audio'),modal=$('modal');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
+const artworkURL=path=>artworkURLs[path]||path;
 function picture(t,cls=''){
-  const url=cls==='large'||cls==='sleeve'?t.cover:t.cover.replace('/art/','/thumb/');
+  const big=cls==='large'||cls==='sleeve';
+  const url=big?t.cover:t.cover.replace('/art/','/compact/');
   if(cls!=='sleeve'&&/^\/api\/(?:explore-)?cover\//.test(url))
     return `<img class="${cls}" alt="" data-cover-url="${esc(url)}" decoding="async">`;
-  return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(url)}" loading="lazy">`;
+  const hires=!big&&url.startsWith('/compact/')?artworkURLs[url.replace('/compact/','/thumb/')]:null;
+  return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
 const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
@@ -80,7 +83,9 @@ async function request(path,data,raw,signal){
   if(owner)opts.headers={...opts.headers,'X-Music-User':viewer.id};
   if(signal)opts.signal=signal;
   if(path==='history')opts.keepalive=true;
-  const r=await fetch('/api/'+path,opts);
+  const opening=path==='library'&&data===undefined&&window.dmOpening;
+  if(opening)delete window.dmOpening;
+  const r=(opening&&await opening)||await fetch('/api/'+path,opts);
   if(r.status===413&&raw&&!r.headers.get('content-type')?.includes('application/json'))throw Error('文件超过站点或网络入口的上传限制，请选择较小的音频');
   if(!r.headers.get('content-type')?.includes('application/json'))throw Error('暂时无法连接音乐站，请稍后重试');
   const json=await r.json();
@@ -90,8 +95,8 @@ async function request(path,data,raw,signal){
   }
   return json;
 }
-async function refresh(){
-  const data=await request('library');
+async function refresh(initial){
+  const data=initial||await request('library');
   if(leaving)return;
   if(owner&&(!data.owner||data.user?.id!==viewer?.id))return clearSession();
   const changed=owner!==data.owner;
@@ -135,8 +140,11 @@ function go(target,add=true){
   shell();render();$('rightPane').scrollTop=0;
 }
 function hero(){
-  const m=mixes[slide];
-  return `<section class="hero slide${slide}" style="--wide:url('/art/${m.art}.webp');--small:url('/thumb/${m.art}.webp')">
+  const m=mixes[slide],sunset=m.art==='sunset';
+  const wide=artworkURL('/art/'+m.art+'.webp'),small=artworkURL('/thumb/'+m.art+'.webp');
+  const desktop=sunset?artworkURL('/compact/sunset.webp'):wide;
+  const phone=sunset?artworkURL('/compact/sunsetmobile.webp'):small;
+  return `<section class="hero slide${slide}" style="--wide:url('${desktop}');--small:url('${phone}');--full:url('${wide}');--dense:url('${small}')">
     <div class="heroCopy"><div class="eyebrow">${icon('wave',18)}精选歌单</div><h1>${m.name}</h1><p>${m.desc}</p>
     <div class="heroActs">${pill('hero','播放全部','play','primary') }${btn('mix','查看歌单','queue',20,'round')}</div></div>
     <div class="dots">${mixes.map((m,i)=>`<button data-do="slide:${i}" class="${i===slide?'on':''}" aria-label="${m.name}"></button>`).join('')}</div>
@@ -268,7 +276,7 @@ function play(id,group,opts={}){
   if(!$('stage').hidden)loadLyrics();
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:current.title,artist:current.artist,album:current.album,
-      artwork:[{src:new URL(current.cover,location.href).href}]});
+      artwork:[{src:new URL(artworkURL(current.cover),location.href).href}]});
   }
 }
 async function startAudio(){
@@ -634,7 +642,7 @@ document.addEventListener('click',e=>{
   else if(d.do)action(d.do).catch(e=>toast(e.message));
 });
 document.addEventListener('error',e=>{
-  if(e.target.tagName==='IMG'&&e.target.getAttribute('src')?.startsWith('/api/cover/'))e.target.src='/art/radio.webp';
+  if(e.target.tagName==='IMG'&&e.target.getAttribute('src')?.startsWith('/api/cover/'))e.target.src=artworkURL('/compact/radio.webp');
 },true);
 document.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -681,4 +689,12 @@ function openSettingsLink(){
   else if(view==='settings')go('home');
 }
 window.addEventListener('hashchange',openSettingsLink);
-refresh().then(openSettingsLink).catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});
+function openingLibrary(){
+  const seed=$('guest-library');
+  if(!seed)return;
+  try{
+    const data=JSON.parse(seed.content.textContent);
+    if(data?.owner===false&&data.user===null&&Array.isArray(data.tracks)&&data.tracks.every(t=>t.public===true))return data;
+  }catch{}finally{seed.remove()}
+}
+refresh(openingLibrary()).then(openSettingsLink).catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});

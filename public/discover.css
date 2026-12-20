@@ -7,7 +7,7 @@
 #browsePicker button[aria-pressed=true]{background:var(--active);color:var(--accent);font-weight:600}
 .browseFeature{isolation:isolate;position:relative;overflow:hidden;border-radius:22px;display:flex;align-items:center;justify-content:space-between;min-height:clamp(262px,22vw,390px);background:linear-gradient(120deg,#27264b,#855d8b 62%,#ab674c);padding:3% 5%;color:white}
 .browseBackdrop,.browseBackdrop img,.browseFeature:before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-.browseBackdrop{z-index:-2;background:url(/art/sunset.webp) center 48%/cover}
+.browseBackdrop{z-index:-2;background:url(/compact/sunsetmobile.webp) center 48%/cover}
 .browseBackdrop img{object-fit:cover;filter:blur(44px) saturate(1.45);transform:scale(1.3)}
 .browseFeature:before{content:"";background:linear-gradient(102deg,#17162ccf 2%,#15122276 57%,#342c4b33),linear-gradient(22deg,#24162b3b,transparent)}
 .browseCopy{max-width:58%;min-width:0}
@@ -20,7 +20,7 @@
 .browseDisc>span:first-child{position:absolute;width:97%;aspect-ratio:1;top:2%;left:41%;border-radius:50%;box-shadow:5px 8px 15px #0e0d1740;
 background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%),repeating-radial-gradient(circle,#16141e33 0 1px,transparent 1.5px 3px),conic-gradient(#13121b,#51495c 16%,#13121b 27%,#1e1c26 41%,#14121b 56%,#71667e 70%,#111019 82%,#13121b)}
 .browseSleeve,.browseSleeve img{width:100%;height:100%;border-radius:6%;object-fit:cover}
-.browseSleeve{position:relative;background:url(/thumb/sunset.webp) 72% center/cover;box-shadow:0 10px 26px #08071354,inset 0 0 0 1px #fff2;overflow:hidden}
+.browseSleeve{position:relative;background:url(/compact/sunsetmobile.webp) 72% center/cover;box-shadow:0 10px 26px #08071354,inset 0 0 0 1px #fff2;overflow:hidden}
 .browseSleeve img{position:absolute;inset:0}
 .browseDisc:hover{transform:translateY(-4px) rotate(-4deg)}
 .browseArt{display:grid;place-items:center;isolation:isolate;background:linear-gradient(40deg,#483779,#927581);color:#fff9}
@@ -90,7 +90,7 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
 }
 @media(max-width:760px){
   .browseFeature{min-height:clamp(192px,38vw,254px);border-radius:17px}
-  .browseBackdrop{background-image:url(/thumb/sunset.webp)}
+  .browseBackdrop{background-image:url(/compact/sunsetmobile.webp)}
   .browseDisc{width:25%;right:14%}.browseCopy{max-width:57%}.browseCopy h1{font-size:clamp(26px,5.7vw,37px);margin:8px 0 6px}
   .browseCopy p{font-size:13px}.browseCopy .heroActs{margin-top:17px}.browseCopy .pill{height:36px;padding:0 15px;font-size:13px}
   .browseCopy .round{height:36px;width:36px}

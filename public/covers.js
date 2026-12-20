@@ -20,7 +20,7 @@ const coverQueue=(()=>{
       visibility.unobserve(img);
       if(src)img.src=src;
       else if(img.closest('.browseArt,.browseFeature'))img.remove();
-      else img.src='/art/radio.webp';
+      else img.src=artworkURL('/compact/radio.webp');
       delete img.dataset.coverUrl;
     }
     waiting.delete(key);

@@ -52,5 +52,5 @@ export function profiles(folder,pools,onChange,onExpired){
     entry.accounts.forget(sid);
     if(last){entry.catalog.reset();entry.library.reset();entry.pool.reset()}
   }
-  return {use,forget,close:()=>clearInterval(timer)};
+  return {use,forget,publicLibrary:()=>entries.get('owner').library.snapshot(false),close:()=>clearInterval(timer)};
 }

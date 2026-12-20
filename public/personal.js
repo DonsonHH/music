@@ -62,10 +62,10 @@ function bindingChanged(){
 async function submitPersonal(form,data){
   if(form.id==='register'||form.id==='login'){
     const target=afterLogin;
-    if(form.id==='register')await request('account',{action:'register',...data});
-    else await request('login',data);
+    const result=form.id==='register'?await request('account?initial=1',{action:'register',...data}):
+      await request('login?initial=1',data);
     form.reset();modal.close();save('accountChange',Date.now());
-    await refresh();
+    await refresh(result.library);
     if(owner&&['accounts','profile'].includes(target))showPreferences(target);
     return;
   }

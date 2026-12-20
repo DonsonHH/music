@@ -40,6 +40,7 @@ kbd{border:1px solid #90909a44;border-radius:5px;padding:1px 6px;color:var(--dim
 main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .hero{position:relative;isolation:isolate;border-radius:21px;overflow:hidden;height:clamp(270px,23.6vw,425px);background-size:cover;background-position:center 42%;display:flex;align-items:center;box-shadow:0 8px 26px #09061312;color:white}
 .hero{--hero:var(--wide);background-image:linear-gradient(90deg,rgba(11,13,36,.64),rgba(11,13,36,.15) 51%,transparent 80%),var(--hero)}
+@media(min-width:1700px),(min-width:761px) and (min-resolution:1.5dppx){.hero{--hero:var(--full)}}
 .heroCopy{margin-left:5.05%;animation:rise .38s ease-out}
 @keyframes rise{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 .eyebrow{font-size:13px;display:flex;gap:8px;align-items:center;font-weight:500;letter-spacing:.13em;color:#efeafa}
@@ -157,6 +158,7 @@ body:not(.playing) .aurora i{animation-play-state:paused}
 @media(max-width:760px){
   .phoneSource{display:inline}
   .hero{--hero:var(--small)}
+  @media(min-resolution:1.5dppx){.hero{--hero:var(--dense)}}
   :root{--pad:19px;--bar:calc(74px + env(safe-area-inset-bottom))}
   #player{grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:0 13px env(safe-area-inset-bottom) 16px}
   .timeline{position:absolute;top:-8px;left:0;right:0;margin:0;gap:0}.timeline time,#now>.ic,#tools .desk,#controls .ic:nth-child(1),#controls .ic:nth-child(2),#controls .ic:nth-child(5){display:none!important}
@@ -225,7 +227,7 @@ body:not(.playing) .aurora i{animation-play-state:paused}
 .prefTabs button[aria-pressed=true]{color:var(--accent)}
 .prefTabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;border-radius:4px;background:var(--accent)}
 .prefHead,.lyricSample{border-radius:18px;min-height:136px;padding:22px 28px;overflow:hidden;margin-bottom:18px;color:white;
-background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/art/sunset.webp) center 50%/cover}
+background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/compact/sunset.webp) center 50%/cover}
 .prefHead>div,.serviceMeta{min-width:0;display:grid;gap:3px}
 .prefHead small{font-size:12px;letter-spacing:.08em;color:#fffd}
 .prefHead strong{font-size:23px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
@@ -272,7 +274,7 @@ background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/art/sun
  .preferences{margin-top:4px}.prefTitle h1{font-size:26px}.prefTabs{gap:24px;margin:7px 0 18px}
  .prefTabs button{font-size:14px;padding:11px 0 13px}.prefBox{padding:0 16px;border-radius:15px}
  .prefRow{font-size:14px;min-height:64px;gap:10px}.prefRow select{min-width:120px;font-size:14px;padding:9px}
- .prefHead{padding:18px 20px;min-height:118px;background-image:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/thumb/sunset.webp)}
+ .prefHead{padding:18px 20px;min-height:118px;background-image:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/compact/sunsetmobile.webp)}
  .prefHead strong{font-size:21px}.prefHint,.prefBottom{font-size:12px;line-height:1.7}
  .platformLine{gap:10px;min-height:80px}.serviceIcon{width:35px;height:35px;border-radius:10px}.serviceMeta strong{font-size:14px}
  .serviceButtons{gap:4px;flex-direction:column}.connect{font-size:12px;padding:8px 11px}.prefBottom{flex-wrap:wrap;gap:8px}
