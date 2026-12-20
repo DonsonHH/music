@@ -2,7 +2,6 @@
 Description=Donson Music member resolver supervisor
 Requires=docker.service
 After=docker.service network-online.target
-PartOf=donson-music.service
 StartLimitIntervalSec=100
 StartLimitBurst=5
 

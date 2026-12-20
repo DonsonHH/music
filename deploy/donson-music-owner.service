@@ -2,7 +2,6 @@
 Description=Donson Music isolated owner resolver
 Requires=docker.service
 After=docker.service network-online.target
-PartOf=donson-music.service
 StartLimitIntervalSec=100
 StartLimitBurst=5
 
@@ -10,6 +9,7 @@ StartLimitBurst=5
 Type=simple
 EnvironmentFile=/etc/donson-music-owner.env
 ExecStartPre=/usr/bin/install -d -o dmusic-owner -g dmusic -m 0750 /run/donson-music-owner
+ExecStartPre=-/usr/bin/docker rm donson-music-owner
 ExecStart=/usr/bin/docker run --rm --pull never --name donson-music-owner \
   --network bridge --cap-drop ALL --security-opt no-new-privileges --log-driver none \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --pids-limit 90 --memory 320m --cpus 1 \
