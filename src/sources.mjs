@@ -42,6 +42,12 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
   if(!ownerSocket&&new URL(upstream).port===new URL(ownerUpstream).port)throw Error('站主与访客必须使用独立音源');
   function pool(base,cookie,socket){
     const clients=new Map();
+    let coverSignatures=new Map();
+    function reset(){
+      clients.clear();coverSignatures.clear();
+      // In-flight calls from the previous login must not refill this cache.
+      coverSignatures=new Map();
+    }
     return {
       audio:0,covers:0,lyrics:0,
       get(params){
@@ -50,7 +56,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
         const existing=clients.get(key);
         clients.delete(key);
         if(clients.size>=8)clients.delete(clients.keys().next().value);
-        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest});
+        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures});
         clients.set(key,client);
         return client;
       },
@@ -59,11 +65,11 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
         const r=await client.request('cookies',{},check);
         const state=JSON.parse(await smallText(r,256000));
         if(!state||typeof state!=='object'||Array.isArray(state)||Object.values(state).some(Boolean)){
-          clients.clear();
+          reset();
           throw Object.assign(Error('匿名音源暂不可用'),{status:503});
         }
       },
-      reset(){clients.clear()}
+      reset
     };
   }
   function member(id){

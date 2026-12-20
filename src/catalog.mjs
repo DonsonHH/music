@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {allowedTrack,attributes,decodeCards,safeCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
+import {allowedTrack,attributes,decodeCards,providerCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
 
 import {musicSupport as support} from './music-rules.mjs';
 export {allowedTrack};
@@ -22,8 +22,12 @@ const shareHosts={
 };
 function shareURL(q){
   const invalid=()=>bad('请粘贴支持的音乐平台公开链接。');
-  const raw=q.match(/https?:\/\/[^\s，。】）《》<>"“”]+/i)?.[0];
+  const raw=q.match(/(?:https?:\/\/|(?<![\w:/])spotify:)[^\s，。】）《》<>"“”！？；]+/i)?.[0]?.replace(/[)\]},.;'!?]+$/,'');
   if(!raw||q.length>2048||raw.includes('\\')||/[\x00-\x1f]/.test(raw))throw invalid();
+  // DetectSource knows the URI form, but the v1.1.11 Web route only
+  // invokes its link parser when the keyword starts with "http".
+  const spotify=raw.match(/^spotify:(track|album|playlist):([a-z0-9]{1,128})$/i);
+  if(spotify)return {source:'spotify',q:'https://open.spotify.com/'+spotify[1].toLowerCase()+'/'+spotify[2]};
   let url,decoded;
   try{
     url=new URL(raw);
@@ -64,7 +68,7 @@ async function connectedSources(client,sources,signal){
   }catch{signal.throwIfAborted();throw bad('暂时无法读取平台登录状态。',502)}
 }
 
-function parseItems(html,sources,op){
+function parseItems(html,sources,op,signatures){
   const result=[];
   if(op==='categories'||op==='charts'){
     const chart=op==='charts',type=chart?'chart':'category';
@@ -78,7 +82,7 @@ function parseItems(html,sources,op){
       const p=url.searchParams,source=p.get('source'),remoteId=p.get(chart?'toplist_id':'category_id')||'';
       const title=plain(p.get(chart?'toplist_name':'category_name'));
       if(!title||!sources.includes(source)||chart&&!remoteId||remoteId.length>240||/[\x00-\x1f\\]|:\/\//.test(remoteId))continue;
-      result.push({type,title,source,remoteId,image:safeCover(p.get('cover')),count:Number(p.get('track_count'))||0,
+      result.push({type,title,source,remoteId,image:providerCover(p.get('cover'),source,signatures),count:Number(p.get('track_count'))||0,
         description:plain(p.get('description'))});
     }
   }else{
@@ -88,7 +92,7 @@ function parseItems(html,sources,op){
       const kind=d['data-content-type'];
       if(!['album','playlist'].includes(kind))continue;
       const type=source==='bilibili'&&remoteId.startsWith('fav:')?'folder':kind;
-      result.push({type,title,source,remoteId,artist:plain(d['data-creator']),image:safeCover(d['data-cover']),
+      result.push({type,title,source,remoteId,artist:plain(d['data-creator']),image:providerCover(d['data-cover'],source,signatures),
         count:Number(d['data-track-count'])||0,description:plain(d['data-description'])});
     }
   }
@@ -120,10 +124,10 @@ function warnings(html,sources,op){
   return result.length?result:['部分平台暂时无法加载，请稍后重试。'];
 }
 
-function parse(html,sources,op){
+function parse(html,sources,op,signatures){
   const notices=warnings(html,sources,op);
-  const tracks=decodeCards(html).filter(t=>sources.includes(t.source));
-  const items=parseItems(html,sources,op);
+  const tracks=decodeCards(html,signatures).filter(t=>sources.includes(t.source));
+  const items=parseItems(html,sources,op,signatures);
   const paging=html.match(/data-total-pages="(\d+)"/)?.[1];
   if(!tracks.length&&!items.length&&!notices.length&&!/class="(?:no-results|playlist-card|source-selector|category-panel|category-chip|toplist-card)|data-external-id=|暂无|没有找到|未找到|无结果|没有搜到/.test(html)){
     throw bad('平台未返回可识别的曲库内容，请稍后重试。',502);
@@ -136,7 +140,7 @@ function plan(params,items){
   let op=params.get('op')||'search',q=(params.get('q')||'').trim();
   const page=Number(params.get('page')||1),source=params.get('source')||'all',type=params.get('type')||'song';
   if(!Number.isInteger(page)||page<1||page>1000)throw bad('页码无效。');
-  if(op==='search'&&/https?:\/\//i.test(q))op='link';
+  if(op==='search'&&/https?:\/\/|(?<![\w:/])spotify:/i.test(q))op='link';
   if(op==='link'){
     const link=shareURL(q);
     return {op,page,path:'search',sources:[link.source],args:{q:link.q,type:'song'},title:sourceNames[link.source],remotePage:true};
@@ -177,19 +181,33 @@ function interleave(rows,sources){
 
 async function load(client,request,signal){
   const {op,args,path,sources,page,remotePage}=request;
-  const batches=remotePage?[sources]:groups.map(g=>g.filter(p=>sources.includes(p))).filter(g=>g.length);
-  const results=await Promise.allSettled(batches.map(async batch=>{
-    const timeout=batches.length>1?(op==='search'?4200:6500):15000;
-    const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+  // The upstream search handler waits for every source in a request. Give
+  // searches separate requests, with a single deadline including queue time.
+  const batches=remotePage?[sources]:op==='search'?sources.map(s=>[s]):
+    groups.map(g=>g.filter(p=>sources.includes(p))).filter(g=>g.length);
+  const timeout=batches.length>1?(op==='search'?4200:6500):15000;
+  const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+  async function fetchBatch(batch){
+    limited.throwIfAborted();
     const params=new URLSearchParams(args);
     params.set('page',String(remotePage?page:1));
     params.set('page_size',remotePage?(op==='category'?'60':'200'):'500');
     if(!remotePage||op==='link')for(const source of batch)params.append('sources',source);
     const response=await client.request(path,params,limited,{'HX-Request':'true'},15000);
-    return parse(await smallText(response,8_000_000),batch,op);
-  }));
+    return parse(await smallText(response,8_000_000),batch,op,batch.includes('soda')?client.coverSignatures:undefined);
+  }
+  const results=new Array(batches.length);
+  let next=0;
+  async function worker(){
+    while(next<batches.length){
+      const i=next++;
+      try{results[i]=await fetchBatch(batches[i])}
+      catch{results[i]=null}
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(6,batches.length)},worker));
   signal.throwIfAborted();
-  const data=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+  const data=results.filter(Boolean);
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
   const notes=data.flatMap(d=>d.warnings);
   // These are single-provider paged results. An HTTP 200 error fragment
@@ -199,7 +217,7 @@ async function load(client,request,signal){
   if(remotePage&&page>1&&(!data[0].pages||page>data[0].pages))
     throw bad('歌单分页已变化，请刷新后重试。',502);
   results.forEach((r,i)=>{
-    if(r.status==='rejected')notes.push(batches[i].map(p=>sourceNames[p]).join('、')+' 暂时无法连接。');
+    if(!r)notes.push(batches[i].map(p=>sourceNames[p]).join('、')+' 暂时无法连接。');
   });
   const tracks=[...new Map(data.flatMap(d=>d.tracks).map(t=>[t.id,t])).values()];
   const items=[...new Map(data.flatMap(d=>d.items).map(t=>[[t.source,t.type,t.remoteId||t.title].join('\n'),t])).values()];
