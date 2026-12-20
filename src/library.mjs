@@ -1,15 +1,50 @@
-import {existsSync,mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {join} from 'node:path';
 import {selections} from './selections.mjs';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
-const read=(file,def)=>existsSync(file)?JSON.parse(readFileSync(file,'utf8')):def;
+const suffix=()=>randomBytes(12).toString('hex');
+const isId=id=>typeof id==='string'&&/^[\w-]{1,100}$/.test(id);
+const ids=items=>Array.isArray(items)&&items.every(isId);
+const isRecord=t=>isId(t?.id)&&typeof t.source==='string'&&!!t.source;
+const isHistory=items=>Array.isArray(items)&&items.every(isRecord);
+function isLibrary(value){
+  return value?.tracks&&typeof value.tracks==='object'&&!Array.isArray(value.tracks)&&
+    Object.entries(value.tracks).every(([id,t])=>isRecord(t)&&id===t.id&&
+      (t.public===undefined||typeof t.public==='boolean'))&&
+    ids(value.likes)&&Array.isArray(value.lists)&&
+    value.lists.every(l=>isId(l?.id)&&typeof l.name==='string'&&ids(l.ids));
+}
+function read(file,def,valid,{archiveDamaged=false}={}){
+  try{
+    const value=JSON.parse(readFileSync(file,'utf8'));
+    if(!valid(value))throw new SyntaxError();
+    return value;
+  }catch(error){
+    if(error.code==='ENOENT')return def;
+    // Only the history can be rebuilt safely. Never reset a damaged library:
+    // it may contain an owner's decision to unpublish an original selection.
+    if(error instanceof SyntaxError&&archiveDamaged){
+      try{
+        renameSync(file,file+'.corrupt-'+suffix());
+        return def;
+      }catch{}
+    }
+    throw Object.assign(Error('曲库暂时无法读取，请联系站主核对备份'),{status:503,code:'LIBRARY_UNREADABLE'});
+  }
+}
 function persist(file,value){
   const data=JSON.stringify(value);
   if(Buffer.byteLength(data)>8*1024*1024)fail(422,'曲库已满，请先整理部分歌单');
-  writeFileSync(file+'.new',data,{mode:0o600});
-  renameSync(file+'.new',file);
+  const tmp=file+'.'+suffix()+'.tmp';
+  try{
+    writeFileSync(tmp,data,{mode:0o600,flag:'wx',flush:true});
+    renameSync(tmp,file);
+  }catch(error){
+    if(error.code!=='EEXIST')try{unlinkSync(tmp)}catch{}
+    fail(503,'曲库暂时无法保存，请稍后再试');
+  }
 }
 function title(value){
   if(typeof value!=='string'||!value.trim())fail(400,'请填写歌单名');
@@ -21,8 +56,8 @@ function title(value){
 export function openLibrary(folder,admin){
   mkdirSync(join(folder,'files'),{recursive:true,mode:0o700});
   const db=join(folder,'library.json'),journal=join(folder,'recent.json');
-  let state=read(db,{tracks:{},likes:[],lists:[]});
-  let recent=read(journal,[]);
+  let state=read(db,{tracks:{},likes:[],lists:[]},isLibrary);
+  let recent=read(journal,[],isHistory,{archiveDamaged:true});
   const hits=new Map();
   let guestView;
   function update(change){
@@ -35,7 +70,7 @@ export function openLibrary(folder,admin){
   const studio=id=>admin&&selections.find(t=>t.id===id);
   const original=t=>({...t,public:state.tracks[t.id]?.public??true});
   function lookup(id,personal=true){
-    if(typeof id!=='string'||!/^[\w-]{1,100}$/.test(id))return;
+    if(!isId(id))return;
     const base=studio(id);
     const t=base?original(base):Object.hasOwn(state.tracks,id)?state.tracks[id]:null;
     if(!personal)return t?.public?t:null;

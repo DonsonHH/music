@@ -39,13 +39,64 @@ test('the legacy owner can log in without creating files or exposing the boot se
   assert.deepEqual(await readdir(folder),[]);
 });
 
-test('failed logins are bounded per IP and a successful attempt clears failures',async t=>{
+test('a successful login clears only its own failure counter',async t=>{
   const {accounts,password,ownerUsername:username}=await fixture(t);
   for(let i=0;i<7;i++)assert.equal(await accounts.login({username,password:'wrong'},ip),null);
   assert.ok(await accounts.login({username,password},ip));
   for(let i=0;i<8;i++)assert.equal(await accounts.login({username,password:'wrong'},ip),null);
   await assert.rejects(accounts.login({username,password},ip),wrong(429));
   assert.ok(await accounts.login({username,password},'192.0.2.4'));
+});
+
+test('login limits survive other account logins and independent current-password checks',async t=>{
+  const {accounts,password,ownerUsername}=await fixture(t);
+  const {users}=await accounts.admin({action:'create',...member});
+  const id=users.find(u=>u.role==='member').id;
+  const attempt=()=>accounts.login({username:member.email.toUpperCase(),password:'wrong'},ip);
+  for(let i=0;i<7;i++)assert.equal(await attempt(),null);
+  assert.ok(await accounts.login({username:ownerUsername,password},ip));
+  await accounts.action({action:'bindEmail',email:'owner@example.org',currentPassword:password},'owner',ip);
+  assert.equal(await attempt(),null);
+  await assert.rejects(accounts.login({username:member.email,password:member.password},ip),wrong(429));
+  const updated=await accounts.action({action:'bindEmail',email:'next@example.org',currentPassword:member.password},id,ip);
+  assert.equal(updated.user.email,'next@example.org');
+});
+
+test('all sign-ins share a rolling IP budget, including successes',async t=>{
+  const {accounts,password,ownerUsername:username}=await fixture(t);
+  for(let i=0;i<15;i++)assert.equal(await accounts.login({username:'n'+i},ip),null);
+  assert.ok(await accounts.login({username,password},ip));
+  await assert.rejects(accounts.login({username:'new'},ip),wrong(429));
+  assert.equal(await accounts.login({username:'new'},'192.0.2.4'),null);
+});
+
+test('unknown names and the bootstrap owner share the bounded password verification budget',async t=>{
+  const {accounts,ownerUsername}=await fixture(t);
+  const names=['unknown',ownerUsername,'n@example.net','other','guest','local','listener','missing','extra'];
+  const results=await Promise.allSettled(names.map(username=>accounts.login({username,password:'fixture'},ip)));
+  for(const r of results.slice(0,8))assert.deepEqual(r,{status:'fulfilled',value:null});
+  assert.equal(results[8].reason?.status,503);
+});
+
+test('the owner username and bound email share the same failure budget',async t=>{
+  const {accounts,ownerUsername,password}=await fixture(t);
+  const email='alias@example.org';
+  await accounts.action({action:'bindEmail',email,currentPassword:password},'owner',ip);
+  for(let i=0;i<8;i++)assert.equal(await accounts.login({username:ownerUsername},ip),null);
+  await assert.rejects(accounts.login({username:email.toUpperCase(),password},ip),wrong(429));
+});
+
+test('current-password verification is independent of sign-in and scoped to the user and address',async t=>{
+  const {accounts,ownerUsername:username,password}=await fixture(t);
+  const {users}=await accounts.admin({action:'create',...member});
+  const id=users.find(u=>u.role==='member').id;
+  const change={action:'bindEmail',email:'alias@example.org'};
+  for(let i=0;i<7;i++)await assert.rejects(accounts.action(change,id,ip),wrong(401));
+  assert.ok(await accounts.login({username,password},ip));
+  await accounts.action({...change,currentPassword:password},'owner',ip);
+  await assert.rejects(accounts.action(change,id,ip),wrong(401));
+  await assert.rejects(accounts.action(change,id,ip),wrong(429));
+  await assert.rejects(accounts.action(change,id,'192.0.2.4'),wrong(401));
 });
 
 test('admin policies and normalized, distinct logins survive restart without returning hashes',async t=>{
@@ -186,6 +237,42 @@ test('an unsuccessful account write never updates the running configuration or l
   await assert.rejects(open(accounts),wrong(503));
   assert.equal(accounts.policy().registrationOpen,false);
   assert.deepEqual(await readdir(folder),['accounts.json']);
+});
+
+test('registration and admin-created users default a blank nickname to the email local part',async t=>{
+  const {accounts}=await fixture(t);
+  await open(accounts);
+  const result=await accounts.action({...register,name:'    '},null,ip);
+  assert.equal(result.user.name,'listener');
+  const {users}=await accounts.admin({action:'create',email:' Another@EXAMPLE.COM ',name:'\t ',password:randomUUID()});
+  assert.equal(users.find(u=>u.email==='another@example.com').name,'another');
+  await assert.rejects(accounts.action({action:'profile',name:'  '},result.user.id,ip),wrong(400));
+});
+
+test('simultaneous policy, profile and last-login writes survive a fresh read',async t=>{
+  const {accounts,start,folder}=await fixture(t);
+  const {users}=await accounts.admin({action:'create',...member});
+  const id=users.find(u=>u.role==='member').id;
+  const login=()=>accounts.login({username:member.email,password:member.password},ip);
+  const [,a,,,b]=await Promise.all([
+    open(accounts),login(),accounts.admin({action:'policy',downloadsEnabled:false}),
+    accounts.action({action:'profile',name:'Edited'},id,ip),login()
+  ]);
+  const fresh=start();
+  assert.equal(fresh.get(id).lastLoginAt,Math.max(a.lastLoginAt,b.lastLoginAt));
+  assert.equal(fresh.get(id).name,'Edited');
+  assert.equal(fresh.policy().registrationOpen,true);
+  assert.equal(fresh.policy().downloadsEnabled,false);
+  assert.deepEqual((await readdir(folder)).sort(),['accounts.initialized','accounts.json']);
+});
+
+test('pending account writes are bounded and a busy queue recovers',async t=>{
+  const {accounts}=await fixture(t);
+  const ops=await Promise.allSettled(Array.from({length:24},()=>open(accounts)));
+  assert.ok(ops.some(r=>r.status==='rejected'&&r.reason.status===503));
+  assert.ok(ops.some(r=>r.status==='fulfilled'));
+  await accounts.admin({action:'policy',registrationOpen:false});
+  assert.equal(accounts.policy().registrationOpen,false);
 });
 test('the last pending password change cannot overwrite another session’s edit',async t=>{
   const {accounts,start,events,ownerUsername,password}=await fixture(t);

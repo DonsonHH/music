@@ -1,5 +1,6 @@
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
-import {existsSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdir,rename,unlink,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 
@@ -64,12 +65,13 @@ function load(filename){
 }
 
 // Reserve an attempt before awaiting scrypt. Simultaneous failures count individually.
-function attempts(){
+function attempts(limit=8){
   const table=new Map();
   return key=>{
     const now=Date.now(),times=(table.get(key)||[]).filter(at=>at>now-60000);
-    if(times.length>=8)fail(429,'尝试次数过多，请稍后再试');
-    if(!table.has(key)&&table.size>=4096)table.delete(table.keys().next().value);
+    if(times.length>=limit)fail(429,'尝试次数过多，请稍后再试');
+    table.delete(key);
+    if(table.size>=4096)table.delete(table.keys().next().value);
     times.push(now);table.set(key,times);
     return ()=>{if(table.get(key)===times)table.delete(key)};
   };
@@ -80,7 +82,7 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
     throw Error('请检查站主登录配置');
   const legacy=Buffer.from(ownerPasswordDigest),reserved=normalizeEmail(ownerUsername);
   const filename=join(folder,'accounts.json'),users=new Map(),emails=new Map(),revisions=new Map();
-  const signInAttempt=attempts(),enrollmentAttempt=attempts();
+  const clientAttempt=attempts(16),signInAttempt=attempts(),verificationAttempt=attempts(),enrollmentAttempt=attempts();
   let registrationOpen=false,downloadsEnabled=true;
   function index(user){
     const old=users.get(user.id);
@@ -91,7 +93,7 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
   // Distinguish a first launch from accidental loss of an existing account
   // store. Never reactivate a retired bootstrap password after file loss.
   const initialized=join(folder,'accounts.initialized');
-  const mark=()=>writeFileSync(initialized,'1\n',{mode:0o600,flag:'wx',flush:true});
+  const exclusive={mode:0o600,flag:'wx',flush:true};
   const data=load(filename);
   if(!data&&existsSync(initialized))damaged();
   let onDisk=!!data;
@@ -109,11 +111,20 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
       index(user);
     }
     if(!users.has('owner'))damaged();
-    if(!existsSync(initialized))mark();
+    if(!existsSync(initialized))writeFileSync(initialized,'1\n',exclusive);
   }else index({id:'owner',name:ownerUsername,email:'',disabled:false,createdAt:0,lastLoginAt:0,credential:null});
 
-  // A single Node process owns this file. Persist each finished mutation atomically before publishing it.
-  function save(user,policy={}){
+  // Only the short commit phase is serialized. Password work runs outside it.
+  // Build each snapshot from the latest committed users, including login times.
+  let pending=Promise.resolve(),writers=0;
+  function commit(change){
+    if(writers>=16)fail(503,'账号信息更新较多，请稍后再试');
+    writers++;
+    const task=pending.then(change).finally(()=>{writers--});
+    pending=task.catch(()=>{});
+    return task;
+  }
+  async function save(user,policy={},validate=()=>{}){
     const next={version:1,registrationOpen:policy.registrationOpen??registrationOpen,
       downloadsEnabled:policy.downloadsEnabled??downloadsEnabled,users:[...users.values()]};
     if(user){
@@ -123,13 +134,15 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
     const tmp=filename+'.'+randomBytes(12).toString('hex')+'.tmp';
     let createdMarker=false;
     try{
-      mkdirSync(folder,{recursive:true,mode:0o700});
-      writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:'wx',flush:true});
-      if(!onDisk){mark();createdMarker=true}
-      renameSync(tmp,filename);
-    }catch{
-      try{unlinkSync(tmp)}catch{}
-      if(createdMarker)try{unlinkSync(initialized)}catch{}
+      await mkdir(folder,{recursive:true,mode:0o700});
+      await writeFile(tmp,JSON.stringify(next),exclusive);
+      if(!onDisk){await writeFile(initialized,'1\n',exclusive);createdMarker=true}
+      validate();
+      await rename(tmp,filename);
+    }catch(error){
+      await unlink(tmp).catch(()=>{});
+      if(createdMarker)await unlink(initialized).catch(()=>{});
+      if(error.status)throw error;
       fail(503,'账号信息暂时无法保存，请稍后再试');
     }
     onDisk=true;
@@ -142,29 +155,33 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
     revisions.set(id,(revisions.get(id)||0)+1);
     notify(id,reason);
   }
-  async function matches(user,password,byEmail=false){
+  async function matches(user,password){
     if(typeof password!=='string'||!password||password.length>2048||/[\p{Cs}]/u.test(password))return false;
-    if(user?.id==='owner'&&!user.credential){
-      // A newly bound owner email should take the same work as other email logins.
-      if(byEmail)await deriveKey(password,randomBytes(16));
-      return timingSafeEqual(createHash('sha256').update(password).digest(),legacy);
-    }
-    const key=await deriveKey(password,user?Buffer.from(user.credential.salt,'hex'):randomBytes(16));
-    return !!user&&timingSafeEqual(key,Buffer.from(user.credential.hash,'hex'));
+    // Every well-formed password pays the same bounded scrypt cost, including
+    // unknown non-email names and the owner before their first password change.
+    const credential=user?.credential;
+    const key=await deriveKey(password,credential?Buffer.from(credential.salt,'hex'):randomBytes(16));
+    if(credential)return timingSafeEqual(key,Buffer.from(credential.hash,'hex'));
+    const match=timingSafeEqual(createHash('sha256').update(password).digest(),legacy);
+    return user?.id==='owner'&&match;
   }
   async function login(data,ip){
-    const clear=signInAttempt(ip);
+    clientAttempt(ip);
     const name=typeof data?.username==='string'?data.username.trim():'';
     const email=normalizeEmail(name);
-    if(name!==ownerUsername&&!email)return null;
     const user=users.get(name===ownerUsername?'owner':emails.get(email));
+    const target=user?'id:'+user.id:'name:'+(email||name).slice(0,254);
+    const clear=signInAttempt(ip+'|'+target);
     const revision=revisions.get(user?.id);
-    if(!await matches(user,data.password,!!email)||user.disabled||revision!==revisions.get(user.id))return null;
-    clear();
-    const updated={...users.get(user.id),lastLoginAt:Date.now()};
-    if(user.id==='owner'&&!onDisk)index(updated);
-    else save(updated);
-    return publicUser(updated);
+    if(!await matches(user,data?.password)||user.disabled)return null;
+    return commit(async()=>{
+      if(revision!==revisions.get(user.id))return null;
+      const updated={...users.get(user.id),lastLoginAt:Date.now()};
+      if(user.id==='owner'&&!onDisk)index(updated);
+      else await save(updated);
+      clear();
+      return publicUser(updated);
+    });
   }
   function available(email,id){
     if(!email)fail(400,'请填写有效邮箱');
@@ -179,16 +196,19 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
     if(!admin)enrollmentAttempt(ip);
     const email=normalizeEmail(data.email);
     if(!email)fail(400,'请填写有效邮箱');
-    const name=displayName(data.name||email.split('@')[0].slice(0,32));
+    const name=displayName(data.name==null||typeof data.name==='string'&&!data.name.trim()?
+      email.split('@')[0].slice(0,32):data.name);
     const credential=await hash(newPassword(data.password));
-    check();
-    available(email);
-    let id;
-    do{id=randomBytes(16).toString('hex')}while(users.has(id));
-    const now=Date.now();
-    const user={id,name,email,credential,disabled:false,createdAt:now,lastLoginAt:admin?0:now};
-    save(user);
-    return publicUser(user);
+    return commit(async()=>{
+      check();
+      available(email);
+      let id;
+      do{id=randomBytes(16).toString('hex')}while(users.has(id));
+      const now=Date.now();
+      const user={id,name,email,credential,disabled:false,createdAt:now,lastLoginAt:admin?0:now};
+      await save(user,{},check);
+      return publicUser(user);
+    });
   }
   async function action(data,id,ip,valid=()=>true){
     const op=data?.action;
@@ -202,27 +222,26 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
       if(!user||user.disabled||revisions.get(id)!==revision||!valid())denied();
     };
     check();
-    if(op==='profile')save({...user,name:displayName(data.name)});
-    else{
-      if(op!=='signOutAll'){
-        const clear=signInAttempt(ip);
-        if(!await matches(user,data.currentPassword))fail(401,'当前密码不正确');
-        check();clear();
-        if(op==='bindEmail'){
-          const email=normalizeEmail(data.email);
-          available(email,id);
-          save({...users.get(id),email});
-        }else{
-          const password=newPassword(data.newPassword);
-          if(password===data.currentPassword)fail(400,'新密码需要和当前密码不同');
-          const credential=await hash(password);
-          check();
-          save({...users.get(id),credential});
-        }
+    let patch;
+    if(op==='profile')patch={name:displayName(data.name)};
+    else if(op!=='signOutAll'){
+      const clear=verificationAttempt(ip+'|'+id);
+      if(!await matches(user,data.currentPassword))fail(401,'当前密码不正确');
+      check();clear();
+      if(op==='bindEmail')patch={email:normalizeEmail(data.email)};
+      else{
+        const password=newPassword(data.newPassword);
+        if(password===data.currentPassword)fail(400,'新密码需要和当前密码不同');
+        patch={credential:await hash(password)};
       }
-      revoke(id,op);
     }
-    return {ok:true,user:get(id),relogin:op!=='profile'};
+    return commit(async()=>{
+      check();
+      if(op==='bindEmail')available(patch.email,id);
+      if(patch)await save({...users.get(id),...patch},{},check);
+      if(op!=='profile')revoke(id,op);
+      return {ok:true,user:get(id),relogin:op!=='profile'};
+    });
   }
   async function admin(data){
     const op=data?.action;
@@ -230,16 +249,18 @@ export function createIdentity({folder,ownerUsername,ownerPasswordDigest,notify=
       const {registrationOpen:open,downloadsEnabled:download}=data;
       if((open===undefined&&download===undefined)||(open!==undefined&&typeof open!=='boolean')||
         (download!==undefined&&typeof download!=='boolean'))invalid();
-      save(null,data);
+      await commit(()=>save(null,data));
     }else if(op==='disable'||op==='revoke'){
-      const user=users.get(data.id);
-      if(!user)fail(404,'账号不存在');
-      if(op==='disable'){
-        if(user.id==='owner')fail(403,'不能停用站主账号');
-        if(typeof data.disabled!=='boolean')invalid();
-        save({...user,disabled:data.disabled});
-      }
-      revoke(user.id,op==='revoke'?op:data.disabled?'disable':'enable');
+      await commit(async()=>{
+        const user=users.get(data.id);
+        if(!user)fail(404,'账号不存在');
+        if(op==='disable'){
+          if(user.id==='owner')fail(403,'不能停用站主账号');
+          if(typeof data.disabled!=='boolean')invalid();
+          await save({...user,disabled:data.disabled});
+        }
+        revoke(user.id,op==='revoke'?op:data.disabled?'disable':'enable');
+      });
     }else if(op==='create')await enroll(data,true,null,()=>true);
     else if(op!=='overview')invalid();
     return {ok:true,policy:policy(),users:[...users.values()].map(publicUser)};
