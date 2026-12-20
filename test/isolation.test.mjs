@@ -34,6 +34,12 @@ async function fixture(t,opts={}){
   }
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired'},private:'hidden'}));
+  if(path==='qr_login/soda'){
+   if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-soda',url:'https://bff-pc.qishui.com/light/invoke/scan_login?token=hidden-soda'}));
+   if(opts.sms)return res.end(JSON.stringify({status:'scanned',extra:{need_sms:'true',mobile:'hidden-mobile'}}));
+   cookies.soda='hidden-soda-cookie';
+   return res.end(JSON.stringify({status:'success',cookie:cookies.soda,extra:{cookie_saved:'true'}}));
+  }
   if(path==='qr_login/qq'){
    if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-key',image_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9pWoYAAAAASUVORK5CYII=',extra:{access:'hidden'}}));
    assert.equal(params.get('key'),'hidden-key');await opts.beforeSuccess?.();
@@ -61,6 +67,37 @@ async function fixture(t,opts={}){
  const login=async()=> (await req('login','',{username:'listener',password:pw})).headers.get('set-cookie').split(';')[0];
  return {req,calls,login,cookies,folder,guest,base};
 }
+test('Soda QR supports confirmation or secondary verification without disclosing upstream details',async t=>{
+ for(const sms of [false,true]){
+  const {req,login,cookies}=await fixture(t,{sms}),sid=await login();
+  const call=async(action,id)=>{
+   const response=await req('platform',sid,{action,source:'soda',id});
+   assert.equal(response.status,200);
+   const text=await response.text();assert(!text.includes('hidden-'));
+   return JSON.parse(text);
+  };
+  const started=await call('start');assert.match(started.image,/^data:image\//);
+  assert.deepEqual(await call('poll',started.id),{status:sms?'verification':'success'});
+  assert.equal(cookies.soda,sms?undefined:'hidden-soda-cookie');
+  assert.equal((await req('platform',sid,{source:'soda',action:'poll',id:started.id})).status,404);
+ }
+});
+test('Spotify accepts PKCE or standalone user access without requiring an app secret',async t=>{
+ const {req,login,cookies}=await fixture(t),sid=await login();
+ const save=fields=>req('platform',sid,{action:'authorize',source:'spotify',...fields});
+ for(const [fields,expected] of [
+  [{clientId:'app',refreshToken:'hidden-refresh',clientSecret:'',market:'gb'},{client_id:'app',refresh_token:'hidden-refresh',market:'GB'}],
+  [{clientId:'',clientSecret:'',accessToken:'hidden-user'},{access_token:'hidden-user'}]
+ ]){
+  const response=await save(fields);
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{status:'saved'});
+  assert.deepEqual(JSON.parse(cookies.spotify),expected);
+ }
+ for(const bad of [{},{refreshToken:'missing-client'},{clientId:'app'},{clientSecret:'missing-client'},{accessToken:'a\nb'},{accessToken:'x',market:'!'}]){
+  assert.equal((await save(bad)).status,400);
+ }
+ assert.deepEqual(JSON.parse(cookies.spotify),{access_token:'hidden-user'});
+});
 test('source choice follows the verified session and has disjoint media state',async t=>{
  const {req,login,calls}=await fixture(t);const owner=await login();
  const a=await req('audio/s-test?quality=lossless',owner);
