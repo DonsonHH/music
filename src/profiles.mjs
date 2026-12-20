@@ -28,6 +28,7 @@ export function profiles(folder,pools,onChange,onExpired){
   }
   function use(id,cleanup){
     const key=id||'owner';
+    if(key==='owner'&&ownerError)throw ownerError;
     if(!entries.has(key)){
       expire();
       if(entries.size>=24){
@@ -44,7 +45,11 @@ export function profiles(folder,pools,onChange,onExpired){
     cleanup.push(()=>{p.requests--;p.touched=Date.now()});
     return p;
   }
-  entries.set('owner',load('owner'));
+  let ownerError;
+  try{entries.set('owner',load('owner'))}catch(error){
+    if(error.code!=='LIBRARY_UNREADABLE')throw error;
+    ownerError=error;
+  }
   const timer=setInterval(expire,60000);timer.unref();
   function forget(sid,id,last){
     const entry=entries.get(id);
@@ -52,5 +57,5 @@ export function profiles(folder,pools,onChange,onExpired){
     entry.accounts.forget(sid);
     if(last){entry.catalog.reset();entry.library.reset();entry.pool.reset()}
   }
-  return {use,forget,publicLibrary:()=>entries.get('owner').library.snapshot(false),close:()=>clearInterval(timer)};
+  return {use,forget,publicLibrary:()=>entries.get('owner')?.library.snapshot(false),close:()=>clearInterval(timer)};
 }

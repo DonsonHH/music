@@ -33,7 +33,7 @@ test('production entry requires expected HTTPS host, protects sessions and separ
  assert(page.h['content-security-policy'].includes("script-src 'sha256-"+createHash('sha256').update(script).digest('base64')+"'"));
  assert(!page.body.includes('src="/app.js"')&&!page.body.includes(password));
  assert.equal(page.body,(await request('/index.html')).body);
- for(let i=0;i<8;i++)assert.equal((await request('/api/login',{},{password:'qa-invalid'})).code,401);
+ for(let i=0;i<8;i++)assert.equal((await request('/api/login',{},{username:'test-owner',password:'qa-invalid'})).code,401);
  assert.equal((await request('/api/login',{},{username:'test-owner',password})).code,429);
  const auth=await request('/api/login',{'cf-connecting-ip':'192.0.2.2'},{username:'test-owner',password});assert.equal(auth.code,200);
  const session=auth.h['set-cookie'][0];assert.match(session,/^__Host-dm=.*HttpOnly; Path=\/; SameSite=Strict; Max-Age=43200; Secure/);
@@ -63,7 +63,8 @@ test('a failed metadata transaction leaves no uploaded audio on disk',async t=>{
  const port=await listen(t,buildServer({username:'test-owner',folder,password})),origin='http://127.0.0.1:'+port,headers={origin,'x-donson':'1','content-type':'application/json'};
  const login=await fetch(origin+'/api/login',{method:'POST',headers,body:JSON.stringify({username:'test-owner',password})});
  const cookie=login.headers.get('set-cookie').split(';')[0];
- await mkdir(join(folder,'library.json.new'));
+ // Block the final destination, regardless of how temporary files are named.
+ await mkdir(join(folder,'library.json'));
  const r=await fetch(origin+'/api/upload?title=Example&ext=mp3',{method:'POST',headers:{...headers,cookie},body:await readFile('starter/audio/morning.mp3')});
  assert.equal(r.status,500);assert.deepEqual(await readdir(join(folder,'files')),[]);
 });
