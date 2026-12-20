@@ -49,7 +49,10 @@ const origin=await serve(buildServer({folder,username:'listener',password,upstre
 const page=await browser.newPage({viewport:{width:1280,height:780},reducedMotion:'reduce'});
 const errors=[];page.on('pageerror',e=>errors.push(e.name));page.setDefaultTimeout(14000);
 const click=q=>page.locator(q).first().click();
-const change=q=>page.locator('[data-pref=quality]').selectOption(q);
+const change=async q=>{
+ await click('[data-pref=quality]');
+ await click('[data-do="tier:'+q+'"]');
+};
 const state=()=>page.locator('audio').evaluate(a=>({paused:a.paused,time:a.currentTime,tier:new URL(a.src).searchParams.get('quality')}));
 try{
  if(engine==='chromium')await page.addInitScript(()=>{
@@ -122,7 +125,7 @@ try{
  await click('[data-do="tier:high"]');
  assert.match(await page.locator('.qualityBadge').textContent(),/高品质/);
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>41&&a.src.includes('quality=high')&&!a.seeking});
- assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
+ assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'lossless');
  console.log(engine,'rapid paused changes and temporary playback switch passed');
  await page.goto(origin+'/#settings/accounts',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#login');await page.fill('[name=username]','listener');await page.fill('[name=password]',password);
@@ -139,11 +142,11 @@ try{
  await page.waitForSelector('[data-do="unlink:netease"]',{state:'detached'});
  assert(!bindings.netease);
  await click('[data-do="tab:playback"]');
- assert.equal(await page.locator('[data-pref=quality]').inputValue(),'high');
+ assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
  await click('.profile');await click('[data-do=logout]');
  await page.waitForSelector('[aria-label="登录"]');
  await click('#account [data-do=preferences]');
- assert.equal(await page.locator('[data-pref=quality]').inputValue(),'lossless');
+ assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'lossless');
  assert.equal(await page.locator('[data-do="tab:accounts"]').count(),0);
  assert.deepEqual(errors,[]);console.log(engine,'deep link, mock QR success, failed quality probe, unlink and per-role preferences passed');
 }catch(e){

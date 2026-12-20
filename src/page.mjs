@@ -31,7 +31,7 @@ function encoding(header){
 // bootstrap. No account, session or private metadata is inserted into HTML.
 export function buildPage(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
-  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
+  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css'),read('player.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
   const sheet='<link rel="stylesheet" href="/style.css">';
   const entry='<script type="module" src="/app.js"></script>';
@@ -40,10 +40,11 @@ export function buildPage(root,urls){
   const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
   const script='const artworkURLs='+JSON.stringify(urls)+';\n'+rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
     .replace('// settings module',()=>read('settings.js'))
+    .replace('// stage module',()=>read('player.js'))
     .replace('// personal module',()=>read('personal.js'))
     .replace('// cover module',()=>read('covers.js'))
     .replace('// discovery module',()=>read('discover.js'));
-  if(!['hydratePreferences','discoveryRender','musicBatch'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
+  if(!['hydratePreferences','discoveryRender','musicBatch','stageArt'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
   const phone='(max-width:760px)',wide='(width > 760px)',dense='(min-resolution:1.5dppx)';
   const highDesktop='(min-width:1700px), '+wide+' and '+dense;

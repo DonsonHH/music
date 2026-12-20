@@ -52,7 +52,7 @@ async function run(width,height){
   assert.equal(new URL(p.url()).hash,'#settings');
   assert.equal(await p.locator('[data-do="tab:accounts"]').count(),0);
   assert.equal((await ctx.request.post(url+'/api/platform',{headers:{Origin:url,'X-Donson':'1'},data:{action:'bindings'}})).status(),401);
-  await prefs('quality').selectOption('lossless');await prefs('priority').selectOption('qq');
+  await prefs('quality').click();await p.waitForSelector('#qualityLevel',{timeout:2000});await button('tier:lossless');await prefs('priority').selectOption('qq');
   await prefs('fallback').uncheck();await prefs('sleep').selectOption('end');
   await p.waitForFunction(()=>document.querySelector('.prefHead [data-stream-info]').innerText.includes('kbps'));
   await shot('playback');
@@ -65,7 +65,7 @@ async function run(width,height){
   await checkWidth();await shot('appearance');
   assert(await p.locator('body').evaluate(el=>el.classList.contains('light')&&el.classList.contains('still')));
   await p.reload({waitUntil:'domcontentloaded',timeout:60000});await p.waitForSelector('.lyricSample');await settings();
-  assert.equal(await prefs('quality').inputValue(),'lossless');assert(!await prefs('fallback').isChecked());
+  assert.equal(await prefs('quality').getAttribute('value'),'lossless');assert(!await prefs('fallback').isChecked());
   assert.equal(await prefs('priority').inputValue(),'qq');
   await button('tab:appearance');assert.equal(await prefs('offset').inputValue(),'1.2');
   await button('resetPrefs');await button('tab:playback');await button('resetPrefs');

@@ -1,0 +1,195 @@
+// Both views keep the same audio element, queue and transport controls.
+const compactStage=matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 579px)');
+const stageUI=$('stage'),sleeve=$('sleeve'),wash=$('artWash');
+let edgeDrag=null,pull=null;
+const portrait=()=>compactStage.matches;
+function updateLyricButton(){
+  const button=$('tools').querySelector('[data-do="lyricView"]');
+  if(!button)return;
+  const focus=!stageUI.hidden&&stageUI.classList.contains('alternate');
+  const showLyrics=stageUI.hidden||(portrait()?!focus:focus);
+  button.innerHTML=icon(showLyrics?'lyrics':'artwork',21);
+  button.title=stageUI.hidden?'沉浸歌词':showLyrics?'展开歌词':'大封面';
+  button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-pressed',String(!showLyrics));
+}
+function toggleLyrics(){
+  if(!current)return;
+  if(stageUI.hidden){stage(true,portrait());return}
+  stageUI.classList.toggle('alternate');
+  updateLyricButton();
+  syncLyrics(true);
+}
+function stage(show,alternate=false){
+  if(show&&!current)return;
+  closePanels();
+  stageUI.hidden=!show;$('shell').inert=show;
+  document.body.classList.toggle('immersive',show);
+  stageUI.classList.toggle('alternate',show&&alternate);
+  updateLyricButton();
+  if(show){
+    $('notice').hidden=true;
+    stageArt();loadLyrics();
+    stageUI.querySelector('[data-do="collapse"]').focus({preventScroll:true});
+  }else{
+    edgeDrag=null;pull=null;clearTimeout(resumeScroll);
+    stageUI.style.removeProperty('--pull');
+    stageUI.classList.remove('pulling');
+    if(!prefs.dockLyrics)clearLyrics();
+    sleeve.replaceChildren();
+    wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
+    $('now').querySelector('button')?.focus({preventScroll:true});
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  }
+}
+function stageArt(){
+  const t=current;if(!t)return;
+  // Repainting a heart or changing volume must not reload large provider art.
+  if(sleeve.querySelector('.jacket')?.dataset.song!==t.id){
+    edgeDrag=null;
+    sleeve.innerHTML=`<div class="jacket" data-song="${esc(t.id)}">
+      <button class="bigCover" data-do="toggle" aria-label="播放或暂停">${picture(t,'sleeve')}</button>
+      <svg viewBox="0 0 100 100" class="edgeSeek" role="slider" tabindex="0" aria-label="封面播放进度" aria-valuemin="0" aria-valuenow="0">
+        <path class="edgePath" d="M6 0 H94 A6 6 0 0 1 100 6 V94 A6 6 0 0 1 94 100 H6 A6 6 0 0 1 0 94 V6 A6 6 0 0 1 6 0Z" pathLength="1"/>
+        <circle class="edgeDot" r="1.35" cx="6" cy="0"/>
+      </svg><output class="edgeTime" hidden></output></div><div class="stageMeta"></div>`;
+    const img=sleeve.querySelector('img');
+    const draw=()=>{
+      if(!img.isConnected||!img.naturalWidth)return;
+      const ctx=wash.getContext('2d',{willReadFrequently:true});
+      if(!ctx)return;
+      ctx.drawImage(img,0,0,14,14);
+      const pixels=ctx.getImageData(0,0,14,14).data;
+      const colors=[31,78,149].map(i=>'rgb('+[...pixels.slice(i*4,i*4+3)].join(',')+')');
+      applyColors(palette[t.id]||colors);
+    };
+    wash.getContext('2d')?.clearRect(0,0,14,14);
+    applyColors(palette[t.id]||palette.evening);
+    if(img.complete&&img.naturalWidth)draw();else img.addEventListener('load',draw);
+    const edge=sleeve.querySelector('.edgeSeek');
+    const hit=edge.querySelector('path').cloneNode();
+    hit.setAttribute('class','edgeHit');edge.append(hit);
+    edge.addEventListener('keydown',edgeKey);
+    edge.addEventListener('pointerdown',beginEdge);
+    edge.addEventListener('pointermove',moveEdge);
+    edge.addEventListener('pointerup',endEdge);
+    edge.addEventListener('lostpointercapture',cancelEdge);
+    edge.addEventListener('pointercancel',cancelEdge);
+  }
+  sleeve.querySelector('.stageMeta').innerHTML=`<div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.album?' · '+esc(t.album):''}</small></div>
+    ${heart(t.id)}${btn('more:'+t.id,'更多操作','more',24)}`;
+  progress();
+}
+function applyColors(colors){
+  colors.forEach((color,index)=>stageUI.style.setProperty('--c'+index,color));
+}
+function trackLength(){
+  return Number.isFinite(audio.duration)&&audio.getAttribute('src')?audio.duration:current?.duration||0;
+}
+function paintEdge(position,duration){
+  const edge=sleeve.querySelector('.edgeSeek');
+  if(!edge)return;
+  const value=edgeDrag?edgeDrag.ratio:duration?Math.min(1,Math.max(0,position/duration)):0;
+  const path=edge.querySelector('path'),dot=edge.querySelector('circle');
+  const point=path.getPointAtLength(path.getTotalLength()*value);
+  path.style.strokeDashoffset=String(1-value);
+  dot.setAttribute('cx',point.x);dot.setAttribute('cy',point.y);
+  edge.setAttribute('aria-valuenow',Math.round(value*100));
+  edge.setAttribute('aria-valuetext',fmt(duration*value)+' / '+fmt(duration));
+  edge.setAttribute('aria-disabled',String(!duration));
+}
+function edgeKey(e){
+  const total=trackLength(),pos=playbackPosition();
+  const key={ArrowUp:pos+5,ArrowRight:pos+5,ArrowLeft:pos-5,ArrowDown:pos-5,Home:0,End:total};
+  if(!Object.hasOwn(key,e.key))return;
+  e.preventDefault();e.stopPropagation();
+  if(total)seekElapsed(Math.max(0,Math.min(key[e.key],total)));
+}
+function seekElapsed(seconds){
+  if(!audio.getAttribute('src'))play(current.id);
+  scrollUntil=0;requestSeek(seconds);progress();
+}
+function beginEdge(e){
+  if(!e.isPrimary||e.button!==0||!trackLength())return;
+  e.stopPropagation();e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  edgeDrag={pointer:e.pointerId,rect:e.currentTarget.getBoundingClientRect(),ratio:0};
+  moveEdge(e);
+}
+function moveEdge(e){
+  if(edgeDrag?.pointer!==e.pointerId)return;
+  const rect=edgeDrag.rect,clamp=n=>Math.max(0,Math.min(1,n));
+  const x=clamp((e.clientX-rect.left)/rect.width),y=clamp((e.clientY-rect.top)/rect.height);
+  const sides=[y,1-x,1-y,x],side=sides.indexOf(Math.min(...sides));
+  // Project the pointer onto the same rounded path used for playback.
+  // Its start is six percent in from the upper-left corner.
+  const along=[x,y,1-x,1-y][side],quarter=88+3*Math.PI;
+  const straight=Math.min(88,Math.max(0,along*100-6));
+  const corner=along>.94?6*Math.atan2(along-.94,Math.max(0,.06-sides[side])):0;
+  const leading=along<.06?6*Math.atan2(.06-along,Math.max(0,.06-sides[side])):0;
+  const position=side*quarter+straight+corner-leading;
+  edgeDrag.ratio=position<0?0:Math.min(1,position/(4*quarter));
+  const text=sleeve.querySelector('.edgeTime');
+  text.hidden=false;text.textContent=fmt(trackLength()*edgeDrag.ratio);
+  paintEdge(0,trackLength());
+}
+function endEdge(e){
+  if(edgeDrag?.pointer!==e.pointerId)return;
+  moveEdge(e);
+  const time=trackLength()*edgeDrag.ratio;
+  cancelEdge(e);seekElapsed(time);
+}
+function cancelEdge(e){
+  if(edgeDrag?.pointer!==e.pointerId)return;
+  edgeDrag=null;sleeve.querySelector('.edgeTime').hidden=true;progress();
+}
+compactStage.addEventListener('change',()=>{
+  stageUI.classList.remove('alternate');updateLyricButton();
+});
+const stageObserver=new ResizeObserver(()=>{if(!stageUI.hidden)syncLyrics(true)});
+stageObserver.observe($('verses'));
+// The top handle can be dragged without stealing touches from lyrics or controls.
+const stageTop=stageUI.querySelector('.stageTop');
+stageTop.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('button'))return;
+  pull={y:e.clientY,pointer:e.pointerId};
+  stageTop.setPointerCapture(e.pointerId);
+  stageUI.classList.add('pulling');
+});
+stageTop.addEventListener('pointermove',e=>{
+  if(e.pointerId!==pull?.pointer)return;
+  stageUI.style.setProperty('--pull',Math.min(160,Math.max(0,e.clientY-pull.y))+'px');
+});
+function releaseStage(e){
+  if(e.pointerId!==pull?.pointer)return;
+  const close=e.type==='pointerup'&&e.clientY-pull.y>65;
+  stageUI.classList.remove('pulling');stageUI.style.removeProperty('--pull');pull=null;
+  if(close)stage(false);
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])stageTop.addEventListener(event,releaseStage);
+
+// A horizontal flick belongs to the cover, never to the perimeter or lyrics.
+function bindSkipGesture(surface){
+  let gesture;
+  surface.addEventListener('touchstart',e=>{
+    const target=e.target.closest('.open,.bigCover');
+    const t=e.touches[0];
+    gesture=e.touches.length===1&&target?{target,x:t.clientX,y:t.clientY,key:playKey}:null;
+  },{passive:true});
+  surface.addEventListener('touchmove',e=>{
+    if(!gesture||e.touches.length!==1)return;
+    const dx=Math.abs(e.touches[0].clientX-gesture.x),dy=Math.abs(e.touches[0].clientY-gesture.y);
+    if(dx>12&&dx>dy*1.8&&e.cancelable)e.preventDefault();
+  },{passive:false});
+  surface.addEventListener('touchcancel',()=>{gesture=null},{passive:true});
+  surface.addEventListener('touchend',e=>{
+    const start=gesture;gesture=null;
+    if(!start||start.key!==playKey||!start.target.isConnected||e.touches.length)return;
+    const finger=e.changedTouches[0],dx=finger.clientX-start.x,dy=finger.clientY-start.y;
+    if(Math.abs(dx)<48||Math.abs(dx)<Math.abs(dy)*1.8)return;
+    if(e.cancelable)e.preventDefault();
+    step(dx<0?1:-1);
+  },{passive:false});
+}
+bindSkipGesture($('now'));
+bindSkipGesture(sleeve);

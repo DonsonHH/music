@@ -80,6 +80,7 @@ node test/discover-browser.mjs
 node test/members-browser.mjs
 node test/delivery-browser.mjs
 node test/audit-browser.mjs
+node test/player-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
@@ -87,3 +88,5 @@ node test/audit-browser.mjs
 `review-browser.mjs` 使用本地模拟音源，不需要外部账号。它会延迟首个音质响应，验证连续切档、暂停续播、授权回执、音质查询失败后的断开入口和偏好隔离。若只需复查这些路径，可以单独运行它。`catalog-memory.mjs` 使用大页面和少量记录的模拟数据，检查短字符串是否导致整页内容继续留在内存中。
 
 生产排查时请保留原有绑定。授权回执中断时站点会复核服务器上的凭据，如检测到未确认的变更则尝试恢复原绑定。如果平台服务仍然离线，页面会提示无法确认，请在连接恢复后打开「音乐平台」检查。不要仅根据一次音质检查失败重新扫码。
+
+播放器回归通过本地模拟音源测试拖动预览、单曲切档、实际格式、封面进度、歌词定位、队列和键盘。Chromium 另用触摸事件测试滑动切歌、轻触展开和滑杆提交。使用环境变量 WIDTHS 指定逗号分隔的宽度，例如 `1440,390,320,844`。测试截图仅写入本机 .cache。

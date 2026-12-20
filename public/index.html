@@ -28,11 +28,15 @@
 </div>
 </div>
 <section id="stage" aria-label="沉浸播放" hidden>
-  <div class="aurora"><i></i><i></i><i></i></div>
-  <div class="stageTop"><button class="ic" data-do="collapse" aria-label="收起播放器" data-icon="down"></button><button data-do="quality" class="stageQuality"><span id="stageLabel">正在播放</span><small data-stream-info></small></button><button class="ic" data-do="expand" aria-label="切换全屏" data-icon="expand"></button></div>
+  <div class="aurora" aria-hidden="true"><canvas width="14" height="14" id="artWash"></canvas><i></i><i></i><i></i></div>
+  <div class="stageTop">
+    <button class="ic" data-do="collapse" aria-label="收起播放器" data-icon="down"></button>
+    <div id="grabber" aria-hidden="true"></div>
+    <button class="ic" data-do="expand" aria-label="切换全屏" data-icon="expand"></button>
+  </div>
   <div class="scene"><div class="sleeve" id="sleeve"></div><div id="verses" tabindex="0" aria-label="歌词"></div></div>
 </section>
-<footer id="player">
+<footer id="player" aria-label="音乐播放器">
   <div id="now"></div>
   <div class="transport">
     <div id="controls"></div>
@@ -40,7 +44,7 @@
   </div>
   <div id="tools"></div>
 </footer>
-<section id="qualityMenu" aria-label="选择音质" hidden></section>
+<section id="qualityMenu" role="group" aria-label="选择音质" hidden></section>
 <aside id="queue" hidden></aside>
 <dialog id="modal"></dialog>
 <div id="notice" role="status" hidden></div>
