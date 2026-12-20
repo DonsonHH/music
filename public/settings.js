@@ -1,6 +1,6 @@
 const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
-const qrNames=['qq','netease','kugou','bilibili'];
+const qrNames=['qq','netease','kugou','bilibili','soda'];
 const prefsDefault={quality:'high',fallback:true,clean:true,short:true,priority:'auto',theme:'system',font:100,offset:0,motion:85};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
@@ -242,7 +242,7 @@ function resetPreferences(){
 const loginNames={...platformNames,qq_wx:'QQ 音乐 · 微信扫码'};
 function accountRows(){
   if(!owner)return '';
-  const lines=[...qrNames,'soda','spotify','kuwo','migu','joox','qianqian','jamendo','fivesing'].map(src=>{
+  const lines=[...qrNames,'spotify','kuwo','migu','joox','qianqian','jamendo','fivesing'].map(src=>{
     const data=platformData[src];
     const state=!data?'待检查':!data.bound?'未连接':data.expired?'授权已失效':data.warning?'需要复核':data.checked?'已保存授权':'已保存 · 待检查';
     const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
@@ -283,12 +283,15 @@ function connectSource(source){
   if(!qrNames.includes(source))return manualAuth(source);
   if(source==='qq'){
     popup('连接 QQ 音乐',option('qr:qq','使用手机 QQ 扫码','music')+option('qr:qq_wx','使用微信扫码','disc'));
+  }else if(source==='soda'){
+    popup('连接汽水音乐',option('qr:soda','汽水音乐扫码','music')+option('manual:soda','填写个人 Cookie','lock')+
+      '<p class="prefHint">部分会员歌曲可能只提供试听。</p>');
   }else startQR(source);
 }
 async function startQR(source){
   if(!owner)return;
   disposeQR();
-  const scanWith={qq:'手机 QQ',qq_wx:'微信',netease:'网易云音乐',kugou:'酷狗音乐',bilibili:'哔哩哔哩'}[source];
+  const scanWith={qq:'手机 QQ',qq_wx:'微信',netease:'网易云音乐',kugou:'酷狗音乐',bilibili:'哔哩哔哩',soda:'汽水音乐'}[source];
   popup(loginNames[source],`<div class="qrBody"><div id="qrFrame"><span class="spin"></span></div><p id="qrText" role="status">正在获取二维码…</p><button data-do="qr:${source}" id="qrAgain" class="pill" hidden>刷新二维码</button></div>`);
   const item=qrState={source};
   const valid=()=>qrState===item&&modal.open&&owner&&!leaving;
@@ -308,6 +311,12 @@ async function startQR(source){
         platformData[key]={bound:true,checked:false};
         item.id=null;disposeQR();modal.close();toast('授权成功');
         save('platformChange',Date.now());refreshAccounts(true);return;
+      }
+      if(r.status==='verification'&&source==='soda'){
+        item.id=null;disposeQR();
+        popup('需要短信验证','<p>请在汽水音乐官方应用完成验证后重新扫码，也可使用个人 Cookie。</p>'+
+          option('qr:soda','重新扫码','music')+option('manual:soda','填写个人 Cookie','lock'));
+        return;
       }
       if(r.status==='expired'||r.status==='failed')return finish(r.status==='expired'?'二维码已过期':'授权未完成，请重试');
       $('qrText').textContent=r.status==='scanned'?'已扫码，请在手机上确认':'请用'+scanWith+'扫描二维码';

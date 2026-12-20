@@ -13,7 +13,8 @@ import signal
 import stat
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+# Keep the release symlink until each launch. Resolve both mounts together.
+ROOT = Path(__file__).absolute().parents[1]
 STATE = Path(os.environ.get('STATE_DIRECTORY', '/var/lib/donson-music-members'))
 RUNTIME = Path(os.environ.get('RUNTIME_DIRECTORY', '/run/donson-music-members'))
 LABEL = 'donson-music.member=1'
@@ -56,12 +57,34 @@ class Runtime:
         self.requests = set()
         self.stopping = False
 
-    async def stop(self, key):
-        code, _ = await docker('stop', '-t', '4', PREFIX + key, timeout=9)
+    async def retire(self, key, *, uncertain=False):
+        if not ID.fullmatch(key):
+            raise ValueError('Invalid resolver ID')
+        code = 0
+        if uncertain:
+            status, names = await docker('ps', '-a', '--filter', 'label=' + LABEL, '--format', '{{.Names}}')
+            if status:
+                raise OSError('Cannot inventory resolvers')
+        if not uncertain or PREFIX + key in names.splitlines():
+            code, _ = await docker('stop', '-t', '4', PREFIX + key, timeout=9)
         if code:
             status, names = await docker('ps', '-a', '--filter', 'label=' + LABEL, '--format', '{{.Names}}')
             if status or PREFIX + key in names.splitlines():
                 raise OSError('Could not retire resolver')
+        bridge = RUNTIME / 'work' / key
+        # Only remove our socket and an empty runtime directory. Never walk
+        # member-controlled trees or touch the persistent authorization store.
+        if bridge.exists() and stat.S_ISDIR(bridge.lstat().st_mode):
+            path = bridge / 'resolver.sock'
+            if not path.is_symlink() and path.is_socket():
+                path.unlink(missing_ok=True)
+            try:
+                bridge.rmdir()
+            except OSError:
+                pass
+
+    async def stop(self, key):
+        await self.retire(key)
         self.active.pop(key, None)
 
     async def cleanup(self):
@@ -80,6 +103,7 @@ class Runtime:
             path.unlink()
         if path.is_symlink() or path.exists():
             raise OSError('Invalid resolver socket')
+        release = ROOT.resolve(strict=True)
         result, _ = await docker(
             'run', '--detach', '--rm', '--pull', 'never', '--label', LABEL, '--name', PREFIX + key,
             '--network', 'bridge', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -87,8 +111,8 @@ class Runtime:
             '--pids-limit', '72', '--memory', '240m', '--cpus', '0.65',
             '--user', f'{self.uid}:{self.gid}', '--workdir', '/state',
             '--env', 'HOME=/state', '--env', 'GOMAXPROCS=2', '--env', 'GOMEMLIMIT=110MiB',
-            '--volume', f'{ROOT}/bin/music-dl:/usr/local/bin/music-dl:ro',
-            '--volume', f'{ROOT}/deploy/private_bridge.py:/app/bridge.py:ro',
+            '--volume', f'{release}/bin/music-dl:/usr/local/bin/music-dl:ro',
+            '--volume', f'{release}/deploy/private_bridge.py:/app/bridge.py:ro',
             '--volume', f'{state}:/state:rw', '--volume', f'{bridge}:/bridge:rw',
             self.image, 'python3', '-IB', '/app/bridge.py')
         if result:
@@ -101,7 +125,15 @@ class Runtime:
 
     async def launch(self, key, bridge):
         async with self.start_slots:
-            await self.start(key, bridge)
+            try:
+                await self.start(key, bridge)
+            except (OSError, asyncio.TimeoutError, asyncio.CancelledError):
+                # A detached run may succeed even when its response is lost.
+                # Finish retiring this launch before another can use its name.
+                await self.retire(key, uncertain=True)
+                if self.active.get(key, {}).get('ready') is asyncio.current_task():
+                    self.active.pop(key)
+                raise
 
     async def acquire(self, key):
         async with self.lock:
@@ -123,6 +155,8 @@ class Runtime:
                 # account share its launch, other accounts can proceed in parallel.
                 entry = {'ready': asyncio.create_task(self.launch(key, bridge)),
                          'users': 0, 'last': time.monotonic(), 'failed': False}
+                # A launch can finish after every caller has disconnected.
+                entry['ready'].add_done_callback(lambda task: None if task.cancelled() else task.exception())
                 self.active[key] = entry
             entry['users'] += 1
         try:
@@ -130,9 +164,15 @@ class Runtime:
             if not path.is_socket() or path.is_symlink():
                 raise OSError('Invalid resolver socket')
             return await asyncio.open_unix_connection(path)
-        except BaseException:
+        except BaseException as exc:
             entry['users'] -= 1
-            entry['failed'] = True
+            entry['last'] = time.monotonic()
+            ready = entry['ready']
+            if ready.done() and (ready.cancelled() or ready.exception() is not None):
+                entry['failed'] = True
+            elif isinstance(exc, (ConnectionRefusedError, FileNotFoundError)) or (
+                    isinstance(exc, OSError) and (not path.is_socket() or path.is_symlink())):
+                entry['failed'] = True
             raise
 
     async def reap(self):
@@ -158,10 +198,18 @@ class Runtime:
             key = lead[:32].decode('ascii')
             incoming, remote = await self.acquire(key)
             pipes = [asyncio.create_task(pipe(reader, remote)), asyncio.create_task(pipe(incoming, writer, timeout=90))]
-            await asyncio.wait(pipes, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(pipes, return_when=asyncio.FIRST_COMPLETED)
+            if pipes[1] not in done:
+                pipes[0].result()
+                remote.write_eof()
+                await pipes[1]
         except (OSError, asyncio.IncompleteReadError, asyncio.TimeoutError):
             if remote is None:
                 writer.write(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                try:
+                    await asyncio.wait_for(writer.drain(), 2)
+                except (OSError, asyncio.TimeoutError):
+                    pass
         finally:
             for job in pipes:
                 job.cancel()

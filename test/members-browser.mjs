@@ -41,6 +41,9 @@ function provider(){
       return res.end(JSON.stringify(bindings));
     }
     if(action==='settings')return res.end('{}');
+    if(action==='qr_login/soda')return res.end(JSON.stringify(req.method==='POST'?
+      {key:'mock-soda',url:'https://bff-pc.qishui.com/light/invoke/scan_login?token=mock'}:
+      {status:'scanned',extra:{need_sms:'true'}}));
     if(action==='search'){
       if(!p.getAll('sources').includes('netease'))return res.end('没有找到');
       if(p.get('type')==='album')return res.end(collection(3,'netease','album'));
@@ -185,6 +188,12 @@ async function exercise(width,height){
     assert(!(await p.locator('body').innerText()).includes('sample-secret'));
     await action('unlink:spotify');await action('disconnect:spotify');
     await p.waitForSelector('[data-do="unlink:spotify"]',{state:'detached'});
+    await action('connect:spotify');await p.fill('[name=accessToken]','mock-access');
+    await click('#grantSource button');await p.waitForSelector('[data-do="unlink:spotify"]');
+    await action('connect:soda');await action('qr:soda');await p.waitForSelector('#qrFrame img');
+    await p.waitForSelector('#modal h2:has-text("需要短信验证")');
+    await action('manual:soda');await p.fill('[name=authorization]','sample=fixture');
+    await click('#grantSource button');await p.waitForSelector('[data-do="unlink:soda"]');
     await click('.profile');await action('logout');await p.waitForSelector('.hero');
     assert(!(await p.locator('body').innerText()).includes('夏日来信'));
     assert.deepEqual(errors,[]);console.log(engine,width,'passed');
