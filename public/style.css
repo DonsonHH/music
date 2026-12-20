@@ -84,12 +84,14 @@ main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .sub{padding-top:18px}.subhead{justify-content:flex-start;gap:24px;margin-bottom:24px}
 .subhead img{width:130px;height:130px;object-fit:cover;border-radius:15px}.subhead>div{min-width:0}
 .subhead h1{font-size:34px;margin-bottom:5px}
+.listTitle{display:flex;align-items:center;gap:8px}.listTitle .ic{flex:none}
 .subactions{gap:12px;flex-wrap:wrap;margin-bottom:15px}
 .empty{color:var(--muted);text-align:center;margin:70px auto}
 #player{position:fixed;bottom:0;left:0;right:0;border-top:1px solid var(--line);height:var(--bar);background:var(--footer);z-index:8;display:grid;grid-template-columns:1fr minmax(340px,37vw) 1fr;align-items:center;padding:0 clamp(20px,2.25vw,45px);gap:26px;box-shadow:0 -5px 25px #00000009;backdrop-filter:blur(26px)}
 #now{gap:15px;min-width:0}.open{gap:14px;min-width:0;justify-content:flex-start}
 .mini{display:grid;place-items:center;position:relative}
 .mini img{width:56px;height:56px;border-radius:9px;object-fit:cover}
+.mini img[data-cover-url]:not([src]),.rowPlay img[data-cover-url]:not([src]){background:linear-gradient(135deg,var(--surface),#8675b84d)}
 .mini svg{position:absolute;opacity:0;transform:translateY(5px);transition:.2s;color:white;filter:drop-shadow(0 1px 4px #000)}
 .open:hover .mini svg{opacity:1;transform:none}.open:hover img{filter:brightness(.75)}
 #controls{gap:clamp(12px,1.5vw,28px);justify-content:center}
@@ -112,6 +114,7 @@ dialog form,dialog label{display:grid;gap:12px}dialog label{font-size:14px;color
 dialog input{padding:11px;background:var(--surface);border-radius:9px;width:100%;color:var(--font)}
 dialog p{font-size:14px;margin:10px 0 20px;color:var(--muted)}
 dialog p.error{color:#ec7588;margin:8px 0 0}
+#downloadNote{position:sticky;top:0;background:var(--side);padding:8px 0;margin:0;color:var(--font)}
 #login{gap:18px;padding-top:6px}
 #login input{font-size:16px;color:var(--font);padding:12px 14px;border:1px solid var(--line)}
 #login input:focus{outline:2px solid var(--accent);outline-offset:1px}

@@ -120,17 +120,23 @@ async function musicBatch(action,selected,title='我的歌单'){
     if(!canDownload())throw Error('管理员已关闭下载');
     if(ids.length>40){
       pendingBatch={ids,title};
-      popup('分批下载',Array.from({length:Math.ceil(ids.length/40)},(_,i)=>
+      popup('分批下载','<p id="downloadNote" role="status" hidden></p>'+Array.from({length:Math.ceil(ids.length/40)},(_,i)=>
         option('downloadPart:'+i,'第 '+(i*40+1)+'–'+Math.min(ids.length,(i+1)*40)+' 首','download')).join(''));
       return;
     }
     closePanels();return startDownload(ids,title);
   }
 }
+function downloadNotice(text){
+  const note=modal.open&&$('downloadNote');
+  if(!note)return toast(text);
+  note.hidden=false;note.textContent=text;
+}
 async function startDownload(ids,name){
-  if(downloading)return toast('请等待当前下载完成');
+  if(downloading)return downloadNotice('请等待当前下载完成');
   downloading=true;
   try{
+    downloadNotice('正在准备下载…');
     const track=get(ids[0]);
     const params=new URLSearchParams({quality:ids.length===1&&current?.id===track.id?qualityFor():prefs.quality});
     const job=await request('download?'+params,{ids,name});
@@ -138,16 +144,20 @@ async function startDownload(ids,name){
     const a=document.createElement('a');
     a.download='';a.href='/api/download/'+job.key;
     document.body.append(a);a.click();a.remove();
-    toast(job.skipped?'已跳过 '+job.skipped+' 首未授权或试听曲目':'正在准备下载…');
+    if(job.skipped)downloadNotice('已跳过 '+job.skipped+' 首未授权或试听曲目');
     const timeout=Date.now()+16*60*1000;
     while(owner&&!leaving&&Date.now()<timeout){
       await new Promise(resolve=>setTimeout(resolve,1500));
       const result=await request('download-status/'+job.key);
       if(result.phase==='failed')throw Error('未取得完整文件，请检查平台授权或稍后重试');
       if(result.phase==='sent'){
-        toast('已发送 '+result.completed+' 首到浏览器'+(result.skipped?'，跳过 '+result.skipped+' 首':''));
+        downloadNotice('已发送 '+result.completed+' 首到浏览器'+(result.skipped?'，跳过 '+result.skipped+' 首':''));
         return;
       }
     }
+    if(!leaving)downloadNotice('下载状态已过期，请检查浏览器中的下载记录');
+  }catch(error){
+    if(!leaving)downloadNotice(error.status===403&&error.message.includes('平台')?
+      '下载整曲需要授权，请在设置的「音乐平台」中连接本人的平台账号':error.message);
   }finally{downloading=false}
 }
