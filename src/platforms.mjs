@@ -3,9 +3,9 @@ import qr from './vendor/qrcode.cjs';
 import {smallText} from './upstream.mjs';
 import {qualities} from './sources.mjs';
 
-const qrProviders=['qq','netease','kugou','bilibili'];
+const qrProviders=['qq','netease','kugou','bilibili','soda'];
 const manualProviders=['spotify','soda','kuwo','migu','joox','qianqian','fivesing','jamendo'];
-const providers=[...qrProviders,...manualProviders];
+const providers=[...new Set([...qrProviders,...manualProviders])];
 const methods=[...qrProviders,'qq_wx'];
 const providerOf=method=>method==='qq_wx'?'qq':method;
 const error=(status,message)=>{throw Object.assign(Error(message),{status})};
@@ -17,9 +17,14 @@ function validatedAuthorization(name,data){
     return value;
   };
   if(name==='spotify'){
-    const client_id=checked('clientId',256),client_secret=checked('clientSecret',512);
-    const value={client_id,client_secret};
+    const value={};
+    if(data.clientId)value.client_id=checked('clientId',256);
+    if(data.clientSecret)value.client_secret=checked('clientSecret',512);
     if(data.refreshToken)value.refresh_token=checked('refreshToken',4096);
+    if(data.accessToken)value.access_token=checked('accessToken',4096);
+    if((!value.client_id&&(value.refresh_token||value.client_secret))||
+       (!value.access_token&&!(value.client_id&&(value.refresh_token||value.client_secret))))
+      error(400,'请填写 Access Token，或填写 Client ID 以及 Refresh Token 或 Client Secret');
     if(data.market){
       value.market=checked('market',2).toUpperCase();
       if(!/^[A-Z]{2}$/.test(value.market))error(400,'请填写两位地区代码');
@@ -45,7 +50,8 @@ async function qrImage(data,source,signal){
     return 'data:'+type+';base64,'+Buffer.concat(chunks).toString('base64');
   }
   const url=new URL(data.url);
-  const allowed={bilibili:'passport.bilibili.com',netease:'music.163.com',kugou:'h5.kugou.com',qq_wx:'open.weixin.qq.com'};
+  const allowed={bilibili:'passport.bilibili.com',netease:'music.163.com',kugou:'h5.kugou.com',qq_wx:'open.weixin.qq.com',soda:'bff-pc.qishui.com'};
+  if(source==='soda'&&(url.protocol!=='https:'||url.pathname!=='/light/invoke/scan_login'))throw Error('Unexpected Soda login URL');
   if(!['https:','http:'].includes(url.protocol)||allowed[source]!==url.hostname||url.port||url.username||url.password||url.href.length>2048)throw Error('QR link');
   const code=qr(0,'M');code.addData(url.href);code.make();
   return code.createDataURL(6,24);
@@ -129,6 +135,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     try{
       if(action==='authorize'){
         const value=validatedAuthorization(name,data);
+        pending.delete(name);
         const before=(await credentials(signal))[name]||'';
         if(!valid())error(401,'登录已结束');
         const tx=AbortSignal.timeout(22000);
@@ -156,7 +163,8 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
         lastStart.set(sid,Date.now());pending.delete(name);
         const session=await api('qr_login/'+source,signal,{body:{}});
         if(typeof session.key!=='string'||!session.key||session.key.length>8192)throw Error('QR session');
-        const image=await qrImage(session,source,signal);
+        const image=await qrImage(source==='soda'&&session.extra?.scan_login_url?
+          {...session,url:session.extra.scan_login_url}:session,source,signal);
         if(!valid())error(401,'登录已结束');
         const expires=Math.min(Date.now()+180000,Number(session.expires_at)*1000||Infinity);
         const ticket=randomBytes(18).toString('base64url');
@@ -176,6 +184,11 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
         const tx=AbortSignal.timeout(52000);
         const result=await api('qr_login/'+source,tx,{query:{key:item.key},ms:40000});
         if(!current())error(404,'授权已取消');
+        if(source==='soda'&&result.status==='scanned'&&
+           [result.extra?.need_sms,result.extra?.need_sms_code].some(flag=>String(flag)==='true')){
+          pending.delete(name);
+          return {status:'verification'};
+        }
         if(['waiting','scanned'].includes(result.status))return {status:result.status};
         if(result.status==='success'){
           const after=(await credentials(tx))[name]||'';

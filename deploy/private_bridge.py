@@ -19,8 +19,13 @@ async def accept(client, out):
     try:
         incoming, remote = await asyncio.open_connection('127.0.0.1', 37784)
         tasks = [asyncio.create_task(pipe(client, remote)), asyncio.create_task(pipe(incoming, out))]
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    except OSError:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if tasks[1] not in done:
+            # Request EOF is a half-close. Keep the return path alive.
+            tasks[0].result()
+            remote.write_eof()
+            await tasks[1]
+    except (OSError, asyncio.TimeoutError):
         pass
     finally:
         for task in tasks:

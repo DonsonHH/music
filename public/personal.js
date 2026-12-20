@@ -16,7 +16,7 @@ const emailField=()=>`<label>邮箱<input name="email" required type="email" max
 const passwordField=(key,caption)=>`<label>${caption}<input name="${key}" required type="password" ${key==='currentPassword'?'autocomplete="current-password"':'autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 个字符"'}></label>`;
 function register(){
   if(!owner&&policy.registrationOpen)popup('创建账号',`<form id="register">
-    ${emailField()}<label>昵称<input name="name" autofocus maxlength="32" required autocomplete="nickname"></label>
+    ${emailField()}<label>昵称（可选）<input name="name" autofocus maxlength="32" autocomplete="nickname"></label>
     ${passwordField('password','密码')}<small>邮箱暂不验证，暂不支持邮件找回密码。</small>
     <button class="pill primary">创建并登录</button></form><button class="switchAuth link" data-do="account">已有账号，去登录</button>`);
 }
@@ -45,9 +45,11 @@ function editProfile(action){
 function manualAuth(source){
   if(!owner||!Object.hasOwn(platformNames,source))return;
   const spotify=source==='spotify';
-  const fields=spotify?`<label>Client ID<input required name="clientId" maxlength="256" autocomplete="off"></label>
-    <label>Client Secret<input required name="clientSecret" type="password" maxlength="512" autocomplete="off"></label>
+  const fields=spotify?`<label>Access Token<input name="accessToken" type="password" maxlength="4096" autocomplete="off"></label>
+    <small>可单独填写 Access Token，或用下方 Client ID 搭配 Refresh Token 或 Client Secret。</small>
+    <label>Client ID<input name="clientId" maxlength="256" autocomplete="off"></label>
     <label>Refresh Token（个人歌单）<input name="refreshToken" type="password" maxlength="4096" autocomplete="off"></label>
+    <label>Client Secret（PKCE 无需填写）<input name="clientSecret" type="password" maxlength="512" autocomplete="off"></label>
     <label>地区（可选）<input name="market" maxlength="2" placeholder="US" autocapitalize="characters"></label>`:
     `<label>个人 Cookie<input required type="password" name="authorization" maxlength="12000" autocomplete="off"></label>`;
   popup('连接'+platformNames[source],`<form id="grantSource" data-source="${source}" autocomplete="off">
