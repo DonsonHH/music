@@ -38,6 +38,9 @@ def pack(path,files):
  return digest(manifest)
 if __name__=='__main__':
  tag=datetime.date.today().strftime('%Y%m%d')+'-'+pack('release.tar.gz',files)[:10]
- pack('qa.tar.gz',{name:root/name for name in ('test/production.test.mjs','test/music.test.mjs','test/isolation.test.mjs','test/catalog.test.mjs','test/identity.test.mjs','test/profiles.test.mjs','test/catalog-memory.mjs','test/delivery.test.mjs')})
+ checks=['test/'+name+'.test.mjs' for name in 'production music isolation catalog identity profiles delivery music-adapter session-pool storage'.split()]
+ if set(checks)!={p.relative_to(root).as_posix() for p in (root/'test').glob('*.test.mjs')}:
+  raise ValueError('Update the QA allowlist before releasing')
+ pack('qa.tar.gz',{name:root/name for name in [*checks,'test/catalog-memory.mjs','test/bridges.py']})
  (out/'tag.txt').write_text(tag)
  print(tag,len(files),'files',digest((out/'release.tar.gz').read_bytes()))

@@ -53,6 +53,12 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 切换新版本前，备份整个数据目录及环境配置。确认没有老页面依赖失效资源，复测匿名列表、登录、拖动和退出。应用重启将结束现有会话。接入网络音源前请确认相关平台条款与公开播放权限。即使歌名、歌手相同，不同平台仍可能提供不同版本。
 
+## 单独发布网页服务
+
+三个音源单元独立管理，网页单元只声明 `Wants` 和 `After`。更新这四个单元后执行 `systemctl daemon-reload`，确认没有从属重启关系。仅网页有变动时单独重启 `donson-music.service`，核对匿名音源进程号与健康响应。访客解析器可能被其他应用复用，不能随网页一起停止。退回旧单元时，应先检查旧版的 `PartOf` 并采用不传播依赖的单服务操作。
+
+桥接程序有变更时应在空闲窗口单独重启站主容器与成员管理器。每次新建成员容器时，从当前发布目录一次性解析两个只读挂载路径。清理旧版本前先核对运行中容器和网页服务的实际挂载及运行目录。保留可回退的上一版本、匹配的服务单元和受限数据备份。回退程序时避免覆盖用户的新数据。
+
 ## 页面与封面交付
 
 匿名首页可以在不可共享缓存的 HTML 中携带当次公开精选。若浏览器带有登录态、从其他站点进入或公开列表过大，先请求本站曲库接口，私人数据始终不进入 HTML。支持的新版登录客户端会随登录成功响应取得自己的曲库，旧版仍能按原方式读取。不得对网页或 API 设置全站缓存规则。
@@ -63,6 +69,7 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 ```sh
 node --test test/*.test.mjs
+python3 -B test/bridges.py
 node --expose-gc test/catalog-memory.mjs
 npm install
 npx playwright install chromium
@@ -71,6 +78,8 @@ node test/settings-browser.mjs
 node test/review-browser.mjs
 node test/discover-browser.mjs
 node test/members-browser.mjs
+node test/delivery-browser.mjs
+node test/audit-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。

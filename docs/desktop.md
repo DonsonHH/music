@@ -13,7 +13,7 @@
 ## 首次配对
 
 1. 确认 Windows 已安装 OpenSSH、Node.js 22.16+ 和 PowerShell 7。先通过独立可信渠道核对目标服务器 SSH 主机公钥，确认已记录到当前用户的 `known_hosts`。
-2. 在仓库运行 `./desktop/install.ps1 -Server <SSH主机名> -Port 22 -PairOnly`。公钥位于 `%LOCALAPPDATA%\DonsonMusic\Admin\device_ed25519.pub`。只复制公钥到服务器。不要同步同目录的私钥。安装程序使用当前 Windows 账号的文件访问控制，单独固定服务器主机公钥。
+2. 在仓库运行 `./desktop/install.ps1 -Server <SSH主机名> -Port 22 -PairOnly`。公钥位于 `%USERPROFILE%\.donson-music\Admin\device_ed25519.pub`。只复制公钥到服务器。不要同步同目录的私钥。安装程序使用当前 Windows 账号的文件访问控制，单独固定服务器主机公钥。
 3. 在服务器创建系统用户 `dmusic-control` 和独立主组，锁定密码，使用 `/bin/sh` 和 `/var/lib/donson-music-control` 主目录。主目录与 `.ssh` 目录应归 `root:dmusic-control`，权限 0750。只允许 root 管理 `.ssh/authorized_keys`，归属 `root:dmusic-control`、权限 0640。每台授权设备对应一行，仅将示例末尾替换为实际 Ed25519 公钥。
 
 ```text
@@ -24,3 +24,9 @@ restrict,command="/usr/bin/python3 -IB /opt/donson-music/current/deploy/control.
 5. 运行 `./desktop/install.ps1 -Server <SSH主机名> -Port 22`。脚本只读检查通过后创建桌面快捷方式。更换 Node.js 位置后可用 `-NodePath` 指向新程序重新安装。也可单独运行 `node desktop/launch.mjs --verify`，仅输出账号数和策略。
 
 撤销设备时先从服务器移除对应的那一行管理公钥，随后清理该设备的本机配对目录。主机公钥发生变化时，请在核实服务器身份后更新固定记录。不要关闭主机密钥检查。
+
+## 迁移已有设备
+
+在原 Windows 账号下运行 `./desktop/install.ps1 -MigrateFrom <原配对目录> -NodePath <官方签名的node.exe>`。旧版配对通常位于 `%LOCALAPPDATA%\DonsonMusic\Admin`。打包应用可能把目录映射到包内的 LocalCache，使用实际存有四份文件的目录。迁移会逐项核验原有密钥、主机记录和配置，目标目录已有不同配对时会停止。原件保留。
+
+安装程序将官方签名的 Node.js 复制到个人目录 `%USERPROFILE%\.donson-music\Runtime`，不修改系统 PATH。之后应定期使用更新的官方 Node.js 重跑安装。网页源码和图标仍从本项目的 desktop 目录加载。更换快捷方式前会执行只读验证，并在个人目录保留 `shortcut-*.lnk` 备份。恢复旧快捷方式时也要保留原先的配对文件和运行时。不要在新目录文件损坏时自动选用另一套密钥。
