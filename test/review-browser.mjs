@@ -69,12 +69,25 @@ try{
  await click('#account [data-do=preferences]');
  await change('standard');
  await Promise.race([received.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing first rendition')),10000).unref())]);
+ // Model a delegated media backend that accepts the seek, then reports
+ // completion at zero. Preserve the real media events and subsequent seeks.
+ await page.locator('audio').evaluate(a=>{
+   const time=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+   Object.defineProperty(a,'currentTime',{configurable:true,get(){return time.get.call(this)},set(value){
+     if(value>40){
+       delete this.currentTime;
+       this.dataset.missedSeek='true';
+       time.set.call(this,0);
+     }else time.set.call(this,value);
+   }});
+ });
  await change('lossless');blocked.resolve();
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('lossless')&&a.readyState>=1&&!a.seeking});
  const early=await state();
  if(process.env.TRACE_MEDIA)console.log('first observable',early,JSON.stringify(await page.evaluate(()=>window.events)));
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
  const paused=await state();assert(paused.paused&&Math.abs(paused.time-before.time)<.25,JSON.stringify(paused));
+ assert.equal(await page.locator('audio').getAttribute('data-missed-seek'),'true');
  await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
  await click('.qualityBadge');
  assert.equal(await page.locator('dialog[open]').count(),0);

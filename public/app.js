@@ -238,17 +238,36 @@ function progress(){
   if(!$('stage').hidden)syncLyrics();
 }
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
+let seekRepair,seekRetries=0;
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
   return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
 }
 function requestSeek(position){
+  clearTimeout(seekRepair);seekRetries=0;
   resumePosition=Math.max(0,position);
-  if(audio.readyState>=1&&Number.isFinite(audio.duration)){
-    const target=Math.max(0,Math.min(resumePosition,audio.duration-.05));
-    audio.currentTime=target;
-    if(!audio.seeking){lastPosition=target;resumePosition=null}
+  applySeek();
+}
+function applySeek(){
+  if(resumePosition===null||audio.readyState<1||!Number.isFinite(audio.duration)||audio.error)return;
+  resumePosition=Math.min(resumePosition,Math.max(0,audio.duration-.05));
+  audio.currentTime=resumePosition;
+  if(!audio.seeking)finishSeek();
+}
+function finishSeek(){
+  if(audio.readyState<1||audio.seeking||audio.error)return;
+  clearTimeout(seekRepair);
+  // Some media backends complete the first seek after a quality switch at
+  // zero. Retain the requested position until the decoder has settled.
+  if(resumePosition>1&&audio.currentTime<.5&&seekRetries<2){
+    const key=playKey;
+    seekRepair=setTimeout(()=>{
+      if(key!==playKey||leaving||audio.seeking||resumePosition===null)return;
+      if(audio.currentTime<.5)applySeek();else finishSeek();
+    },++seekRetries*80);
+    return;
   }
+  lastPosition=audio.currentTime;resumePosition=null;progress();
 }
 function pauseAudio(){wantPlayback=false;audio.pause()}
 function loadRendition(src){
@@ -338,10 +357,7 @@ audio.onloadedmetadata=()=>{
   if(resumePosition!==null)requestSeek(resumePosition);
   updateStream();if(!wantPlayback)loadDetails();
 };
-audio.onseeked=()=>{
-  if(audio.readyState<1||audio.seeking||audio.error)return;
-  lastPosition=audio.currentTime;resumePosition=null;progress();
-};
+audio.onseeked=finishSeek;
 audio.onplay=audio.onpause=()=>{controlButtons();document.body.classList.toggle('playing',!audio.paused)};
 audio.onplaying=()=>{
   const t=current;
