@@ -30,9 +30,13 @@ const discovery=(()=>{
     if(routes.size>30)routes.delete(routes.keys().next().value);
     go(key);
   }
+  function preferred(section){
+    const choices=platforms[section];
+    return choices.includes(prefs.priority)?prefs.priority:choices[0];
+  }
   function browse(section,source){
     if(!Object.hasOwn(sections,section))return;
-    open({op:section,source:source||(section==='mine'||section==='charts'?'all':'netease')});
+    open({op:section,source:source||(section==='mine'||section==='charts'?'all':preferred(section))});
   }
   function nav(){
     if(!owner)return '';
@@ -63,10 +67,11 @@ const discovery=(()=>{
   });
   $('search').addEventListener('focusout',event=>{if(!$('search').contains(event.relatedTarget))hidePicker()});
   $('search').addEventListener('keydown',event=>{if(event.key==='Escape')hidePicker()});
+  const sharedLink=/https?:\/\/|\bspotify:(?:track|album|playlist):[a-z0-9]+/i;
   function search(text,kind=pickedType){
     if(!owner||!text)return;
     $('query').blur();hidePicker();
-    if(/https?:\/\//i.test(text))return open({op:'link',q:text.slice(0,2000)});
+    if(sharedLink.test(text))return open({op:'link',q:text.slice(0,2000)});
     const p=routes.get(view)?.params;
     const type=kind||p?.type||'song';
     open({op:'search',type,source:p?.op==='search'&&platforms[type].includes(p.source)?p.source:'all',q:text.slice(0,100)});
@@ -74,7 +79,7 @@ const discovery=(()=>{
   $('query').addEventListener('paste',event=>{
     if(!owner||leaving)return;
     const text=event.clipboardData?.getData('text/plain')?.trim();
-    if(!text||!/https?:\/\//i.test(text))return;
+    if(!text||!sharedLink.test(text))return;
     event.preventDefault();search(text);
   });
 
@@ -167,11 +172,11 @@ const discovery=(()=>{
     const first=esc(warnings[0]);
     const samples=!slot&&e.result?.filtered&&warnings.every(text=>text.includes('试听'));
     const control=samples?'showFilters':e.expired?'reopen':'retry'+(slot?':'+slot:'');
-    return `<div class="browseWarning" role="status">${warnings.length===1?`<span>${first}</span>`:`<details><summary>${first}等 ${warnings.length} 条提示</summary>${warnings.slice(1).map(w=>`<p>${esc(w)}</p>`).join('')}</details>`}<button class="link" data-do="browse:${control}">${samples?'调整筛选':e.expired?'刷新列表':'重试'}</button></div>`;
+    return `<div class="browseWarning" role="status">${warnings.length===1?`<span>${first}</span>`:`<details><summary>${first}等 ${warnings.length} 条提示</summary>${warnings.slice(1).map(w=>`<p>${esc(w)}</p>`).join('')}</details>`}<button class="link" data-do="browse:${control}">${samples?'调整筛选':e.expired?'刷新列表':'重试'}</button>${slot==='recommend'?link('alternate','换个平台'):''}</div>`;
   }
   function homeSection(e,slot,content){
     if(e.pending)return wait();
-    return content||issues(e,slot)||`<div class="browseConnect"><span>暂时没有推荐歌单</span>${link('open:recommend','换个平台')}</div>`;
+    return content||issues(e,slot)||`<div class="browseConnect"><span>暂时没有推荐歌单</span>${link('alternate','换个平台')}</div>`;
   }
   function emptyMine(e){
     const connected=e.result?.connected;
@@ -206,10 +211,9 @@ const discovery=(()=>{
     </section>`;
   }
   function homePage(){
-    const preferred=platforms.charts.includes(prefs.priority)?prefs.priority:'netease';
     if(!home)home={
-      mine:entry({op:'mine',source:'all'}),charts:entry({op:'charts',source:preferred}),
-      recommend:entry({op:'recommend',source:platforms.recommend.includes(preferred)?preferred:'netease'})
+      mine:entry({op:'mine',source:'all'}),charts:entry({op:'charts',source:preferred('charts')}),
+      recommend:entry({op:'recommend',source:preferred('recommend')})
     };
     for(const e of Object.values(home))ready(e);
     const mine=[...(home.mine.result?.items||[])],recs=home.recommend.result?.items||[];
@@ -376,6 +380,10 @@ const discovery=(()=>{
     if(!owner||leaving)return;
     const [,act,arg]=code.split(':'),e=active;
     if(act==='open')return browse(arg);
+    if(act==='alternate'&&home){
+      const choices=platforms.recommend;
+      return browse('recommend',choices[(choices.indexOf(home.recommend.params.source)+1)%choices.length]);
+    }
     if(act==='item')return openDetail(cards[Number(arg)]);
     if(act==='chart')return openDetail(home?.chart?.item);
     if(act==='featured'&&view==='home')return batch(home?.chart,'play');

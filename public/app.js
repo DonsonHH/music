@@ -99,6 +99,10 @@ async function refresh(initial){
   const data=initial||await request('library');
   if(leaving)return;
   if(owner&&(!data.owner||data.user?.id!==viewer?.id))return clearSession();
+  if(!loadedLibrary){
+    modal.removeEventListener('close',reloadUnavailable);
+    $('shell').inert=false;$('player').inert=false;
+  }
   const changed=owner!==data.owner;
   viewer=data.user;policy=data.policy;owner=data.owner;isAdmin=viewer?.role==='owner';
   if(changed){
@@ -191,7 +195,7 @@ function render(){
     title='“'+query+'”';
   }else visible=view==='likes'?songs(likes):view==='history'?songs(historyIds):mix?songs(mix.ids):list?songs(list.ids):[...library].reverse();
   const empty=view==='library'&&owner?'从搜索结果加入歌曲，或补录本地文件。':view==='likes'?'点一下爱心，把想再听的歌留在这里。':view==='history'?'听过的歌会出现在这里。':list?'从歌曲的更多菜单添加到这张歌单。':'没有找到匹配的歌曲';
-  $('content').innerHTML=`<section class="sub"><div class="subhead">${mix||list?picture({cover:mix?'/art/'+mix.thumb+'.webp':get(list.ids[0])?.cover||'/art/radio.webp'}):''}<div><h1>${esc(title)}</h1><small>${view==='search'?(owner?'曲库及在线音源':'公开精选')+' · ':''}${visible.length} 首</small></div></div>
+  $('content').innerHTML=`<section class="sub"><div class="subhead">${mix||list?picture({cover:mix?'/art/'+mix.thumb+'.webp':get(list.ids[0])?.cover||'/art/radio.webp'}):''}<div><div class="listTitle"><h1>${esc(title)}</h1>${list?btn('renameList','重命名歌单','edit',18):''}</div><small>${view==='search'?(owner?'曲库及在线音源':'公开精选')+' · ':''}${visible.length} 首</small></div></div>
     <div class="subactions">${visible.length?pill('all','播放全部','play','primary'):''}${owner&&view==='library'?pill('upload','本地补录','upload'):''}${canDownload()&&visible.length?pill('downloadVisible','下载','download'):''}${view==='history'&&visible.length?pill('clearHistory','清空记录','trash'):''}${list?pill('deleteList','删除歌单','trash'):''}</div>
     ${view==='search'&&loading?'<p class="empty">正在搜索各个音源…</p>':''}${view==='search'&&searchError?'<p class="empty">'+esc(searchError)+'</p>':''}
     ${visible.length?rows(visible):(view!=='search'||(!loading&&!searchError)?'<p class="empty">'+empty+'</p>':'')}</section>`;
@@ -257,6 +261,10 @@ function retryRendition(src){
   loadRendition(src);
   if(!$('stage').hidden)loadLyrics();
 }
+function setRetry(mode){
+  const params=new URLSearchParams(playParams);
+  params.set('retry',mode);playParams='?'+params;
+}
 function stopMedia(){
   playKey++;lyricKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';
   pauseAudio();audio.removeAttribute('src');audio.load();playingDetails=null;
@@ -265,12 +273,14 @@ function stopMedia(){
 }
 function play(id,group,opts={}){
   if(!get(id))return;
+  const retry=owner&&audio.error&&current?.id===id&&id.startsWith('s-');
   if(group)queue=[...new Set(group)].filter(x=>db.has(x));
   if(!queue.includes(id))queue.push(id);
   current=get(id);switched=false;failedOnce=false;playKey++;
   playingDetails=null;delegated=false;
   if(!opts.keepQuality)temporaryQuality='';
   playParams=mediaQuery(current);resumePosition=opts.position??null;lastPosition=resumePosition||0;
+  if(retry)setRetry('manual');
   wantPlayback=!opts.paused;
   loadRendition('/api/audio/'+id+playParams);
   player();if(view!=='settings')render();else updateStream();
@@ -309,8 +319,7 @@ async function skipSample(){
     try{
       const info=await request('active/'+track.id+playParams);
       if(key!==playKey)return;
-      const params=new URLSearchParams(playParams);
-      params.set('retry',info.source||track.source);playParams='?'+params;
+      setRetry(info.source||track.source);
       wantPlayback=resume;
       toast('当前来源只返回短试听，正在换源');
       retryRendition('/api/audio/'+track.id+playParams);return;
@@ -385,7 +394,7 @@ audio.onerror=async()=>{
   }
   if(owner&&current.id.startsWith('s-')&&prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
     failedOnce=true;delegated=false;
-    playParams+='&retry='+(failedSource||current.source);
+    setRetry(failedSource||current.source);
     retryRendition('/api/audio/'+current.id+playParams);return;
   }
   toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
@@ -508,25 +517,54 @@ async function like(id){
 async function updateList(data){
   if(owner){await request('lists',data);await refresh()}
   else{
-    if(data.name)lists.push({id:'p-'+crypto.randomUUID(),name:data.name,ids:[]});
+    if(data.name&&data.id)lists.find(l=>l.id===data.id).name=data.name;
+    else if(data.name)lists.push({id:'p-'+crypto.randomUUID(),name:data.name,ids:[]});
     else if(!data.track)lists=lists.filter(l=>l.id!==data.id);
     else{const l=lists.find(l=>l.id===data.id);l.ids=l.ids.filter(x=>x!==data.track);if(!data.remove)l.ids.push(data.track)}
     save('lists',lists);shell();render();
   }
   modal.close();
 }
+function listEditor(list,track){
+  popup(list?'重命名歌单':'新建歌单',`<form id="newList"><label>名称<input autofocus required maxlength="48" name="name" value="${esc(list?.name)}"></label><button class="pill primary">${list?'保存':'创建'}</button></form>`);
+  if(list){$('newList').dataset.list=list.id;$('newList').elements.name.select()}
+  if(track)$('newList').dataset.track=track;
+}
 function login(){accountMenu()}
 function upload(){
   popup('本地补录',`<form id="upload"><label>音频文件<input name="file" type="file" required accept=".mp3,.m4a,.aac,.flac,.ogg,.wav"></label><label>歌名<input name="title" required maxlength="120"></label><label>歌手<input name="artist" maxlength="120"></label><label>同步歌词（可选）<input name="lyrics" type="file" accept=".lrc,.txt"></label><button class="pill primary">加入私人曲库</button></form>`);
   $('upload').elements.file.onchange=e=>{$('upload').elements.title.value=e.target.files[0]?.name.replace(/\.[^.]+$/,'')||''};
 }
+async function attachLyrics(track,file){
+  const saveLyrics=async()=>request('track',{id:track.id,action:'lyrics',value:await file.slice(0,120000).text()});
+  try{await saveLyrics();return true}catch{
+    if(leaving)return false;
+    if(modal.open)return toast('音频已加入私人曲库，歌词未保存');
+    popup('音频已加入私人曲库',`<p class="error" role="alert">《${esc(track.title)}》的歌词未保存</p>
+      <button class="pill primary" id="retryLyrics">重试歌词</button>`);
+    const button=$('retryLyrics');
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        await saveLyrics();
+        if(button.isConnected)modal.close();
+        toast('歌词已保存');
+      }catch(error){
+        if(button.isConnected)modal.querySelector('.error').textContent='歌词未保存，'+error.message;
+      }finally{button.disabled=false}
+    };
+    return false;
+  }
+}
 async function submit(e){
   e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));const submit=f.querySelector('button');submit.disabled=true;
   try{
     if(['register','login','editAccount','grantSource','importList'].includes(f.id))return await submitPersonal(f,fields);
-    if(f.id==='newList'&&fields.name.trim()){
-      const track=f.dataset.track;
-      await updateList({name:fields.name.trim()});
+    if(f.id==='newList'){
+      const {track,list:id}=f.dataset,name=fields.name.trim();
+      if(!name)throw Error('请填写歌单名');
+      await updateList({id,name});
+      if(id)return toast('歌单已重命名');
       if(track)await updateList({id:lists.at(-1).id,track});
       toast(track?'已添加到新歌单':'歌单已创建');
     }
@@ -539,8 +577,17 @@ async function submit(e){
       });
       URL.revokeObjectURL(url);
       const t=await request('upload?'+new URLSearchParams({title,artist,duration,ext:file.name.split('.').pop().toLowerCase()}),file,true);
-      if(lyrics?.size)await request('track',{id:t.id,action:'lyrics',value:(await lyrics.slice(0,120000).text())});
-      await refresh();go('library');toast('已加入私人曲库');
+      // The audio is committed. Any follow-up error must leave no way to resubmit it.
+      const foreground=modal.open&&modal.contains(f);
+      f.reset();
+      if(foreground)modal.close();
+      try{await refresh()}catch{
+        if(leaving)return;
+        if(!db.has(t.id)){db.set(t.id,t);library.push(t)}
+      }
+      if(leaving)return;
+      if(foreground&&!modal.open)go('library');
+      if(!lyrics?.size||await attachLyrics(t,lyrics))toast('已加入私人曲库');
     }
   }finally{submit.disabled=false}
 }
@@ -624,7 +671,8 @@ async function action(code){
   case 'publish':await change(id,'visibility',true);toast('已加入公开精选');break;
   case 'remove':popup('从曲库移除',`<p>移除《${esc(get(id).title)}》？${get(id).source==='local'?'同时删除这次补录的音频副本。':''}</p>${pill('confirmRemove:'+id,'确认移除','trash','primary')}`);break;
   case 'confirmRemove':await change(id,'remove');toast('曲目已移除');break;
-  case 'create':popup('新建歌单','<form id="newList"><label>名称<input autofocus required maxlength="32" name="name"></label><button class="pill primary">创建</button></form>');if(id)$('newList').dataset.track=id;break;
+  case 'create':listEditor(null,id);break;
+  case 'renameList':listEditor(lists.find(l=>l.id===view));break;
   case 'deleteList':popup('删除歌单','<p>歌曲仍会保留在曲库中。</p>'+pill('confirmList','确认删除','trash','primary'));break;
   case 'confirmList':await updateList({id:view,remove:true});go('library');break;
   case 'addTo':popup('添加到歌单',lists.map(l=>option('put:'+l.id+':'+id,l.name,'music')).join('')+option('create:'+id,'新建歌单','plus'));break;
@@ -674,7 +722,11 @@ modal.onsubmit=e=>submit(e).catch(err=>{
   if(!p){p=document.createElement('p');p.className='error';modal.append(p)}
   p.textContent=err.message;
 });
-modal.onclick=e=>{if(e.target===modal&&e.target.getBoundingClientRect().top>e.clientY)modal.close()};
+modal.onclick=e=>{
+  if(e.target!==modal)return;
+  const {left,right,top,bottom}=modal.getBoundingClientRect();
+  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)modal.close();
+};
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 hydratePreferences();
 audio.volume=read('volume',.8);
@@ -700,8 +752,13 @@ function openingLibrary(){
     if(data?.owner===false&&data.user===null&&Array.isArray(data.tracks)&&data.tracks.every(t=>t.public===true))return data;
   }catch{}finally{seed.remove()}
 }
+function reloadUnavailable(){
+  // A delayed close can belong to the login form or the previous error dialog.
+  if(!modal.open&&!leaving&&!loadedLibrary)location.reload();
+}
 function libraryUnavailable(signedIn=false){
   if(leaving)return;
+  loadedLibrary=false;
   stopMedia();discoveryReset();coverQueue.reset();closePanels();
   document.body.classList.remove('menu');
   $('shell').inert=true;
@@ -709,19 +766,14 @@ function libraryUnavailable(signedIn=false){
   const actions=pill('retryLibrary','重新加载','repeat','primary')+
     (signedIn?option('logout','退出登录','user'):'');
   popup(signedIn?'登录成功，曲库暂时无法加载':'曲库暂时无法加载',actions);
-  // Ignore a delayed close event belonging to the preceding login form.
-  const reload=()=>{
-    if(modal.open)return;
-    modal.removeEventListener('close',reload);
-    if(!leaving)location.reload();
-  };
-  modal.addEventListener('close',reload);
+  modal.addEventListener('close',reloadUnavailable);
 }
 refresh(openingLibrary()).then(openSettingsLink).catch(()=>{
   libraryUnavailable();
   // The protected library endpoint can be unavailable while sessions still work.
   request('session').then(info=>{
-    if(info.owner&&!leaving&&modal.open&&modal.querySelector('[data-do=retryLibrary]')&&!modal.querySelector('[data-do=logout]'))
-      modal.insertAdjacentHTML('beforeend',option('logout','退出登录','user'));
+    if(leaving||!modal.open||!modal.querySelector('[data-do=retryLibrary]')||modal.querySelector('[data-do=logout]'))return;
+    policy=info.policy;
+    modal.insertAdjacentHTML('beforeend',info.owner?option('logout','退出登录','user'):option('account','登录','user'));
   }).catch(()=>{});
 });
