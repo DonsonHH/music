@@ -1,5 +1,5 @@
 // Both views keep the same audio element, queue and transport controls.
-const compactStage=matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 579px)');
+const compactStage=matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 519px)');
 const stageUI=$('stage'),sleeve=$('sleeve'),wash=$('artWash');
 let edgeDrag=null,pull=null;
 const portrait=()=>compactStage.matches;

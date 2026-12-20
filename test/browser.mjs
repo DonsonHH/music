@@ -40,10 +40,19 @@ async function scenario(width,height){
   await click('.mainPlay');assert(await page.locator('audio').evaluate(a=>a.paused));
   await click('.mainPlay');
   await click('.open');await page.waitForSelector('#verses .active');
+  // Capture the active cue at the time of the seek. A slow automation round trip
+  // can return after the player has already advanced to the next lyric.
+  await page.evaluate(()=>{
+    const a=document.querySelector('audio'),cue=document.querySelector('#verses button:nth-child(3)');
+    window.stats.cueEvents=[];
+    a.addEventListener('seeked',()=>window.stats.cueEvents.push({
+      time:a.currentTime,selected:cue.classList.contains('active'),current:cue.getAttribute('aria-current')
+    }));
+  });
   await click('#verses button:nth-child(3)');
-  await page.waitForFunction(()=>document.querySelector('audio').currentTime>=6&&window.stats.seek>=0);
+  await page.waitForFunction(()=>window.stats.cueEvents.some(e=>Math.abs(e.time-8.57)<.5&&e.selected&&e.current==='true')&&window.stats.seek>=0);
   Object.assign(stat,await page.evaluate(()=>({firstPlayingMs:Math.round(window.stats.first),seekMs:Math.round(window.stats.seek)})));
-  await page.waitForFunction(()=>document.querySelector('#verses button:nth-child(3)').classList.contains('active'));
+  assert(await page.locator('#verses button.active').count()===1);
   await shot('stage');
   await click('[data-do=collapse]');assert(await page.locator('audio').evaluate(a=>!a.paused&&a.currentTime>=6));
   const b=await page.locator('#seek').boundingBox();await page.mouse.click(b.x+.96*b.width,b.y+b.height/2);

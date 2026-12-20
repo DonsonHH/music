@@ -144,7 +144,11 @@ function selectQuality(id){
 }
 function qualityKey(e){
   if(e.key==='Escape'){e.preventDefault();hideQuality(true);return true}
-  if(e.key==='Tab')return true;
+  if(e.key==='Tab'){
+    const buttons=$('qualityMenu').querySelectorAll('button');
+    if(e.target===(e.shiftKey?buttons[0]:buttons[buttons.length-1]))hideQuality(true);
+    return true;
+  }
   if(e.target.id==='qualityLevel'&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End'].includes(e.key)){
     e.preventDefault();
     const input=e.target;
@@ -199,6 +203,7 @@ $('qualityMenu').addEventListener('focusout',e=>{
   if(e.relatedTarget&&!$('qualityMenu').contains(e.relatedTarget)&&e.relatedTarget!==qualityAnchor)hideQuality();
 });
 window.addEventListener('resize',positionQuality);
+window.addEventListener('blur',()=>hideQuality());
 $('rightPane').addEventListener('scroll',()=>{if($('rightPane').contains(qualityAnchor))hideQuality()},{passive:true});
 function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}

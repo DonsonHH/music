@@ -34,7 +34,7 @@ const origin=await serve(createServer((req,res)=>{
 const base=await serve(buildServer({folder,username:'sample',password:randomUUID(),upstream:origin+'/music',ownerSocket:'',ownerUpstream:'http://127.0.0.1:2/music'}));
 const widths=process.env.WIDTHS?.split(',').map(Number)||[1440,390,320,844];
 async function scenario(width){
-  const height=({1440:900,390:844,320:640,844:390,1024:768,768:1024,375:667,667:375,1366:768})[width]||820;
+  const height=({1440:900,390:844,320:640,844:390,1024:768,768:1024,375:667,667:375,1366:768,568:320,600:580,580:575,540:360,960:540,800:600})[width]||820;
   const context=await browser.newContext({viewport:{width,height},hasTouch:width<1000,reducedMotion:'reduce',colorScheme:width===320?'light':'dark'});
   const page=await context.newPage(),errors=[],requests=[];
   page.setDefaultTimeout(engine==='webkit'?50000:10000);
@@ -55,24 +55,33 @@ async function scenario(width){
     await click('.track[data-track="s-dusk"] .rowPlay');
     await wait(()=>document.querySelector('audio').currentTime>.1);
     await click('.mainPlay');
-    await page.locator('audio').evaluate(a=>{a.currentTime=27});
-    await wait(()=>{const a=document.querySelector('audio');return a.currentTime>=26.9&&!a.seeking});
+    await wait(()=>document.querySelector('audio').paused);
+    const seekStart=await page.locator('audio').evaluate(a=>new Promise(resolve=>{
+      a.addEventListener('seeked',()=>resolve(a.currentTime),{once:true});a.currentTime=27;
+    }));
+    assert(Math.abs(seekStart-27)<.5,'Initial seek missed: '+seekStart);
     await wait(()=>document.querySelector('.qualityBadge').title.includes('kbps'));
     assert.equal(await page.locator('audio').evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard');
     await click('.qualityBadge');
     await shot('quality');
     const input=page.locator('#qualityMenu input[type=range]'),box=await input.boundingBox();
     const pausedAt=await page.locator('audio').evaluate(a=>a.currentTime);
-    assert(Math.abs(pausedAt-27)<.5,'Seek before quality change: '+pausedAt);
+    assert(await page.locator('audio').evaluate(a=>a.paused&&!a.seeking));
     const start=requests.length;
+    await page.locator('audio').evaluate(a=>{
+      window.switches=0;
+      new MutationObserver(rows=>{window.switches+=rows.length}).observe(a,{attributes:true,attributeFilter:['src']});
+    });
     await page.mouse.move(box.x+box.width*.25,box.y+box.height/2);
     await page.mouse.down();await page.mouse.move(box.x+box.width*.76,box.y+box.height/2,{steps:8});
     assert.equal(await input.getAttribute('aria-valuetext'),'无损');
     assert.equal(requests.length,start);
+    assert.equal(await page.evaluate(()=>window.switches),0);
     await page.mouse.up();
     await page.waitForFunction(pos=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&Math.abs(a.currentTime-pos)<.5},pausedAt);
     await wait(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
     assert(requests.slice(start).every(q=>q==='lossless'));
+    assert.equal(await page.evaluate(()=>window.switches),1,'one rendition for one release, regardless of range requests');
     await click('.qualityBadge');
     assert.equal(await input.getAttribute('aria-valuetext'),'无损');
     await shot('actual');
@@ -83,6 +92,10 @@ async function scenario(width){
     await page.keyboard.press('Escape');
     assert(await page.locator('#qualityMenu').isHidden());
     assert.equal(await quality(),'lossless');
+    await click('.qualityBadge');
+    await page.locator('#qualityMenu [data-do="tier:hires"]').focus();
+    await page.keyboard.press('Tab');
+    assert(await page.locator('#qualityMenu').isHidden(),'tab leaves the quality menu');
     assert((await page.locator('#player').boundingBox()).x>=6,'mini player floats within safe viewport');
     await page.evaluate(()=>document.querySelector('#rightPane').scrollTo(0,0));
     await shot('dock');
@@ -93,8 +106,8 @@ async function scenario(width){
     await shot('stage');
     const fits=async()=>{
       const issues=await page.evaluate(()=>{
-        const buttons=[...document.querySelectorAll('#controls button,#tools button,#stage .stageTop button,#stage .stageMeta button')];
-        const sizes=buttons.map(x=>[x.dataset.do,x.getBoundingClientRect()]).filter(([,r])=>r.width);
+        const buttons=[...document.querySelectorAll('#controls button,#tools button,#stage .stageTop button,#stage .stageMeta button,#seek,#volume')];
+        const sizes=buttons.map(x=>[x.dataset.do||x.id,x.getBoundingClientRect()]).filter(([,r])=>r.width);
         const bad=sizes.filter(([,r])=>r.x<-.1||r.right>innerWidth+.1||r.top<-.1||r.bottom>innerHeight+.1).map(([k])=>k);
         for(const [name,a] of sizes)for(const [other,b] of sizes){
           if(name!==other&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)bad.push(name+' / '+other);
@@ -115,8 +128,9 @@ async function scenario(width){
     await fits();
     await shot('alternate');
     if(width>=760||width>height)await click('[data-do="lyricView"]');
+    await page.locator('audio').evaluate(a=>a.addEventListener('seeked',()=>{window.cueTime=a.currentTime},{once:true}));
     await click('#verses button:nth-child(3)');
-    await wait(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>=15.9&&a.currentTime<23});
+    await wait(()=>!document.querySelector('audio').paused&&Math.abs(window.cueTime-16)<.5);
     await click('.mainPlay');
     await click('[data-do="queue"]');await page.waitForSelector('#queue .track');
     await page.keyboard.press('Escape');
