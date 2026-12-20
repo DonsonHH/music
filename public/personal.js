@@ -65,19 +65,7 @@ async function submitPersonal(form,data){
     const result=form.id==='register'?await request('account?initial=1',{action:'register',...data}):
       await request('login?initial=1',data);
     form.reset();modal.close();save('accountChange',Date.now());
-    if(result.libraryPending){
-      stopMedia();discoveryReset();coverQueue.reset();
-      document.body.classList.remove('menu');
-      $('shell').inert=true;
-      popup('登录成功，曲库暂时无法加载',pill('retryLibrary','重新加载','repeat','primary')+option('logout','退出登录','user'));
-      const reload=()=>{
-        if(modal.open)return;
-        modal.removeEventListener('close',reload);
-        if(!leaving)location.reload();
-      };
-      modal.addEventListener('close',reload);
-      return;
-    }
+    if(result.libraryPending)return libraryUnavailable(true);
     await refresh(result.library);
     if(owner&&['accounts','profile'].includes(target))showPreferences(target);
     return;

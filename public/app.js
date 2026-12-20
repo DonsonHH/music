@@ -699,4 +699,28 @@ function openingLibrary(){
     if(data?.owner===false&&data.user===null&&Array.isArray(data.tracks)&&data.tracks.every(t=>t.public===true))return data;
   }catch{}finally{seed.remove()}
 }
-refresh(openingLibrary()).then(openSettingsLink).catch(e=>{$('content').textContent='曲库加载失败，请刷新页面。';toast(e.message)});
+function libraryUnavailable(signedIn=false){
+  if(leaving)return;
+  stopMedia();discoveryReset();coverQueue.reset();closePanels();
+  document.body.classList.remove('menu');
+  $('shell').inert=true;
+  $('player').inert=true;
+  const actions=pill('retryLibrary','重新加载','repeat','primary')+
+    (signedIn?option('logout','退出登录','user'):'');
+  popup(signedIn?'登录成功，曲库暂时无法加载':'曲库暂时无法加载',actions);
+  // Ignore a delayed close event belonging to the preceding login form.
+  const reload=()=>{
+    if(modal.open)return;
+    modal.removeEventListener('close',reload);
+    if(!leaving)location.reload();
+  };
+  modal.addEventListener('close',reload);
+}
+refresh(openingLibrary()).then(openSettingsLink).catch(()=>{
+  libraryUnavailable();
+  // The protected library endpoint can be unavailable while sessions still work.
+  request('session').then(info=>{
+    if(info.owner&&!leaving&&modal.open&&modal.querySelector('[data-do=retryLibrary]')&&!modal.querySelector('[data-do=logout]'))
+      modal.insertAdjacentHTML('beforeend',option('logout','退出登录','user'));
+  }).catch(()=>{});
+});

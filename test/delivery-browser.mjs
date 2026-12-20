@@ -88,8 +88,25 @@ try{
  await page.click('#login button');
  await page.waitForSelector('[data-do=retryLibrary]');
  assert.equal(await page.locator('#login').count(),0);
+ let remainingFailures=2;
+ await page.route('**/api/library',async route=>{
+   if(remainingFailures-->0)return route.fulfill({status:503,json:{error:'Busy'}});
+   return route.continue();
+ });
+ for(let retry=0;retry<2;retry++){
+   const reload=page.waitForEvent('domcontentloaded');
+   await page.click('[data-do=retryLibrary]');await reload;
+   await page.waitForSelector('[data-do=retryLibrary]',{timeout:6000});
+   await page.waitForSelector('[data-do=logout]',{timeout:6000});
+   assert(!await page.locator('#login').count());
+ }
  await page.click('[data-do=retryLibrary]');await page.waitForSelector('#browseHome');
- await ctx.close();console.log(engine,'authentication preserved during library retry');
+ remainingFailures=1;
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForSelector('[data-do=logout]');await page.click('[data-do=logout]');
+ await page.waitForSelector('.hero');
+ assert.equal((await (await ctx.request.get(base+'/api/session')).json()).owner,false);
+ await ctx.close();console.log(engine,'login, repeated library errors, recovery and logout passed');
 }finally{
  await browser.close();
  for(const s of [site,provider]){s.closeAllConnections();s.close()}
