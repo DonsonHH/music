@@ -45,12 +45,15 @@ async function scenario(width,height){
   await page.evaluate(()=>{
     const a=document.querySelector('audio'),cue=document.querySelector('#verses button:nth-child(3)');
     window.stats.cueEvents=[];
+    cue.addEventListener('click',()=>{window.stats.chosenAt=performance.now();window.stats.chosenTime=a.currentTime});
     a.addEventListener('seeked',()=>window.stats.cueEvents.push({
-      time:a.currentTime,selected:cue.classList.contains('active'),current:cue.getAttribute('aria-current')
+      time:a.currentTime,elapsed:performance.now()-window.stats.chosenAt,
+      selected:cue.classList.contains('active'),current:cue.getAttribute('aria-current')
     }));
   });
   await click('#verses button:nth-child(3)');
   await page.waitForFunction(()=>window.stats.cueEvents.some(e=>Math.abs(e.time-8.57)<.5&&e.selected&&e.current==='true')&&window.stats.seek>=0);
+  if(process.env.DIAG_CUES)console.log('cue',width,await page.evaluate(()=>window.stats));
   Object.assign(stat,await page.evaluate(()=>({firstPlayingMs:Math.round(window.stats.first),seekMs:Math.round(window.stats.seek)})));
   assert(await page.locator('#verses button.active').count()===1);
   await shot('stage');
@@ -107,7 +110,7 @@ async function scenario(width,height){
   assert(!(await peer.locator('body').innerText()).includes('Private QA'));await peer.close();
   assert.equal((await page.locator('body').innerText()).includes('Private QA'),false);assert.deepEqual(errors,[]);
   console.log(JSON.stringify(stat));reports.push(stat);
- }catch(err){await shot('error');console.log(errors,await page.locator('audio').evaluate(a=>[a.error?.message,a.readyState,a.currentTime]),await page.locator('#notice').textContent());throw err}
+ }catch(err){await shot('error');console.log(errors,await page.locator('audio').evaluate(a=>[a.error?.message,a.readyState,a.currentTime]),await page.evaluate(()=>window.stats));throw err}
  finally{await context.close()}
 }
 try{

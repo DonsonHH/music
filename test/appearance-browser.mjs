@@ -42,6 +42,7 @@ async function scenario(width){
     await page.waitForFunction(()=>[...document.querySelectorAll('main .art img')].every(i=>i.naturalWidth>0));
     await shot('home');
     const dark=await color();
+    if(width>970)assert.equal(await page.locator('#shade').evaluate(el=>getComputedStyle(el).display),'none');
     await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
     const ring=page.getByRole('switch',{name:'封面边缘进度'});
     assert.equal(await ring.count(),1,'the cover progress control is configurable');

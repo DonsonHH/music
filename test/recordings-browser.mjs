@@ -148,7 +148,9 @@ async function scenario(width){
     await shot('stage');
     console.log(engine,width,'timed lyric fallback and independent selection passed');
     step='source';
-    await click('.qualityBadge');await shot('quality');await click('#qualityMenu [data-source-mode=audio]');
+    await click('.qualityBadge');await shot('quality');
+    assert(await page.locator('#qualityMenu').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('#seek').getBoundingClientRect().top));
+    await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=netease]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.readyState>=2&&!a.seeking&&Math.abs(a.currentTime-27)<.5&&document.querySelector('.qualityBadge').title.includes('网易云')});
     assert.equal(media.at(-1),'netease');

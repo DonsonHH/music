@@ -51,6 +51,7 @@ img[data-cover-url]:not([src]){opacity:.22}
   .browseDisc:hover{transform:translateY(-4px) rotate(-4deg)}
   .pill:hover,.mainPlay:hover{filter:brightness(1.06);transform:translateY(-1px)}
 }
+#shade{display:none}
 @media(max-width:970px){
   #rail{visibility:hidden;transition:transform .21s var(--exit),visibility 0s .21s}
   .menu #rail{visibility:visible;transition:transform .28s var(--morph)}

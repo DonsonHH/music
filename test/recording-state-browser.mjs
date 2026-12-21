@@ -204,11 +204,17 @@ const scenarios={
    }finally{gate.hold.resolve();gate=null}
  },
  async idle({click,page,audio}){
+   await click('#tools [data-do=queue]');
+   const initial=await page.locator('#queue .track').evaluateAll(l=>l.map(e=>e.dataset.track));
+   const selected=await page.locator('#queue .current').getAttribute('data-track');
+   assert(initial.length>1&&initial.includes(selected));
+   await page.keyboard.press('Escape');
    await click('#nav [data-view=library]');await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
    await click('#sourcePicker [data-audio-source=qq]');
    assert.equal(await audio.getAttribute('src'),null,'switching an idle dock must not start the song');
    await click('#tools [data-do=queue]');
-   assert.deepEqual(await page.locator('#queue .track').evaluateAll(l=>l.map(e=>e.dataset.track)),['s-b','s-d']);
+   const expected=initial.filter(id=>id===selected||id!=='s-b').map(id=>id===selected?'s-b':id);
+   assert.deepEqual(await page.locator('#queue .track').evaluateAll(l=>l.map(e=>e.dataset.track)),expected);
    await page.keyboard.press('Escape');await click('.mainPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
    assert((await audio.getAttribute('src')).includes('/s-b?'));

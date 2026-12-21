@@ -96,7 +96,7 @@ function placeSource(){
   const rect=target.getBoundingClientRect(),gap=9;
   const cx=rect.left+rect.width/2;
   const x=Math.max(10,Math.min(innerWidth-el.offsetWidth-10,cx-el.offsetWidth/2));
-  const bottom=target.closest('#player')&&!document.body.classList.contains('immersive')?$('player').getBoundingClientRect().top:rect.top;
+  const bottom=target.closest('#player')?$('player').getBoundingClientRect().top:rect.top;
   const above=bottom>=el.offsetHeight+gap+10||bottom>innerHeight-rect.bottom;
   const y=Math.max(10,Math.min(innerHeight-el.offsetHeight-10,above?bottom-el.offsetHeight-gap:rect.bottom+gap));
   el.style.top=y+'px';el.style.left=x+'px';

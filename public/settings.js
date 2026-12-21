@@ -176,10 +176,10 @@ function positionQuality(){
   if(panel.hidden||!qualityAnchor?.isConnected)return hideQuality();
   const r=qualityAnchor.getBoundingClientRect();
   const x=Math.max(10,Math.min(innerWidth-panel.offsetWidth-10,r.left+r.width/2-panel.offsetWidth/2));
-  const dock=qualityAnchor.closest('#player')&&!document.body.classList.contains('immersive');
-  const top=dock?$('player').getBoundingClientRect().top:r.top;
+  const top=qualityAnchor.closest('#player')?$('player').getBoundingClientRect().top:r.top;
   const above=top>panel.offsetHeight+18;
-  const y=above?top-panel.offsetHeight-10:Math.min(innerHeight-panel.offsetHeight-8,r.bottom+10);
+  const y=above?top-panel.offsetHeight-10:
+    r.top>innerHeight-r.bottom?r.top-panel.offsetHeight-10:Math.min(innerHeight-panel.offsetHeight-8,r.bottom+10);
   panel.style.transformOrigin=(r.left+r.width/2-x)+'px '+(above?'bottom':'top');
   panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
 }
