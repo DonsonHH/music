@@ -28,7 +28,7 @@ async function fixture(t){
     const service=createServer(async(req,res)=>{
       const url=new URL(req.url,'http://local');
       const path=url.pathname.substring(7),p=url.searchParams;
-      calls.push({name,path,stream:p.has('stream'),save:p.has('save_local')});
+      calls.push({name,path,stream:p.has('stream'),save:p.has('save_local'),query:p.get('q'),method:req.method});
       if(path==='cookies'){
         if(req.method==='POST'){
           const chunks=[];for await(const piece of req)chunks.push(piece);
@@ -40,6 +40,10 @@ async function fixture(t){
       if(path==='settings')return res.end(JSON.stringify({audioQualityWarnings:warnings[name]||{}}));
       if(path==='search'){
         if(p.get('type')==='playlist')return res.end(`<button data-source="qq" data-name="${name}" data-external-id="47" data-content-type="playlist" data-cover="https://y.gtimg.cn/album.jpg"></button>`);
+        if(p.get('sources')==='netease'&&['Combined','One '+name].includes(p.get('q'))){
+          return res.end(`<li class="song-card" data-source="netease" data-id="alternate-private-id" data-name="One" data-duration="103" data-artist="${name}" data-cover="https://p1.music.126.net/new.jpg"></li>`);
+        }
+        if(!p.getAll('sources').includes('qq'))return res.end('没有找到');
         const song=(id,title,duration)=>`<li class="song-card" data-source="qq" data-id="${id}" data-name="${title}" data-duration="${duration}" data-artist="${name}" data-extra='{&#34;url&#34;:&#34;private-data&#34;}'></li>`;
         return res.end(song(1,'One',100)+song(2,'Two',103)+song(3,'Demo',102)+song(4,'Short',30));
       }
@@ -61,7 +65,7 @@ async function fixture(t){
   const app=buildServer(options),origin=await listen(app);
   const api=(base=origin)=>async(path,cookie='',data,headers={})=>fetch(base+'/api/'+path,{
     method:data?'POST':'GET',headers:{origin:base,cookie,'content-type':'application/json','x-donson':'1',...headers},
-    body:data?JSON.stringify(data):undefined
+    body:Buffer.isBuffer(data)?data:data?JSON.stringify(data):undefined
   });
   const request=api();
   const cookie=res=>res.headers.get('set-cookie')?.split(';')[0];
@@ -126,6 +130,63 @@ test('online history replays after restart without creating a favorite or sharin
   assert.deepEqual(data.recent.map(t=>t.id),[id]);assert.equal(await (await again('audio/'+id,auth)).text(),'alpha-1');
   assert.equal((await again('history',auth,{action:'clear'})).status,200);
   assert.equal((await (await again('library',auth)).json()).recent.length,0);
+});
+test('grouped and matched variants stay inside the account, survive explicit selection and never persist as a group',async t=>{
+  const {request,pair,calls,restart,cookie,folder}=await fixture(t);
+  const [a,b]=await pair();
+  const results=await (await request('explore?op=search&q=Combined',a.sid)).json();
+  const lead=results.tracks.find(t=>t.title==='One');
+  assert.deepEqual(lead.variants.map(t=>[t.source,t.bound]),[['qq',true],['netease',false]]);
+  assert.doesNotMatch(JSON.stringify(results),/alternate-private-id|member-fixture|extra|remoteId|https:/);
+  const candidate=lead.variants[1];
+  const match='explore?op=match&id='+lead.id;
+  const initial=calls.length;
+  assert.equal((await request(match)).status,401);
+  assert.equal((await request(match,b.sid)).status,404);
+  assert.equal((await request(match+'&scope=guest',a.sid)).status,403);
+  assert.equal((await request('lyrics/'+candidate.id,b.sid)).status,404);
+  assert.equal((await request('audio/'+candidate.id)).status,404);
+  assert.equal(calls.length,initial);
+  const alternatives=await (await request(match,a.sid)).json();
+  assert.deepEqual(alternatives.tracks,[candidate]);
+  assert.deepEqual(alternatives.warnings,[]);
+  assert.deepEqual(await (await request('lyrics/'+candidate.id,a.sid)).json(),{lrc:'[00:00]alpha'});
+  assert.equal((await request('download',a.sid,{ids:[candidate.id]})).status,403);
+  assert.equal((await request('track',a.sid,{action:'save',id:candidate.id})).status,200);
+  assert.equal((await request('history',a.sid,{id:lead.id})).status,200);
+  const saved=await (await request('library',a.sid)).json();
+  assert.deepEqual(saved.tracks.map(t=>t.id),[candidate.id]);
+  assert.deepEqual(saved.recent.map(t=>t.id),[lead.id]);
+  for(const file of ['library.json','recent.json']){
+    const contents=await readFile(join(folder,'members',a.id,file),'utf8');
+    assert.doesNotMatch(contents,/variants|bound|member-fixture/);
+  }
+  const again=await restart();
+  const sid=cookie(await again('login','',{username:a.email,password}));
+  assert.deepEqual((await (await again(match,sid)).json()).tracks.map(t=>t.id),[candidate.id]);
+  assert.deepEqual((await (await again('explore?op=match&id='+candidate.id,sid)).json()).tracks.map(t=>t.id),[lead.id]);
+});
+test('local audio stays on the site when its owner explicitly asks for matching lyric providers',async t=>{
+  const {request,pair,calls}=await fixture(t);
+  const [a,b]=await pair();
+  const mp3=await readFile('starter/audio/morning.mp3');
+  const upload=await request('upload?title=One&artist=alpha&duration=100&ext=mp3',a.sid,mp3);
+  assert.equal(upload.status,200);
+  const local=await upload.json();
+  assert.equal(local.source,'local');assert.equal(calls.length,0);
+  const match='explore?op=match&id='+local.id;
+  assert.equal((await request(match,b.sid)).status,404);assert.equal(calls.length,0);
+  const res=await request(match,a.sid);
+  assert.equal(res.status,200);assert.match(res.headers.get('cache-control'),/no-store/);
+  const options=await res.json();
+  assert.deepEqual(options.tracks.map(t=>t.source),['qq','netease']);
+  assert.ok(calls.every(c=>c.method==='GET'&&c.name==='alpha'&&
+    (c.path==='cookies'||c.path==='search'&&c.query==='One alpha')));
+  const library=await (await request('library',a.sid)).json();
+  assert.deepEqual(library.tracks,[local]);assert.deepEqual(library.recent,[]);
+  assert.deepEqual(Buffer.from(await (await request('audio/'+local.id,a.sid)).arrayBuffer()),mp3);
+  await request('track',a.sid,{action:'remove',id:local.id});
+  assert.equal((await request(match,a.sid)).status,404);
 });
 test('playlist imports are atomic and duplicate-free, disconnected or unbound members cannot borrow owner downloads',async t=>{
   const {app,request,pair,calls,folder}=await fixture(t);
@@ -226,7 +287,10 @@ test('the rolling discovery budget applies across sessions and is independent pe
   const {request,pair}=await fixture(t);
   const [a,b]=await pair();
   const query='explore?op=search&source=all&q=one';
-  for(let i=0;i<40;i++)assert.equal((await request(query,a.sid)).status,200);
+  const first=await (await request(query,a.sid)).json();
+  const match='explore?op=match&source=qq&id='+first.tracks[0].id;
+  for(let i=1;i<40;i++)assert.equal((await request(i%2?query:match,a.sid)).status,200);
+  assert.equal((await request(match,a.sid)).status,429);
   assert.equal((await request(query,a.sid)).status,429);
   assert.equal((await request(query,b.sid)).status,200);
 });

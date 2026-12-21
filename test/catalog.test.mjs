@@ -466,6 +466,90 @@ test('a profile reset during ranking cannot publish a stale source or its bindin
   await assert.rejects(pending,{status:409});
   assert.equal(f.stored.length,0);
 });
+test('on-demand matching derives a safe query from this profile and only returns flat matching recordings',async()=>{
+  const seed={id:'l-private',source:'local',title:'Lake',artist:'Ada / Cora',duration:180,file:'hidden-name.mp3',lrc:'secret lyrics'};
+  const incoming={
+    netease:song('netease',1,'Ｌａｋｅ！',184,{},'Cora、Ada'),
+    qq:song('qq',2,'Lake',179,{},'Ada × Cora')+song('qq',3,'Lake',180,{},'Ada feat. Cora'),
+    kugou:song('kugou',4,'Lake (Live)',180,{},'Ada &amp; Cora'),
+    kuwo:song('kuwo',5,'Lake',185,{},'Ada / Cora'),
+    migu:song('migu',6,'Lake',180,{},'Cora'),
+    soda:song('soda',7,'Lake',182,{only_vip_playable:true},'Cora &amp; Ada')
+  };
+  const f=fixture((_,params)=>incoming[params.get('sources')]||'没有找到',{
+    lookup:id=>id===seed.id?seed:null,getBindings:async()=>new Map([['qq','hidden']])
+  });
+  const select={op:'match',id:seed.id,q:'https://bad.invalid/secret',type:'album',clean:0,priority:'netease'};
+  const result=await f.explore(select);
+  assert.deepEqual(result.tracks.map(t=>[t.source,t.bound,t.preview]),[['netease',false,false],['qq',true,false]]);
+  assert.equal(result.tracks[1].duration,180);
+  assert.deepEqual(result.warnings,[]);
+  assert.doesNotMatch(JSON.stringify(result),/variants|extra|remoteId|hidden|secret/);
+  assert.equal(new Set(f.stored.map(t=>t.id)).size,2);
+  assert.ok(f.calls.length>1);
+  for(const [path,p] of f.calls){
+    assert.equal(path,'search');assert.equal(p.get('q'),'Lake Ada Cora');
+    assert.equal(p.get('type'),'song');assert.ok(Number(p.get('page_size'))<=30);
+    assert.doesNotMatch(p.toString(),/hidden|private|secret|invalid/);
+  }
+  const n=f.calls.length;
+  const again=await f.explore(select);
+  assert.equal(f.calls.length,n);assert.deepEqual(again,result);
+  await assert.rejects(f.explore({...select,id:'l-other'}),{status:404});
+  assert.equal(f.calls.length,n);
+  seed.artist='未知歌手';
+  assert.deepEqual((await f.explore(select)).tracks,[]);assert.equal(f.calls.length,n);
+});
+test('match honors filtering and prefers a full take without chaining incompatible durations across the seed',async()=>{
+  const seed={id:'s-saved',title:'Moon',artist:'A',source:'qq',duration:180};
+  const rows={
+    netease:song('netease','1','Moon',176,{},'A'),
+    kuwo:song('kuwo','2','Moon',184,{},'A'),
+    migu:song('migu','3','Moon',178,{preview_only:true},'A'),
+    soda:song('soda','4','Moon',178,{only_vip_playable:true},'A'),
+    kugou:song('kugou','5','Moon (Live)',180,{},'A')
+  };
+  const f=fixture((_,p)=>rows[p.get('sources')]||'没有找到',{
+    lookup:id=>id===seed.id?seed:null,getBindings:async()=>{throw Error('private binding error')}
+  });
+  const params={op:'match',id:seed.id,priority:'netease'};
+  const result=await f.explore(params);
+  assert.deepEqual(result.tracks.map(t=>[t.source,t.bound]),[['netease',false]]);
+  assert.match(result.warnings.join(' '),/授权/);assert.doesNotMatch(JSON.stringify(result),/private/);
+  assert.ok(f.calls.every(([,p])=>!['qq','apple','spotify'].includes(p.get('sources'))));
+  const all=await f.explore({...params,priority:'migu',short:0,clean:0});
+  assert.deepEqual(all.tracks.map(t=>[t.source,t.preview]),[['netease',false],['migu',true],['soda',true]]);
+  seed.title='Moon (Live)';
+  assert.deepEqual((await f.explore(params)).tracks,[]);
+  assert.deepEqual((await f.explore({...params,clean:0})).tracks.map(t=>t.source),['kugou']);
+  seed.title='Moon (Demo)';
+  assert.deepEqual((await f.explore({...params,clean:0})).tracks,[]);
+});
+test('a merged or matched candidate exposes only browser fields even when provider records carry extra data',async()=>{
+  const raw={source:'local',id:'l-local',title:'Lake',artist:'Cora',duration:185};
+  const client={request:async(_,p)=>new Response(p.get('sources')==='qq'?
+    song('qq','external-id','Lake',185,{songmid:'special'}) : '没有找到')};
+  const catalog=createCatalog({getClient:()=>client,remember:()=>{},lookup:()=>raw,
+    getBindings:async()=>new Map([['qq','private-binding']]),info:t=>({...t,cover:'/api/cover/'+t.id})});
+  for(const params of [{q:'Lake'},{op:'match',id:raw.id}]){
+    const result=await catalog.explore(new URLSearchParams(params));
+    assert.equal(result.tracks.length,1);
+    assert.match(result.tracks[0].id,/^s-/);
+    assert.equal(result.tracks[0].bound,true);
+    assert.doesNotMatch(JSON.stringify(result),/extra|remoteId|image|external-id|special|private-binding|https:/);
+  }
+});
+test('a match requires usable song metadata and ignores stale, missing and link-like records before contacting providers',async()=>{
+  let current;
+  const f=fixture(()=>assert.fail('unexpected music request'),{lookup:id=>id===current?.id?current:null});
+  for(const [title,artist] of [['https://example.invalid/demo','Cora'],['Lake','未知歌手'],['Lake','Unknown'],
+    ['Lake','Ada / Unknown Artist'],['Lake',null],[123,'Cora'],['Lake','spotify:track:abc']]){
+    current={id:'l-fake',title,artist,source:'local'};
+    const result=await f.explore({op:'match',id:current.id});
+    assert.deepEqual(result.tracks,[]);assert.ok(result.warnings.length);
+  }
+  assert.equal(f.calls.length,0);
+});
 test('unmerged search distributes equal matches across sources and avoids preview-only calls while the filter is on',async()=>{
   const f=fixture((path,p)=>p.getAll('sources').map(source=>
     Array.from({length:12},(_,i)=>song(source,String(i),'Lake')).join('')).join(''));

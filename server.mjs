@@ -185,7 +185,9 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(searches>=12||profile.searches>=6)fail(429,'搜索繁忙，请稍后重试');
         const now=Date.now();
         profile.queries=profile.queries.filter(t=>t>now-60000);
-        const cost=(params.get('op')||'search')==='search'&&(!params.has('source')||params.get('source')==='all')?3:1;
+        const op=params.get('op')||'search';
+        const aggregate=op==='match'||(op==='search'&&(params.get('source')||'all')==='all');
+        const cost=aggregate?3:1;
         if(profile.queries.length+cost>120)fail(429,'操作过快，请稍后再试');
         for(let i=0;i<cost;i++)profile.queries.push(now);
         searches++;profile.searches++;followPrivate();

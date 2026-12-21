@@ -3,7 +3,8 @@
 const fold=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g,'');
 const compact=value=>value.replace(/[\s\p{P}\p{S}]+/gu,'');
 const separator=/[\/、&×]|(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.|\s+)/i;
-const unknown=new Set(['','未知','未知歌手','未知艺术家','unknown','unknownartist','variousartists','群星']);
+const unknown=new Set(['','未知','未知歌手','未知艺术家','佚名','unknown','unknownartist','unknownsinger','variousartists','群星']);
+const tolerance=4;
 const edition=/(?<![a-z0-9])(?:live|dj|remix|demo|acoustic|instrumental|karaoke|cover|bootleg|rework|mashup|sped[\s-]*up|slowed)(?![a-z0-9])|现场|演唱会|混音|伴奏|纯音乐|翻唱|试唱|清唱|加速版|降速版/g;
 
 function recordingKey(track){
@@ -33,6 +34,31 @@ function selectSources(rows,{preview,priority,bound}){
   return [...best.values()].sort(compare);
 }
 
+export function matchQuery(track){
+  if(typeof track.title!=='string'||typeof track.artist!=='string'||!recordingKey(track))return '';
+  const title=track.title.trim(),artist=track.artist.normalize('NFKC').split(separator).join(' ').replace(/\s+/g,' ').trim();
+  // Never allow stored metadata to enter the resolver's link importer.
+  if(/https?:|spotify:|www\.|:\/\/|[\\\x00-\x1f]/i.test(title+' '+artist))return '';
+  // Preserve both fields within the same 120-character limit as a typed query.
+  const head=title.slice(0,Math.max(80,119-artist.length));
+  return head+' '+artist.slice(0,119-head.length);
+}
+
+export function matchingRecordings(seed,tracks,options){
+  const key=recordingKey(seed);
+  if(!key)return [];
+  const distance=t=>t.duration&&seed.duration?Math.abs(t.duration-seed.duration):0;
+  const rows=tracks.filter(t=>t.id!==seed.id&&t.source!==seed.source&&distance(t)<=tolerance&&recordingKey(t)===key);
+  rows.sort((a,b)=>distance(a)-distance(b));
+  let min=seed.duration||Infinity,max=seed.duration||0;
+  return selectSources(rows,options).filter(t=>{
+    if(!t.duration)return true;
+    if(t.duration-min>tolerance||max-t.duration>tolerance)return false;
+    min=Math.min(min,t.duration);max=Math.max(max,t.duration);
+    return true;
+  });
+}
+
 export function groupRecordings(tracks,options){
   const buckets=new Map();
   for(const t of tracks){
@@ -47,7 +73,7 @@ export function groupRecordings(tracks,options){
     let start=-Infinity,group,ambiguous=false;
     const known=rows.filter(t=>t.duration>0).sort((a,b)=>a.duration-b.duration);
     for(const track of known){
-      if(track.duration-start>4){
+      if(track.duration-start>tolerance){
         if(group)ambiguous=true;
         start=track.duration;group=[];
       }
