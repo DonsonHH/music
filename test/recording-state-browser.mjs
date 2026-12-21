@@ -188,8 +188,13 @@ const scenarios={
    await click('#lyricSource');await click('[data-lyric-source=netease]');
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('netease'));
    const switchTo=async src=>{
-     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');await click('[data-audio-source='+src+']');
-     await page.waitForFunction(()=>document.querySelector('audio').readyState>=2);
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+     const target=page.locator('[data-audio-source='+src+']'),id=await target.getAttribute('data-choice');
+     await target.click();
+     await page.waitForFunction(id=>{
+       const a=document.querySelector('audio');
+       return new URL(a.src).pathname==='/api/audio/'+id&&a.readyState>=2&&!a.seeking;
+     },id);
    };
    await switchTo('qq');await click('#lyricSource');await click('[data-lyric-source=auto]');
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('qq'));

@@ -205,6 +205,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
   const pixel=()=>page.locator('#artWash').evaluate(c=>Array.from(c.getContext('2d').getImageData(3,7,1,1).data));
   const oldArt=await pixel();assert.equal(oldArt[3],255);
+  const originalUrl=await page.locator('#sleeve img').getAttribute('src');
   const peer=await ctx.newPage();
   await peer.goto(base+'/#settings/accounts',{waitUntil:'domcontentloaded',timeout:60000});
   await peer.click('[data-do="unlink:netease"]');await peer.click('[data-do="disconnect:netease"]');
@@ -216,6 +217,7 @@ try{
   assert(await page.locator('#stage').isHidden());
   await click('#now .open');
   await wait(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+  assert.notEqual(await page.locator('#sleeve img').getAttribute('src'),originalUrl);
   assert.notDeepEqual(await pixel(),oldArt);
   await peer.close();
   console.log(engine,width,'old cover and lyrics discarded on a binding change in another tab');

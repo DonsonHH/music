@@ -44,7 +44,8 @@ async function renameList(track,expected){
   await page.getByRole('heading',{name:expected,exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});
   const same=page.locator('#playlistNav [data-view="'+original+'"]');
-  await openRail();await same.click();assert.equal(await same.innerText(),expected);
+  await openRail();await same.waitFor({state:'visible'});assert.equal(await same.innerText(),expected);
+  await same.click();await page.getByRole('heading',{name:expected,exact:true}).waitFor();
   assert(await page.locator('#rightPane').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   assert.equal(await page.locator('main [data-play="'+track+'"]').count(),1);
 }

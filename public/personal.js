@@ -57,6 +57,7 @@ function manualAuth(source){
     <button class="pill primary">保存授权</button></form>`);
 }
 function bindingChanged(){
+  coverRevision++;
   const onlineLyrics=displayedLyric||lyricChoices.size||lyricAbort;
   resetSources();coverQueue.reset();discoveryReset();tintPlayer(null);
   if(current?.id.startsWith('s-')){

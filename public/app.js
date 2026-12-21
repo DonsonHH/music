@@ -4,10 +4,15 @@ let audio=$('audio');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
 const artworkURL=path=>artworkURLs[path]||path;
+let coverRevision=0;
 function picture(t,cls=''){
   const big=cls==='large'||cls==='sleeve';
   const [cover,...other]=sourceImages(t);
-  const url=big?cover:cover.replace('/art/','/compact/');
+  let url=big?cover:cover.replace('/art/','/compact/');
+  // Firefox can reuse a decoded, same-document image even with no-store.
+  // Direct sleeve artwork must change identity when platform access changes.
+  if(owner&&cls==='sleeve'&&url.startsWith('/api/cover/'))
+    url+='?'+new URLSearchParams({profile:viewer.id,revision:coverRevision});
   const alternate=other.length?' data-cover-alternates="'+esc(other.slice(0,3).join(' '))+'"':'';
   if(cls!=='sleeve'&&/^\/api\/(?:explore-)?cover\//.test(url))
     return `<img class="${cls}" alt="" data-cover-url="${esc(url)}"${alternate} decoding="async">`;

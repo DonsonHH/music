@@ -270,6 +270,9 @@ function prepareRecording(from,id){
     if(!granted&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent)){
       granted=true;
       try{
+        const info=await request('active/'+id+params);
+        if(!valid())return;
+        if(info.failed)return fail();
         const {grant}=await request('delegate'+params,{id});
         if(!valid())return;
         start(src+'&grant='+grant);return;
