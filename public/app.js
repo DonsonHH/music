@@ -122,6 +122,10 @@ async function refresh(initial){
   armExpiry(data.remaining);library=data.tracks;loadedLibrary=true;
   mixes[0].ids=['coast','morning','radio','evening','summit','tide',...library.filter(t=>t.public&&t.source!=='studio').map(t=>t.id)];
   for(const t of [...(data.recent||[]),...library])db.set(t.id,t);
+  if(owner)for(const t of library){
+    const variant=recordingGroups.get(t.id)?.items.find(v=>v.id===t.id);
+    if(variant){t.preview=!!variant.preview;t.bound=!!variant.bound}
+  }
   likes=owner?data.likes:read('likes',[]).filter(id=>library.some(t=>t.id===id));
   lists=owner?data.lists:read('lists',[]);
   historyIds=owner?data.recent.map(t=>t.id):read('history',[]).filter(id=>db.has(id));
@@ -435,7 +439,7 @@ async function startAudio(){
 function toggle(){
   if(!current)return;
   if(audio.error)return play(current.id,null,{position:playbackPosition(),keepQuality:true,manualSource:lockedRecording===current.id});
-  if(!audio.getAttribute('src'))return play(current.id,null,{keepQuality:true});
+  if(!audio.getAttribute('src'))return play(current.id,null,{keepQuality:true,manualSource:lockedRecording===current.id});
   if(audio.paused)startAudio();else pauseAudio();
 }
 function adjacent(dir,ended=false){
@@ -613,7 +617,7 @@ async function loadLyrics(force=false,selection){
   if(seq!==lyricKey||id!==current?.id||leaving)return;
   lyricAbort=null;
   if(!found&&selection){
-    if(selection.previous)lyricChoices.set(id,selection.previous);else lyricChoices.delete(id);
+    setLyricChoice(id,selection.previous);
     paintLyricSource();toast('这个来源暂无歌词');
     if(retained)return;
   }
@@ -910,6 +914,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return;
   if(sourceSheet&&e.key==='Escape'){closeSource(true);return}
+  if(sourceSheet)return;
   if(isShown($('qualityMenu'))&&qualityKey(e))return;
   if(e.key==='Escape'){
     if(!$('queue').hidden||document.body.classList.contains('menu'))closePanels();

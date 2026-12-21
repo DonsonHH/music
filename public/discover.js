@@ -257,7 +257,11 @@ const discovery=(()=>{
     const local=p.type==='song'&&['all','local'].includes(p.source)?library.filter(t=>matches(t,p.q)):[];
     const found=e.result?.tracks||[];
     const represented=new Set(found.flatMap(t=>t.variants?.map(v=>v.id)||[]));
-    const online=found.map(t=>get(e.choices.get(t.id)||t.id)).filter(Boolean);
+    const online=found.map(t=>{
+      if(t.variants?.length)registerGroup(t.variants);
+      const chosen=e.choices.get(t.id);
+      return get(chosen&&t.variants?.some(v=>v.id===chosen)?chosen:t.id);
+    }).filter(Boolean);
     return [...new Map([...local.filter(t=>!represented.has(t.id)),...online].map(t=>[t.id,t])).values()];
   }
   function titleOf(e){return e.item?.title||e.result?.title||sections[e.params.op]||'分享歌单'}
@@ -439,7 +443,7 @@ const discovery=(()=>{
     if(act==='retry'){
       const slot=arg?home?.[arg]:e;
       if(!slot||slot.pending)return;
-      if(!slot.error){slot.result=null;slot.page=0;slot.selected.clear()}
+      if(!slot.error){slot.result=null;slot.page=0;slot.selected.clear();slot.choices.clear()}
       slot.error='';load(slot,true);render();return;
     }
     if(!e)return;
