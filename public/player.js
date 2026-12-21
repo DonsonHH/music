@@ -47,7 +47,13 @@ function stage(show,alternate=false,immediate=false){
       sleeve.replaceChildren();
       wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
       for(const key of ['--c0','--c1','--c2'])stageUI.style.removeProperty(key);
-      $('now').querySelector('button')?.focus({preventScroll:true});
+      // Transport controls remain usable during exit. Do not take focus away
+      // from a picker opened mid-transition, and reanchor it to the dock.
+      if(isShown($('qualityMenu')))positionQuality();
+      if(sourceSheet)placeSource();
+      if(!modal.open&&!sourceSheet&&!isShown($('qualityMenu'))&&
+          (document.activeElement===document.body||stageUI.contains(document.activeElement)))
+        $('now').querySelector('button')?.focus({preventScroll:true});
       if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     },immediate);
   }

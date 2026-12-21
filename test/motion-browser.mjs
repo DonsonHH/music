@@ -49,6 +49,19 @@ async function scenario(width){
    assert(modal);await page.waitForSelector('dialog',{state:'hidden'});
    await click('.profile');await page.keyboard.press('Escape');await page.waitForSelector('dialog',{state:'hidden'});
    await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
+   // A user can open the quality picker before the old view finishes leaving.
+   await page.evaluate(()=>{
+     document.querySelector('[data-do=collapse]').click();
+     document.querySelector('.qualityBadge').click();
+   });
+   await page.waitForSelector('#stage',{state:'hidden'});
+   assert(await page.locator('#qualityMenu').evaluate(el=>!el.hidden&&!el.inert&&el.contains(document.activeElement)),
+     'a finishing stage exit must not dismiss a newly opened picker');
+   const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('#player').boundingBox();
+   assert(popup.y+popup.height<=dock.y+1,'the surviving picker is anchored to the compact bar');
+   await click('[data-do="tier:standard"]');
+   await page.waitForSelector('#qualityMenu',{state:'hidden'});
+   await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
    await click('[data-do=lyricView]');await wait(()=>document.querySelector('#stage').classList.contains('alternate'));
    await settle('.jacket');await click('[data-do=lyricView]');await settle('.jacket');
    const pull=await page.locator('#grabber').boundingBox();
