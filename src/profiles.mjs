@@ -12,7 +12,7 @@ export function profiles(folder,pools,onChange,onExpired){
     const library=openLibrary(admin?folder:join(folder,'members',id),admin);
     const active=new Set();
     const catalog=createCatalog({getClient:p=>pool.get(p),getBindings:signal=>accounts.boundSources(signal),
-      remember:library.remember,
+      remember:library.remember,lookup:library.lookup,
       info:t=>library.info(library.lookup(t.id)||t)});
     const accounts=platformAccess(pool,()=>{
       catalog.reset();library.reset();onChange(id);

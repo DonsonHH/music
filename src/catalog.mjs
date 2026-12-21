@@ -1,7 +1,8 @@
 import {randomBytes} from 'node:crypto';
 import {allowedTrack,attributes,decodeCards,providerCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
 
-import {musicSupport as support} from './music-rules.mjs';
+import {musicSupport as support,previewSource} from './music-rules.mjs';
+import {groupRecordings,matchingRecordings,matchQuery} from './variants.mjs';
 export {allowedTrack};
 
 // go-music-dl's web actions have different provider sets. An unsupported source
@@ -130,10 +131,16 @@ function parse(html,source,op,signatures){
     warnings:notices,pages:Number(paging)||1};
 }
 
-function plan(params,items){
+function plan(params,items,lookup){
   let op=params.get('op')||'search',q=(params.get('q')||'').trim();
   const page=Number(params.get('page')||1),source=params.get('source')||'all',type=params.get('type')||'song';
   if(!Number.isInteger(page)||page<1||page>1000)throw bad('页码无效。');
+  if(op==='match'){
+    const seed=lookup?.(params.get('id'));
+    if(!seed||seed.source==='studio')throw bad('请重新打开这首歌。',404);
+    const sources=support.song.filter(s=>s!==seed.source&&(params.get('short')==='0'||!previewSource(s)));
+    return {op,page:1,seed,sources,path:'search',args:{q:matchQuery(seed),type:'song'}};
+  }
   if(op==='search'&&/https?:\/\/|(?<![\w:/])spotify:/i.test(q))op='link';
   if(op==='link'){
     const link=shareURL(q);
@@ -173,31 +180,34 @@ function interleave(rows,sources){
   return mixed;
 }
 
-async function load(client,request,signal){
+async function load(client,request,signal,readBindings){
   const {op,args,path,sources,page,remotePage}=request;
   // Upstream waits for all providers within a request. Isolate each one,
   // keeping a single deadline for the whole page, including queued work.
-  const timeout=sources.length>1&&op!=='mine'?(op==='search'?4200:6500):15000;
+  const timeout=sources.length>1&&op!=='mine'?(path==='search'?4200:6500):15000;
   const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
   async function fetchSource(source){
     limited.throwIfAborted();
     const params=new URLSearchParams(args);
     params.set('page',String(remotePage?page:1));
-    params.set('page_size',remotePage?(op==='category'?'60':'200'):'500');
+    params.set('page_size',remotePage?(op==='category'?'60':'200'):op==='match'?'30':'500');
     if(!remotePage||op==='link')params.set('sources',source);
     const response=await client.request(path,params,limited,{'HX-Request':'true'},15000);
     return parse(await smallText(response,8_000_000),source,op,source==='soda'?client.coverSignatures:undefined);
   }
   const results=new Array(sources.length);
   let next=0;
-  async function worker(){
+  async function worker(index){
+    // The binding read uses a provider connection too. It must not extend
+    // the deadline, occupy a seventh slot, or delay unrelated public data.
+    if(index===0&&readBindings)await readBindings(limited);
     while(next<sources.length){
       const i=next++;
       try{results[i]=await fetchSource(sources[i])}
       catch{results[i]=null}
     }
   }
-  await Promise.all(Array.from({length:Math.min(6,sources.length)},worker));
+  await Promise.all(Array.from({length:Math.min(6,sources.length)},(_,i)=>worker(i)));
   signal.throwIfAborted();
   const data=results.filter(Boolean);
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
@@ -218,7 +228,7 @@ async function load(client,request,signal){
     expires:Date.now()+(op==='mine'?30000:90000)};
 }
 
-export function createCatalog({getClient,remember,info,getBindings=async()=>new Map()}){
+export function createCatalog({getClient,remember,info,lookup,getBindings=async()=>new Map()}){
   // Every map belongs to a single profile. Only transient handles leave here.
   const items=new Map(),cache=new Map();
   let generation=0,weight=0;
@@ -248,7 +258,8 @@ export function createCatalog({getClient,remember,info,getBindings=async()=>new 
       if(epoch!==generation)throw bad('平台登录状态已更新，请刷新。',409);
     };
     check();
-    const request=plan(params,items),{op,page,remotePage}=request;
+    const request=plan(params,items,lookup),{op,page,remotePage}=request;
+    if(op==='match'&&!request.args.q)return {tracks:[],warnings:['请先补全有效的歌名和歌手。']};
     const client=await getClient(params);
     check();
     if(op==='mine'){
@@ -257,20 +268,28 @@ export function createCatalog({getClient,remember,info,getBindings=async()=>new 
       if(!request.sources.length)return {title:request.title,sources:[],items:[],tracks:[],warnings:[],connected:false,more:false,filtered:0};
     }
     const {sources}=request;
+    const merge=op==='match'||(op==='search'&&request.args.type==='song'&&sources.length>1&&params.get('merge')!=='0');
+    let bound,bindingFailed=false;
+    async function readBindings(limited){
+      try{bound=await getBindings(limited)}
+      catch{bindingFailed=true}
+    }
     const key=JSON.stringify([op,request.path,sources,request.args,remotePage?page:1]);
     let found=cache.get(key);
     if(params.get('retry')==='1'||!found||found.expires<Date.now()){
-      found=await load(client,request,signal);
+      found=await load(client,request,signal,merge?readBindings:null);
       check();save(key,found);
+    }else if(merge){
+      await readBindings(AbortSignal.any([signal,AbortSignal.timeout(4200)]));
+      check();
     }
     const clean=params.get('clean')!=='0',short=params.get('short')!=='0',priority=params.get('priority');
     const warnings=[...found.warnings];
-    let bound;
-    if(found.tracks.some(t=>t.requiresMembership)){
-      try{bound=await getBindings(signal)}
-      catch{warnings.push('暂时无法确认音乐平台授权，已保留公开结果。')}
+    if(!merge&&found.tracks.some(t=>t.requiresMembership)){
+      await readBindings(signal);
       check();
     }
+    if(bindingFailed)warnings.push('暂时无法确认音乐平台授权，已保留公开结果。');
     const preview=t=>t.preview||!!(t.requiresMembership&&!bound?.has(t.source));
     const tracks=found.tracks.filter(t=>allowedTrack(t,{clean,short})&&!(short&&preview(t)));
     const filtered=found.tracks.length-tracks.length;
@@ -283,12 +302,27 @@ export function createCatalog({getClient,remember,info,getBindings=async()=>new 
     if(filtered&&!tracks.length&&short&&found.tracks.every(preview))warnings.push('该平台仅返回试听片段，可在筛选中显示试听。');
     const limit=op==='categories'?200:60;
     const slice=rows=>remotePage?rows:rows.slice((page-1)*limit,page*limit);
-    const mapped=slice(tracks).map(track=>{
+    const publish=track=>{
       remember(track);
       return {...info(track),preview:preview(track)};
-    });
+    };
+    const candidate=t=>{
+      const {title,artist,album,duration,cover,saved,public:published,preview}=publish(t);
+      return {id:t.id,source:t.source,title,artist,album,duration,cover,saved,public:published,
+        bound:!!bound?.has(t.source),preview};
+    };
+    if(op==='match'){
+      const matches=matchingRecordings(request.seed,tracks,{priority,preview,bound});
+      return {tracks:matches.map(candidate),warnings};
+    }
+    const groups=merge?groupRecordings(tracks,{priority,preview,bound}):null;
+    const mapped=groups?slice(groups).map(group=>{
+      const variants=group.map(candidate);
+      const cover=variants.find(t=>t.cover&&t.cover!=='/art/radio.webp')?.cover||variants[0].cover;
+      return {...variants[0],cover,variants};
+    }):slice(tracks).map(publish);
     return {title:found.title,sources,tracks:mapped,items:slice(entries).map(browserItem),warnings,filtered,
-      more:remotePage?page<found.pages:page*limit<Math.max(tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};
+      more:remotePage?page<found.pages:page*limit<Math.max(groups?.length??tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};
   }
   async function cover(id,signal){
     const item=items.get(id),epoch=generation;
