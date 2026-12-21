@@ -35,7 +35,8 @@ test('a stalled Kugou search leaves the other providers available within the sam
     setTimeout(()=>res.end(names.map(name=>song(name)).join('')),10);
   });
   const result=await catalogFor(client).explore(new URLSearchParams({q:'River',op:'search'}));
-  assert.deepEqual(result.tracks.map(t=>t.source),result.sources.filter(s=>s!=='kugou'));
+  assert.equal(result.tracks.length,1);
+  assert.deepEqual(result.tracks[0].variants.map(t=>t.source),result.sources.filter(s=>s!=='kugou'));
   assert.deepEqual(result.warnings,['酷狗音乐 暂时无法连接。']);
   assert.equal(calls.length,result.sources.length);
   assert.ok(calls.every(names=>names.length===1));

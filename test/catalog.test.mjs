@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
 import {MusicDL} from '../src/upstream.mjs';
 import {allowedTrack,createCatalog} from '../src/catalog.mjs';
 
@@ -13,7 +14,7 @@ const item=(source,id,type='playlist',title='Lake &amp; Shore')=>
   '" data-track-count="17" data-content-type="'+type+'" data-link="https://example.org/hidden" '+
   'data-cover="https://y.gtimg.cn/cover.jpg?token=hidden" onclick="importCollectionFromButton(this)"></button>';
 
-function fixture(reply){
+function fixture(reply,{getBindings,lookup}={}){
   const calls=[],stored=[];
   const client={
     async request(path,params,abort){
@@ -23,8 +24,8 @@ function fixture(reply){
     },
     async cover(t){return new Response(t.image)}
   };
-  const catalog=createCatalog({getClient:()=>client,remember:t=>stored.push(t),
-    info:({id,title,source,artist,duration})=>({id,title,source,artist,duration})});
+  const catalog=createCatalog({getClient:()=>client,getBindings,lookup,remember:t=>stored.push(t),
+    info:({id,title,source,artist,duration,image})=>({id,title,source,artist,duration,cover:image?'/api/cover/'+id:'/art/radio.webp'})});
   return {calls,stored,catalog,explore:(params,abort=signal)=>catalog.explore(new URLSearchParams(params),abort)};
 }
 test('version and short preview filters are independent and keep normal titles and unknown durations',()=>{
@@ -361,10 +362,114 @@ test('mine consults only this account and Spotify catalog credentials alone neve
   assert.equal(active.connected,true);assert.equal(active.items.length,1);assert(!JSON.stringify(active).includes('hidden'));
 });
 
-test('aggregated search distributes equal matches across sources and avoids preview-only calls while the filter is on',async()=>{
+test('all-source song search groups performer sets, ranks variants and preserves individual saved identities',async()=>{
+  const tracks={
+    netease:song('netease','NE-original','Ｌａｋｅ！',180,{},'周杰伦/温岚').replace(/ data-cover="[^"]*"/,''),
+    qq:song('qq','QQ-sample','Lake',184,{preview_only:true},'温岚、周杰伦')+
+      song('qq','QQ-full','Lake',184,{},'温岚 feat. 周杰伦'),
+    kugou:song('kugou','KG-short','Lake',183,{preview_only:true},'周杰伦 × 温岚')
+  };
+  const f=fixture((path,p)=>tracks[p.get('sources')]||'没有找到',{getBindings:async()=>new Map([['netease','private-rev']])});
+  const params={q:'lake',type:'song',source:'all',short:0};
+  const result=await f.explore(params);
+  assert.equal(result.tracks.length,1);
+  const [row]=result.tracks;
+  assert.equal(row.source,'netease');
+  assert.deepEqual(row.variants.map(v=>[v.source,v.bound,v.preview]),[['netease',true,false],['qq',false,false],['kugou',false,true]]);
+  assert.equal(row.id,row.variants[0].id);
+  assert.equal(row.variants[0].cover,'/art/radio.webp');
+  assert.equal(row.cover,'/api/cover/'+row.variants[1].id);
+  assert.deepEqual(f.stored.map(t=>t.remoteId),['NE-original','QQ-full','KG-short']);
+  assert.ok(f.stored.every(t=>!('variants' in t)&&!('bound' in t)));
+  assert.ok(row.variants.every(t=>!('variants' in t)));
+  assert.doesNotMatch(JSON.stringify(result),/remoteId|NE-original|QQ-full|private-rev|hdslb|hidden/);
+  const calls=f.calls.length;
+  assert.equal((await f.explore({...params,priority:'qq'})).tracks[0].source,'qq');
+  assert.equal((await f.explore({...params,priority:'kugou'})).tracks[0].source,'netease');
+  const flat=await f.explore({...params,merge:0});
+  assert.equal(flat.tracks.length,4);assert.ok(flat.tracks.every(t=>!t.variants));
+  assert.equal(f.calls.length,calls);
+  const one=await f.explore({...params,source:'qq'});
+  assert.equal(one.tracks.length,2);assert.ok(one.tracks.every(t=>!t.variants));
+});
+test('recording groups separate alternate edits, unknown performers and durations that only match a middle entry',async()=>{
+  const versions=['天晴','天晴 (Live)','天晴（现场版）','天晴 DJ','天晴 - Remix','天晴 伴奏','天晴 纯音乐','天晴 Acoustic',
+    '天晴 (翻唱)','天晴 Sped Up','天晴 Demo','天晴 (Live at Tokyo)','天晴 (Live at Wembley)'];
+  const rows={
+    netease:versions.map((name,i)=>song('netease','v'+i,name)).join('')+
+      song('netease','1','Alive',180)+song('netease','2','One',180)+song('netease','3','Two',180,{},'未知歌手')+
+      song('netease','4','Three',180,{},'Unknown Artist')+song('netease','5','Four',0,{},'Alan ft. Bess'),
+    qq:song('qq','a','A (Live)',180)+song('qq','b','One',184)+song('qq','c','Two',180,{},'未知歌手')+
+      song('qq','d','Three',180,{},'Unknown Artist')+song('qq','e','Four',185,{},'Bess &amp; Alan &amp; Alan'),
+    kuwo:song('kuwo','a','One',188)+song('kuwo','b','Four',185,{},'Other'),
+    kugou:song('kugou','a','A - Live',180)
+  };
+  const f=fixture((_,p)=>rows[p.get('sources')]||'没有找到');
+  const {tracks}=await f.explore({q:'test',clean:0});
+  const one=tracks.filter(t=>t.title==='One');
+  const lengths=one.map(t=>t.variants.map(v=>v.duration).sort((a,b)=>a-b)).sort((a,b)=>a[0]-b[0]);
+  assert.deepEqual(lengths,[[180,184],[188]]);
+  for(const title of ['Two','Three'])assert.equal(tracks.filter(t=>t.title===title).length,2);
+  assert.deepEqual(tracks.filter(t=>t.title==='Four').map(t=>t.variants.length).sort(),[1,2]);
+  assert.equal(tracks.find(t=>t.title==='Alive').variants.length,1);
+  assert.equal(tracks.find(t=>t.title==='A (Live)').variants.length,2);
+  assert.ok(versions.every(title=>tracks.find(t=>t.title===title)?.variants.length===1));
+});
+test('a stalled binding lookup shares the search budget and never promotes a membership-only source',async()=>{
+  let active=0,peak=0;
+  const f=fixture(async(_,p)=>{
+    peak=Math.max(peak,++active);
+    await delay(5);active--;
+    const source=p.get('sources');
+    if(source==='qq')return song('qq','4','Lake');
+    if(source==='soda')return song('soda','5','Lake',185,{only_vip_playable:true});
+    return '没有找到';
+  },{getBindings:async signal=>{
+    peak=Math.max(peak,++active);
+    try{await delay(10000,undefined,{signal})}finally{active--}
+    return new Map([['soda','never']]);
+  }});
+  const result=await f.explore({q:'Lake'},AbortSignal.timeout(5500));
+  assert.ok(peak<=6);assert.equal(active,0);
+  assert.deepEqual(result.tracks.flatMap(t=>t.variants.map(v=>[v.source,v.bound])),[['qq',false]]);
+  assert.equal(result.filtered,1);assert.match(result.warnings.join(' '),/授权/);
+});
+test('merged pagination counts songs before slicing, remembers only the displayed candidates and rechecks permissions',async()=>{
+  let bound='qq';
+  const f=fixture((_,p)=>{
+    const source=p.get('sources');
+    if(!['qq','netease'].includes(source))return '没有找到';
+    return Array.from({length:61},(_,i)=>song(source,String(i),'Lake '+i)).join('')+song(source,'filtered','Lake Live');
+  },{getBindings:async()=>new Map([[bound,'revision']])});
+  const first=await f.explore({q:'Lake'});
+  assert.equal(first.filtered,2);assert.equal(first.more,true);
+  assert.equal(first.tracks.length,60);assert.equal(f.stored.length,120);
+  assert.ok(first.tracks.every(t=>t.source==='qq'&&t.variants.length===2));
+  const count=f.calls.length;
+  const last=await f.explore({q:'Lake',page:2});
+  assert.equal(last.more,false);assert.equal(last.tracks.length,1);
+  assert.equal(new Set([...first.tracks,...last.tracks].map(t=>t.title)).size,61);
+  assert.equal(new Set(f.stored.map(t=>t.id)).size,122);
+  bound='netease';
+  const reordered=await f.explore({q:'Lake'});
+  assert.equal(f.calls.length,count);assert.ok(reordered.tracks.every(t=>t.source==='netease'));
+  assert.deepEqual(reordered.tracks.map(t=>t.title),first.tracks.map(t=>t.title));
+});
+test('a profile reset during ranking cannot publish a stale source or its binding',async()=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const f=fixture((_,p)=>song(p.get('sources'),'123','Lake'),{getBindings:async()=>{
+    started.resolve();await release.promise;return new Map([['qq','old']]);
+  }});
+  const pending=f.explore({q:'Lake'});
+  await started.promise;
+  f.catalog.reset();release.resolve();
+  await assert.rejects(pending,{status:409});
+  assert.equal(f.stored.length,0);
+});
+test('unmerged search distributes equal matches across sources and avoids preview-only calls while the filter is on',async()=>{
   const f=fixture((path,p)=>p.getAll('sources').map(source=>
     Array.from({length:12},(_,i)=>song(source,String(i),'Lake')).join('')).join(''));
-  const query={op:'search',q:'Lake',source:'all'};
+  const query={op:'search',q:'Lake',source:'all',merge:0};
   const first=await f.explore(query);
   assert.equal(first.more,true);assert.equal(first.tracks.length,60);
   const sources=f.calls.flatMap(([,p])=>p.getAll('sources'));
