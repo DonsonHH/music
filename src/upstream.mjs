@@ -243,6 +243,39 @@ async function startedAudio(response,t,attachment=false){
   return started;
 }
 
+// Node 22 fetch can stop observing aborts after headers and GC. Cancel its
+// reader directly, even when a slow client has stopped pulling chunks.
+function cancellableBody(body,signal){
+  const reader=body.getReader();
+  let finished=false,abort;
+  function finish(){
+    if(finished)return false;
+    finished=true;
+    signal.removeEventListener('abort',abort);
+    return true;
+  }
+  return new ReadableStream({
+    start(controller){
+      abort=()=>{
+        if(!finish())return;
+        controller.error(signal.reason);
+        reader.cancel(signal.reason).catch(()=>{});
+      };
+      if(signal.aborted)abort();
+      else signal.addEventListener('abort',abort,{once:true});
+    },
+    async pull(controller){
+      try{
+        const chunk=await reader.read();
+        if(finished)return;
+        if(chunk.done){finish();controller.close()}
+        else controller.enqueue(chunk.value);
+      }catch(error){if(finish())controller.error(error)}
+    },
+    cancel(reason){if(finish())return reader.cancel(reason)}
+  });
+}
+
 export class MusicDL {
   constructor(base,cookie='',options={}){
     const u=new URL(base);
@@ -270,10 +303,7 @@ export class MusicDL {
       if(this.options.socket)return await this.options.transport(this.options.socket,url,init);
       const response=await fetch(url,init);
       if(!response.body)return response;
-      // On Node 22, fetch can stop observing aborts after headers and a GC.
-      // Tie the streaming body itself to the deadline and client disconnect.
-      // The identity transform keeps backpressure and forwards cancellation.
-      const stream=response.body.pipeThrough(new TransformStream(),{signal:init.signal});
+      const stream=cancellableBody(response.body,init.signal);
       return new Response(stream,{status:response.status,headers:response.headers});
     }finally{clearTimeout(timer)}
   }

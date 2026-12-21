@@ -3,11 +3,24 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
+import {Writable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
-import {MusicDL,smallText} from '../src/upstream.mjs';
+import {MusicDL,smallText,relay} from '../src/upstream.mjs';
 if(!global.gc)throw Error('Run with node --expose-gc test/upstream-abort.mjs');
 const closed=new Set();
 const server=createServer((req,res)=>{
+  if(req.url.includes('id=blocked')){
+    const block=Buffer.alloc(65536,65);
+    res.writeHead(206,{'content-type':'audio/mpeg'});
+    res.once('close',()=>closed.add('blocked'));
+    let chunks=0;
+    function send(){
+      while(!res.destroyed&&chunks++<384){
+        if(!res.write(block)){res.once('drain',send);return}
+      }
+    }
+    return send();
+  }
   const name=new URL(req.url,'http://localhost').pathname.split('/').pop();
   const healthy=name==='download'&&req.url.includes('id=good');
   res.writeHead(200,{'content-type':name==='download'?'audio/mpeg':'text/plain'});
@@ -34,4 +47,17 @@ try{
   for(let i=0;i<20&&closed.size<2;i++)await delay(20);
   assert.deepEqual(closed,new Set(['metadata','download']));
   console.log('post-header GC: two cancelled sockets, healthy stream intact, first byte timeout',first,'ms');
+  // A stalled consumer can keep a transform write pending during abort.
+  // Check the upstream socket rather than only observing the pipeline error.
+  const stop=new AbortController(),ready=Promise.withResolvers();
+  const response=await dl.stream({...track,id:'s-three',remoteId:'blocked'},'bytes=0-',stop.signal);
+  const sink=new Writable({highWaterMark:8192,write(){ready.resolve()}});
+  sink.setHeader=()=>{};
+  const result=assert.rejects(relay(response,sink,false,false,stop.signal),{name:'AbortError'});
+  await Promise.race([ready.promise,delay(2000,null,{ref:false}).then(()=>assert.fail('no first write'))]);
+  for(let i=0;i<3;i++){await delay(35);global.gc()}
+  stop.abort();await result;
+  for(let i=0;i<60&&!closed.has('blocked');i++)await delay(20);
+  assert(closed.has('blocked'),'backpressure must not keep the upstream socket alive');
+  console.log('cancelled a stalled consumer and closed its upstream socket');
 }finally{server.closeAllConnections();server.close()}
