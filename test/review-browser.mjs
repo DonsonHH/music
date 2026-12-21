@@ -98,6 +98,20 @@ try{
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.readyState>=2&&!a.seeking&&a.currentTime>=41},null,{timeout:6500});
  const paused=await state();assert(paused.paused&&Math.abs(paused.time-before.time)<.25,JSON.stringify(paused));
  assert.equal(await page.locator('audio').getAttribute('data-missed-seek'),'true');
+ // Some delegated decoders report a non-zero overshoot while paused.
+ // Exercise the same progress control as a user, then check the actual media.
+ await page.locator('audio').evaluate(a=>{
+   const time=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+   Object.defineProperty(a,'currentTime',{configurable:true,get(){return time.get.call(this)},set(target){
+     delete this.currentTime;
+     time.set.call(this,target+3.2);
+   }});
+   const seek=document.querySelector('#seek');
+   seek.value=333;seek.dispatchEvent(new Event('input'));
+ });
+ await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-a.duration*.333)<.5},null,{timeout:4000});
+ await page.locator('#seek').evaluate(el=>{el.value=520;el.dispatchEvent(new Event('input'))});
+ await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-a.duration*.52)<.5});
  if(engine==='chromium'){
    // A user deliberately seeking back to zero must supersede a scheduled repair.
    const result=await page.locator('audio').evaluate(async a=>{

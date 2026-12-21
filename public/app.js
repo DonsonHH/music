@@ -269,16 +269,21 @@ function applySeek(){
   audio.currentTime=resumePosition;
   if(!audio.seeking)finishSeek();
 }
+function missedSeek(){
+  if(resumePosition===null)return false;
+  // A running stream naturally advances before events reach the main thread.
+  return audio.paused?Math.abs(audio.currentTime-resumePosition)>.5:
+    resumePosition>1&&audio.currentTime<.5;
+}
 function finishSeek(){
   if(audio.readyState<1||audio.seeking||audio.error)return;
   clearTimeout(seekRepair);
-  // Some media backends complete the first seek after a quality switch at
-  // zero. Retain the requested position until the decoder has settled.
-  if(resumePosition>1&&audio.currentTime<.5&&seekRetries<2){
+  // A delegated backend may settle at zero or a different non-zero position.
+  if(missedSeek()&&seekRetries<2){
     const key=playKey;
     seekRepair=setTimeout(()=>{
       if(key!==playKey||leaving||audio.seeking||resumePosition===null)return;
-      if(audio.currentTime<.5)applySeek();else finishSeek();
+      if(missedSeek())applySeek();else finishSeek();
     },++seekRetries*80);
     return;
   }

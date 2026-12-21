@@ -79,6 +79,17 @@ try{
   await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
   const scroll=()=>page.locator('#rightPane').evaluate(el=>el.scrollTop);
   const place=await scroll();assert(place>1000);
+  if(width<=970){
+    // Open and return with real pointer coordinates. Helpers may automatically
+    // scroll a sticky button's original layout box into the viewport first.
+    const menu=await page.locator('#arrows [data-do=menu]').boundingBox();
+    await page.mouse.click(menu.x+12,menu.y+12);
+    await click('#nav [data-view=library]');await page.waitForSelector('.sub h1');
+    const arrow=await page.locator('#arrows [data-do=back]').boundingBox();
+    await page.mouse.click(arrow.x+12,arrow.y+12);
+    await page.waitForSelector('.sub .rowPlay[data-play=s-74]');
+    assert(Math.abs(await scroll()-place)<4,'mobile menu preserves the same list position');
+  }
   const back=await page.locator('#arrows [data-do=back]').boundingBox();
   assert(back.y>=0&&back.y<100);
   // Use the visible sticky control without auto-scrolling it into view.

@@ -56,10 +56,11 @@ async function scenario(width){
     await wait(()=>document.querySelector('audio').currentTime>.1);
     await click('.mainPlay');
     await wait(()=>document.querySelector('audio').paused);
-    const seekStart=await page.locator('audio').evaluate(a=>new Promise(resolve=>{
-      a.addEventListener('seeked',()=>resolve(a.currentTime),{once:true});a.currentTime=27;
-    }));
-    assert(Math.abs(seekStart-27)<.5,'Initial seek missed: '+seekStart);
+    await page.locator('#seek').evaluate(input=>{
+      input.value=String(27000/document.querySelector('audio').duration);
+      input.dispatchEvent(new Event('input'));
+    });
+    await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5});
     await wait(()=>document.querySelector('.qualityBadge').title.includes('kbps'));
     assert.equal(await page.locator('audio').evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard');
     await click('.qualityBadge');
