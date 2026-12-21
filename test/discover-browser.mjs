@@ -3,7 +3,7 @@ import {strict as assert} from 'node:assert';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright'),engine=process.env.ENGINE||'chromium';
 const asset=name=>readFileSync(new URL('../public/'+name,import.meta.url),'utf8');
 
 // Exercise the module through the same DOM events, shared player hooks and
@@ -51,12 +51,12 @@ const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${ass
 const item=(type,title,id=type)=>({type,title,id,source:'netease',cover:'/api/explore-cover/'+id});
 const track=id=>({id,title:'单曲 '+id,source:'netease',artist:'乐队',duration:216,cover:'/api/cover/'+id});
 const twoPages=page=>({tracks:(page==='1'?['a','b']:['b','c']).map(track),more:page==='1'});
-const browser=await chromium.launch({headless:true,...(process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
 async function check(width){
   const page=await browser.newPage({viewport:{width,height:860},reducedMotion:'reduce',colorScheme:'dark'});
   const calls=[],errors=[];
   let fail=true,pageFailure=true;
-  page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(engine==='webkit'?35000:12000);page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url()),path=url.pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -112,9 +112,9 @@ async function check(width){
     await act('batch:import');await page.waitForFunction(()=>document.querySelector('#commands').textContent.includes('"import"'));
     assert.deepEqual(JSON.parse(await page.locator('#commands').textContent()).ids,['a','b','c']);
     await query.evaluate(el=>{
-      const clipboardData=new DataTransfer();
-      clipboardData.setData('text/plain','收藏夹 https://space.bilibili.com/123/favlist?fid=456');
-      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+      const event=new Event('paste',{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'clipboardData',{value:{getData:type=>type==='text/plain'?'收藏夹 https://space.bilibili.com/123/favlist?fid=456':''}});
+      el.dispatchEvent(event);
     });
     await main.getByText('B 站收藏夹').click();await tracks(2);
     assert.equal(calls.at(-2).op,'link');

@@ -34,7 +34,7 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 参考 `deploy/` 的四个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
 
 1. 准备互不共用的系统用户 `dmusic`、`dmusic-src`、`dmusic-owner`，分别拥有 `/var/lib/donson-music`、`/var/lib/donson-music-source` 和 `/var/lib/donson-music-owner`，目录权限 0700。两个音源目录都要预建 `data/downloads`。
-2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在 `.cache/release/1.1.11/`，或设置 `MUSIC_DL_BIN` 指向包含对应 LICENSE 的目录下的二进制。运行 `python deploy/pack.py`。校验发布文件清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
+2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在 `.cache/release/1.1.11/`，或设置 `MUSIC_DL_BIN` 指向包含对应 LICENSE 的目录下的二进制。发布机安装开发依赖后运行 `node test/packed-client.mjs` 和 `python deploy/pack.py --minify`。打包工具仅在构建时使用固定版本的 esbuild，服务端无需安装编译器。无开发工具时可运行 `python deploy/pack.py` 打包未精简源码。请使用全新发布目录，避免旧的 `src/client.min.json` 残留。运行时会核对输入指纹，并按实际内联脚本生成 CSP。校验清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
 3. 在 root 专属的 `/etc/donson-music-owner.env` 设置 `RESOLVER_USER` 为站主解析器 UID 和网站 GID 组成的数字对，形如 `1003:1001`。将 `RESOLVER_IMAGE` 设为经过核验的本机 Python 镜像 ID。确保镜像有 CA 根证书。启动后检查套接字属于该用户和组，权限为 0660。
 4. 成员音源单独使用无登录权限的 `dmusic-member` 系统用户和同名主组。管理进程使用宿主机 Docker 启动固定镜像，每个实例仅挂载自己的目录和套接字。禁止把 Docker 套接字授予网站进程或其他网站。请按[桌面配对指南](desktop.md)建立独立的 `dmusic-control` 用户和组，再启动网站。
 5. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
@@ -82,6 +82,11 @@ node test/delivery-browser.mjs
 node test/audit-browser.mjs
 node test/player-browser.mjs
 node test/account-player-browser.mjs
+node test/appearance-browser.mjs
+node test/cover-pressure-browser.mjs
+node test/motion-browser.mjs
+node test/recordings-browser.mjs
+node test/recording-state-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
