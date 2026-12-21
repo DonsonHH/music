@@ -173,6 +173,44 @@ test('mixed personal results keep both the remote playlist and liked recordings'
   const result=await f.explore({op:'mine',source:'all'});
   assert.equal(result.items.length,1);assert.equal(result.tracks.length,1);
 });
+test('a slow personal fetch can be shared without cancelling another tab or mixing accounts',async()=>{
+  const start=Promise.withResolvers(),done=Promise.withResolvers();
+  let calls=0;
+  const make=()=>createCatalog({getClient:()=>({async request(path,p,signal){
+    if(path==='cookies')return Response.json({qq:'fixture'});
+    ++calls;start.resolve();
+    return Promise.race([done.promise.then(()=>new Response(item('qq','77'))),
+      new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))]);
+  }}),remember(){},info:t=>t});
+  const current=make(),other=make();
+  const args=new URLSearchParams({op:'mine',source:'all'}),abort=new AbortController();
+  const first=current.explore(args,abort.signal);
+  await start.promise;
+  const second=current.explore(args),peer=other.explore(args);
+  await new Promise(resolve=>setImmediate(resolve));
+  abort.abort();await assert.rejects(first,{name:'AbortError'});
+  done.resolve();
+  const [a,b]=await Promise.all([second,peer]);
+  assert.equal(calls,2,'one upstream call per account');
+  assert.equal(a.items.length,1);assert.equal(b.items.length,1);
+  assert.notEqual(a.items[0].id,b.items[0].id);
+});
+test('the last consumer of a pending personal fetch releases the connection and reset invalidates it',async()=>{
+  let calls=0,closed=0;
+  const catalog=createCatalog({getClient:()=>({async request(path,params,signal){
+    if(path==='cookies')return Response.json({qq:'fixture'});
+    calls++;
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>{closed++;reject(signal.reason)},{once:true}));
+  }}),remember(){},info:t=>t});
+  const args=new URLSearchParams({op:'mine'}),abort=new AbortController();
+  const first=catalog.explore(args,abort.signal);
+  await new Promise(resolve=>setImmediate(resolve));
+  abort.abort();await assert.rejects(first,{name:'AbortError'});
+  assert.equal(closed,1);
+  const next=catalog.explore(args);await new Promise(resolve=>setImmediate(resolve));
+  catalog.reset();await assert.rejects(next,{status:409});
+  assert.equal(calls,2);assert.equal(closed,2);
+});
 test('a failed personal source does not mask other linked platforms and retry recovers it',async()=>{
   let unavailable=true;
   const f=fixture((path,p)=>{

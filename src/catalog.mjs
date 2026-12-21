@@ -184,7 +184,10 @@ async function load(client,request,signal,readBindings){
   const {op,args,path,sources,page,remotePage}=request;
   // Upstream waits for all providers within a request. Isolate each one,
   // keeping a single deadline for the whole page, including queued work.
-  const timeout=sources.length>1&&op!=='mine'?(path==='search'?4200:6500):15000;
+  // QQ can return the user's collections after a slow subrequest times out.
+  // Never extend another provider's wait for its response.
+  const soloQQ=op==='mine'&&sources.length===1&&sources[0]==='qq';
+  const timeout=soloQQ?40000:sources.length>1&&op!=='mine'?(path==='search'?4200:6500):15000;
   const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
   async function fetchSource(source){
     limited.throwIfAborted();
@@ -192,7 +195,7 @@ async function load(client,request,signal,readBindings){
     params.set('page',String(remotePage?page:1));
     params.set('page_size',remotePage?(op==='category'?'60':'200'):op==='match'?'30':'500');
     if(!remotePage||op==='link')params.set('sources',source);
-    const response=await client.request(path,params,limited,{'HX-Request':'true'},15000);
+    const response=await client.request(path,params,limited,{'HX-Request':'true'},timeout);
     return parse(await smallText(response,8_000_000),source,op,source==='soda'?client.coverSignatures:undefined);
   }
   const results=new Array(sources.length);
@@ -230,9 +233,37 @@ async function load(client,request,signal,readBindings){
 
 export function createCatalog({getClient,remember,info,lookup,getBindings=async()=>new Map()}){
   // Every map belongs to a single profile. Only transient handles leave here.
-  const items=new Map(),cache=new Map();
+  const items=new Map(),cache=new Map(),personalReads=new Map();
   let generation=0,weight=0;
-  function reset(){generation++;items.clear();cache.clear();weight=0}
+  function reset(){
+    generation++;items.clear();cache.clear();weight=0;
+    for(const read of personalReads.values())read.controller.abort(bad('平台登录状态已更新，请刷新。',409));
+    personalReads.clear();
+  }
+  async function personalPage(key,client,request,signal){
+    signal.throwIfAborted();
+    let read=personalReads.get(key);
+    if(!read){
+      const controller=new AbortController();
+      read={controller,users:0,result:load(client,request,controller.signal)};
+      personalReads.set(key,read);
+    }
+    read.users++;
+    let cancel;
+    try{
+      const aborted=new Promise((_,reject)=>{
+        cancel=()=>reject(signal.reason);
+        signal.addEventListener('abort',cancel,{once:true});
+      });
+      return await Promise.race([read.result,aborted]);
+    }finally{
+      signal.removeEventListener('abort',cancel);
+      if(--read.users===0){
+        if(personalReads.get(key)===read)personalReads.delete(key);
+        if(signal.aborted)read.controller.abort();
+      }
+    }
+  }
   function browserItem(item){
     if(!item.id)item.id=itemId();
     const {id,type,title,source,artist,image,description,count}=item;
@@ -277,7 +308,8 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     const key=JSON.stringify([op,request.path,sources,request.args,remotePage?page:1]);
     let found=cache.get(key);
     if(params.get('retry')==='1'||!found||found.expires<Date.now()){
-      found=await load(client,request,signal,merge?readBindings:null);
+      found=op==='mine'?await personalPage(key,client,request,signal):
+        await load(client,request,signal,merge?readBindings:null);
       check();save(key,found);
     }else if(merge){
       await readBindings(AbortSignal.any([signal,AbortSignal.timeout(4200)]));
