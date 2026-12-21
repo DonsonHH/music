@@ -290,7 +290,10 @@ test('a stalled first audio chunk is cancelled and the replacement keeps its fir
   const u=new URL(req.url,'http://local');
   if(u.pathname==='/music/search')return res.end('<li class="song-card" data-id="replacement" data-source="kuwo" data-name="Azure" data-artist="Cloud" data-duration="100"></li>');
   if(u.searchParams.get('id')==='original'){
-   res.once('close',()=>{stalledClosed=true});res.writeHead(206,{'content-type':'audio/mpeg'});res.flushHeaders();return;
+   // A runtime that loses the abort must fail promptly, not hang for five minutes.
+   const watchdog=setTimeout(()=>res.end('too late'),4000);
+   res.once('close',()=>{clearTimeout(watchdog);stalledClosed=!res.writableEnded});
+   res.writeHead(206,{'content-type':'audio/mpeg'});res.flushHeaders();return;
   }
   res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 0-8/3000'});
   res.write('123');setTimeout(()=>res.end('456789'),25);

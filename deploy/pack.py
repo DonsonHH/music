@@ -48,6 +48,6 @@ if __name__=='__main__':
  checks=['test/'+name+'.test.mjs' for name in 'production music isolation catalog identity profiles delivery music-adapter session-pool storage'.split()]
  if set(checks)!={p.relative_to(root).as_posix() for p in (root/'test').glob('*.test.mjs')}:
   raise ValueError('Update the QA allowlist before releasing')
- pack('qa.tar.gz',{name:root/name for name in [*checks,'test/catalog-memory.mjs','test/bridges.py']})
+ pack('qa.tar.gz',{name:root/name for name in [*checks,'test/catalog-memory.mjs','test/upstream-abort.mjs','test/slow-playlists.mjs','test/bridges.py']})
  (out/'tag.txt').write_text(tag)
  print(tag,len(files),'files',digest((out/'release.tar.gz').read_bytes()))

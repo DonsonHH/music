@@ -267,7 +267,14 @@ export class MusicDL {
         init.body=JSON.stringify(body);
         init.headers['content-length']=String(Buffer.byteLength(init.body));
       }
-      return this.options.socket?await this.options.transport(this.options.socket,url,init):await fetch(url,init);
+      if(this.options.socket)return await this.options.transport(this.options.socket,url,init);
+      const response=await fetch(url,init);
+      if(!response.body)return response;
+      // On Node 22, fetch can stop observing aborts after headers and a GC.
+      // Tie the streaming body itself to the deadline and client disconnect.
+      // The identity transform keeps backpressure and forwards cancellation.
+      const stream=response.body.pipeThrough(new TransformStream(),{signal:init.signal});
+      return new Response(stream,{status:response.status,headers:response.headers});
     }finally{clearTimeout(timer)}
   }
   async search(q,signal,sources=platforms){

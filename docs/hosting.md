@@ -71,6 +71,8 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 node --test test/*.test.mjs
 python3 -B test/bridges.py
 node --expose-gc test/catalog-memory.mjs
+node --expose-gc test/upstream-abort.mjs
+node test/slow-playlists.mjs
 npm install
 npx playwright install chromium
 node test/browser.mjs
