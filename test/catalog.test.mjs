@@ -384,6 +384,33 @@ test('all charts include different services on page one, regardless of each plat
   const result=await f.explore({op:'charts',source:'all'});
   assert.equal(new Set(result.items.slice(0,8).map(t=>t.source)).size,8);assert(result.more);
 });
+for(const [op,total] of [['charts',8],['categories',10],['recommend',5]]){
+  test(op+' keeps each working provider in order when Kuwo is unavailable and recovers on retry',async()=>{
+    let busy=0,peak=0,offline=true;
+    const f=fixture(async(path,p)=>{
+      const sources=p.getAll('sources');
+      peak=Math.max(peak,++busy);
+      await new Promise(resolve=>setImmediate(resolve));busy--;
+      if(offline&&sources.includes('kuwo'))throw Error('upstream error');
+      return sources.map(source=>{
+        if(path==='toplists')return '<a class="toplist-card" href="/music/toplist_songs?source='+source+'&amp;toplist_id=1&amp;toplist_name=Top"></a>';
+        if(path==='playlist_categories')return '<a class="category-chip" href="/music/category_playlists?source='+source+'&amp;category_id=1&amp;category_name=Rock"></a>';
+        if(path==='recommend')return item(source,'4');
+      }).join('');
+    });
+    const partial=await f.explore({op});
+    assert.equal(partial.sources.length,total);
+    assert.deepEqual(partial.items.map(x=>x.source),partial.sources.filter(s=>s!=='kuwo'));
+    assert.deepEqual(partial.warnings,['酷我音乐 暂时无法连接。']);
+    assert.equal(f.calls.length,total);
+    assert.ok(f.calls.every(([,p])=>p.getAll('sources').length===1));
+    assert.ok(peak>1&&peak<=6);
+    offline=false;
+    const complete=await f.explore({op,retry:1});
+    assert.deepEqual(complete.items.map(x=>x.source),partial.sources);
+    assert.deepEqual(complete.warnings,[]);
+  });
+}
 test('a slow Spotify connection never discards Apple albums or reports an empty search',async()=>{
   const f=fixture((path,p)=>{
     const names=p.getAll('sources');

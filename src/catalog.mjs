@@ -8,7 +8,6 @@ export {allowedTrack};
 // can cause an upstream page to silently select *all* sources, so validate first.
 const paths={categories:'playlist_categories',charts:'toplists',mine:'user_playlists',recommend:'recommend'};
 const titles={charts:'排行榜',categories:'歌单分类',mine:'我的歌单',recommend:'每日推荐'};
-const groups=[['netease','qq','kugou','kuwo'],['migu','qianqian','soda','fivesing'],['joox','jamendo'],['apple'],['spotify'],['bilibili']];
 const bad=(message,status=400)=>Object.assign(Error(message),{status});
 const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu,'');
 const plain=s=>String(s||'').replace(/https?:\/\/\S+/gi,'').replace(/\s+/g,' ').trim().slice(0,200);
@@ -68,7 +67,7 @@ async function connectedSources(client,sources,signal){
   }catch{signal.throwIfAborted();throw bad('暂时无法读取平台登录状态。',502)}
 }
 
-function parseItems(html,sources,op,signatures){
+function parseItems(html,expectedSource,op,signatures){
   const result=[];
   if(op==='categories'||op==='charts'){
     const chart=op==='charts',type=chart?'chart':'category';
@@ -81,14 +80,14 @@ function parseItems(html,sources,op,signatures){
       if(url.origin!=='http://localhost'||!url.pathname.endsWith(expected))continue;
       const p=url.searchParams,source=p.get('source'),remoteId=p.get(chart?'toplist_id':'category_id')||'';
       const title=plain(p.get(chart?'toplist_name':'category_name'));
-      if(!title||!sources.includes(source)||chart&&!remoteId||remoteId.length>240||/[\x00-\x1f\\]|:\/\//.test(remoteId))continue;
+      if(!title||source!==expectedSource||chart&&!remoteId||remoteId.length>240||/[\x00-\x1f\\]|:\/\//.test(remoteId))continue;
       result.push({type,title,source,remoteId,image:providerCover(p.get('cover'),source,signatures),count:Number(p.get('track_count'))||0,
         description:plain(p.get('description'))});
     }
   }else{
     for(const [tag] of html.matchAll(/<button\b[^>]*\bdata-external-id=[^>]*>/gi)){
       const d=attributes(tag),source=d['data-source'],remoteId=d['data-external-id'],title=plain(d['data-name']);
-      if(!sources.includes(source)||!title||!validResourceId(source,remoteId))continue;
+      if(source!==expectedSource||!title||!validResourceId(source,remoteId))continue;
       const kind=d['data-content-type'];
       if(!['album','playlist'].includes(kind))continue;
       const type=source==='bilibili'&&remoteId.startsWith('fav:')?'folder':kind;
@@ -109,25 +108,20 @@ function score(item,q){
   return 4;
 }
 
-function warnings(html,sources,op){
+function warnings(html,source,op){
   const errors=Array.from(html.matchAll(/<div class="(?:error-msg|category-source-empty error)">([\s\S]*?)<\/div>/g),m=>m[1]);
   if(!errors.length)return [];
-  const text=errors.join(' '),result=[];
-  for(const source of sources){
-    const name=sourceNames[source];
-    if(sources.length>1&&!text.replace(/\s+/g,'').includes(name.replace(/\s+/g,''))&&!text.toLowerCase().includes(source))continue;
-    if(source==='spotify'&&/web\s*player|anonymous|匿名/i.test(text))result.push('Spotify 匿名 Web Player 暂不可用，请稍后再试。');
-    else if(op==='mine')result.push(name+' 的个人歌单暂不可用，请检查平台登录状态。');
-    else if(source==='bilibili'&&text.includes('没有可见'))result.push('该用户没有可见的 B 站收藏夹。');
-    else result.push(name+' 暂时无法加载，请稍后重试。');
-  }
-  return result.length?result:['部分平台暂时无法加载，请稍后重试。'];
+  const text=errors.join(' '),name=sourceNames[source];
+  if(source==='spotify'&&/web\s*player|anonymous|匿名/i.test(text))return ['Spotify 匿名 Web Player 暂不可用，请稍后再试。'];
+  if(op==='mine')return [name+' 的个人歌单暂不可用，请检查平台登录状态。'];
+  if(source==='bilibili'&&text.includes('没有可见'))return ['该用户没有可见的 B 站收藏夹。'];
+  return [name+' 暂时无法加载，请稍后重试。'];
 }
 
-function parse(html,sources,op,signatures){
-  const notices=warnings(html,sources,op);
-  const tracks=decodeCards(html,signatures).filter(t=>sources.includes(t.source));
-  const items=parseItems(html,sources,op,signatures);
+function parse(html,source,op,signatures){
+  const notices=warnings(html,source,op);
+  const tracks=decodeCards(html,signatures).filter(t=>t.source===source);
+  const items=parseItems(html,source,op,signatures);
   const paging=html.match(/data-total-pages="(\d+)"/)?.[1];
   if(!tracks.length&&!items.length&&!notices.length&&!/class="(?:no-results|playlist-card|source-selector|category-panel|category-chip|toplist-card)|data-external-id=|暂无|没有找到|未找到|无结果|没有搜到/.test(html)){
     throw bad('平台未返回可识别的曲库内容，请稍后重试。',502);
@@ -181,31 +175,29 @@ function interleave(rows,sources){
 
 async function load(client,request,signal){
   const {op,args,path,sources,page,remotePage}=request;
-  // The upstream search handler waits for every source in a request. Give
-  // searches separate requests, with a single deadline including queue time.
-  const batches=remotePage?[sources]:op==='search'||op==='mine'?sources.map(s=>[s]):
-    groups.map(g=>g.filter(p=>sources.includes(p))).filter(g=>g.length);
-  const timeout=batches.length>1&&op!=='mine'?(op==='search'?4200:6500):15000;
+  // Upstream waits for all providers within a request. Isolate each one,
+  // keeping a single deadline for the whole page, including queued work.
+  const timeout=sources.length>1&&op!=='mine'?(op==='search'?4200:6500):15000;
   const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
-  async function fetchBatch(batch){
+  async function fetchSource(source){
     limited.throwIfAborted();
     const params=new URLSearchParams(args);
     params.set('page',String(remotePage?page:1));
     params.set('page_size',remotePage?(op==='category'?'60':'200'):'500');
-    if(!remotePage||op==='link')for(const source of batch)params.append('sources',source);
+    if(!remotePage||op==='link')params.set('sources',source);
     const response=await client.request(path,params,limited,{'HX-Request':'true'},15000);
-    return parse(await smallText(response,8_000_000),batch,op,batch.includes('soda')?client.coverSignatures:undefined);
+    return parse(await smallText(response,8_000_000),source,op,source==='soda'?client.coverSignatures:undefined);
   }
-  const results=new Array(batches.length);
+  const results=new Array(sources.length);
   let next=0;
   async function worker(){
-    while(next<batches.length){
+    while(next<sources.length){
       const i=next++;
-      try{results[i]=await fetchBatch(batches[i])}
+      try{results[i]=await fetchSource(sources[i])}
       catch{results[i]=null}
     }
   }
-  await Promise.all(Array.from({length:Math.min(6,batches.length)},worker));
+  await Promise.all(Array.from({length:Math.min(6,sources.length)},worker));
   signal.throwIfAborted();
   const data=results.filter(Boolean);
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
@@ -217,7 +209,7 @@ async function load(client,request,signal){
   if(remotePage&&page>1&&(!data[0].pages||page>data[0].pages))
     throw bad('歌单分页已变化，请刷新后重试。',502);
   results.forEach((r,i)=>{
-    if(!r)notes.push(batches[i].map(p=>sourceNames[p]).join('、')+' 暂时无法连接。');
+    if(!r)notes.push(sourceNames[sources[i]]+' 暂时无法连接。');
   });
   const tracks=[...new Map(data.flatMap(d=>d.tracks).map(t=>[t.id,t])).values()];
   const items=[...new Map(data.flatMap(d=>d.items).map(t=>[[t.source,t.type,t.remoteId||t.title].join('\n'),t])).values()];

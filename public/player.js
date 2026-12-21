@@ -107,8 +107,10 @@ function edgeKey(e){
   if(total)seekElapsed(Math.max(0,Math.min(key[e.key],total)));
 }
 function seekElapsed(seconds){
-  if(!audio.getAttribute('src'))play(current.id);
-  scrollUntil=0;requestSeek(seconds);progress();
+  scrollUntil=0;
+  if(!audio.getAttribute('src'))play(current.id,null,{position:seconds,keepQuality:true});
+  else requestSeek(seconds);
+  progress();
 }
 function beginEdge(e){
   if(!e.isPrimary||e.button!==0||!trackLength())return;
