@@ -1,0 +1,228 @@
+// Groups are a private, in-memory index over actual library handles. A saved
+// track, a queue slot and a download always resolve to one concrete recording.
+const recordingGroups=new Map(),lyricChoices=new Map();
+let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='';
+function groupFor(id){
+  if(!owner)return [];
+  const set=recordingGroups.get(id);
+  return (set?.ids||[id]).map(get).filter(t=>t&&(t.id===id||allowedTrack(t,prefs)));
+}
+function registerGroup(items){
+  const ids=[];
+  for(const t of items){
+    if(!t?.id||ids.includes(t.id))continue;
+    const saved=get(t.id);
+    if(saved?.saved){
+      if(typeof t.bound==='boolean')saved.bound=t.bound;
+    }else db.set(t.id,t);
+    ids.push(t.id);
+  }
+  if(ids.length<=1)return;
+  const group={ids};
+  for(const id of ids){
+    recordingGroups.delete(id);recordingGroups.set(id,group);
+  }
+  while(recordingGroups.size>2400)recordingGroups.delete(recordingGroups.keys().next().value);
+}
+function sourceImages(track){
+  const covers=[track.cover];
+  if(owner&&recordingGroups.has(track.id)){
+    for(const t of groupFor(track.id))if(t.cover?.startsWith('/api/cover/s-')&&!covers.includes(t.cover))covers.push(t.cover);
+  }
+  if(covers.length>1&&covers[0]==='/art/radio.webp')covers.shift();
+  return covers;
+}
+function sourceChip(track){
+  const variants=groupFor(track.id);
+  if(variants.length<2)return '';
+  const label=sources[track.source],extra=variants.length-1;
+  return '<button class="sourceChip" data-source-mode="audio" data-song="'+track.id+'" aria-haspopup="dialog" aria-label="'+
+    esc(label+'，另有 '+extra+' 个音源')+'"><span>'+esc(label)+'</span><b>+'+extra+'</b>'+icon('down',13)+'</button>';
+}
+const canChoose=t=>owner&&t&&t.source!=='studio';
+const sourcePicker=$('sourcePicker');
+function sourceButtons(t,menu=false){
+  if(!canChoose(t))return '';
+  const options=[['audio','wave',t.source==='local'?'在线匹配音源':'切换音源'],['lyrics','lyrics',t.source==='local'?'在线匹配歌词':'切换歌词源']];
+  const buttons=options.map(([mode,symbol,label])=>'<button class="'+(menu?'option':'')+'" data-source-mode="'+mode+
+    '" data-song="'+t.id+'" aria-haspopup="dialog">'+icon(symbol,17)+label+'</button>').join('');
+  return menu?buttons:'<div class="sourceActions">'+buttons+'</div>';
+}
+function paintLyricSource(){
+  const trigger=$('lyricSource');
+  trigger.hidden=!canChoose(current);
+  if(trigger.hidden){trigger.replaceChildren();return}
+  const actual=get(displayedLyric||lyricChoices.get(current.id));
+  const follow=actual?.id===current.id&&!lyricChoices.has(current.id);
+  const label=actual?sources[follow&&playingDetails?.source||actual.source]:'自动';
+  trigger.innerHTML='<span>歌词 · '+esc(label)+'</span>'+icon('down',14);
+  trigger.title='切换歌词源，当前'+label;
+  trigger.setAttribute('aria-label',trigger.title);
+}
+function closeSource(focus=false,immediate=false){
+  const state=sourceSheet;
+  state?.request?.abort();sourceSheet=null;
+  state?.anchor?.setAttribute('aria-expanded','false');
+  setSurface(sourcePicker,false,()=>sourcePicker.replaceChildren(),immediate);
+  if(focus&&state){
+    const back=state.anchor;
+    if(back?.isConnected)back.focus({preventScroll:true});
+  }
+}
+function resetSources(){
+  closeSource(false,true);recordingGroups.clear();lyricChoices.clear();
+  displayedLyric=lockedRecording='';sourceReturn=null;
+  paintLyricSource();
+}
+function placeSource(){
+  if(!sourceSheet)return;
+  const el=sourcePicker,target=sourceSheet.anchor;
+  if(!target?.isConnected)return closeSource();
+  const rect=target.getBoundingClientRect(),gap=9;
+  const cx=rect.left+rect.width/2;
+  const x=Math.max(10,Math.min(innerWidth-el.offsetWidth-10,cx-el.offsetWidth/2));
+  const bottom=target.closest('#player')&&!document.body.classList.contains('immersive')?$('player').getBoundingClientRect().top:rect.top;
+  const above=bottom>=el.offsetHeight+gap+10||bottom>innerHeight-rect.bottom;
+  const y=Math.max(10,Math.min(innerHeight-el.offsetHeight-10,above?bottom-el.offsetHeight-gap:rect.bottom+gap));
+  el.style.top=y+'px';el.style.left=x+'px';
+  el.style.transformOrigin=Math.max(6,Math.min(cx-x,el.offsetWidth-6))+'px '+(above?'bottom':'top');
+}
+function drawSourceSheet(message='',busy=false){
+  const {id,mode}=sourceSheet,t=get(id),audioMode=mode==='audio';
+  const selected=audioMode?id:lyricChoices.get(id)||'auto';
+  const choices=groupFor(id);
+  const label=audioMode?'音源':'歌词源';
+  const row=(track,name,description)=>{
+    const value=track?.id||'auto',checked=selected===value;
+    return '<button class="sourceOption" data-'+(audioMode?'audio':'lyric')+'-source="'+(track?.source||'auto')+
+      '" data-choice="'+value+'" aria-pressed="'+checked+'"><span>'+esc(name)+'</span><small>'+esc(description)+'</small>'+
+      (checked?icon('check',17):'')+'</button>';
+  };
+  const entry=track=>row(track,sources[track.source],
+    [track.bound?'已连接':'',track.preview?'试听':'',track.duration?fmt(track.duration):''].filter(Boolean).join(' · '));
+  const auto=audioMode?'':row(null,'自动',displayedLyric&&current?.id===id&&!lyricChoices.has(id)?
+    sources[get(displayedLyric)?.source]||'跟随音源':'跟随音源');
+  sourcePicker.innerHTML='<div class="pickerHead"><strong>'+label+'</strong><span>'+esc(t.title)+'</span>'+btn('dismissSources','关闭','close',18)+'</div>'+
+    '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
+    (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">重试</button>')+'</div>':'');
+  placeSource();
+}
+async function matchSources(state,retry=false){
+  state.request?.abort();const task=state.request=new AbortController();
+  const args=new URLSearchParams({op:'match',id:state.id,priority:prefs.priority,clean:prefs.clean?'1':'0',short:prefs.short?'1':'0'});
+  if(retry)args.set('retry','1');
+  drawSourceSheet('正在匹配其他平台…',true);
+  try{
+    const data=await request('explore?'+args,undefined,false,task.signal);
+    if(task.signal.aborted||!owner||leaving||state!==sourceSheet)return;
+    if(data.tracks.length)registerGroup([get(state.id),...data.tracks]);
+    drawSourceSheet(data.tracks.length?'':data.warnings?.[0]||'未找到其他匹配版本');
+  }catch(error){
+    if(state===sourceSheet&&!task.signal.aborted)drawSourceSheet(error.message||'暂时无法匹配');
+  }
+}
+function showSources(button){
+  const id=button.dataset.song||current?.id,mode=button.dataset.sourceMode;
+  if(!canChoose(get(id)))return;
+  if(sourceSheet?.anchor===button)return closeSource(true);
+  const anchor=button.closest('#qualityMenu')?qualityAnchor:button.closest('dialog')?
+    (isShown(stageUI)?$('lyricSource'):document.querySelector('main [data-do="more:'+CSS.escape(id)+'"]')||document.querySelector('.qualityBadge')):button;
+  closePanels(true);
+  sourceSheet={id,mode,anchor};
+  setSurface(sourcePicker,true);anchor?.setAttribute('aria-expanded','true');
+  if(groupFor(id).length<=1)matchSources(sourceSheet);
+  else drawSourceSheet();
+  sourcePicker.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+}
+window.addEventListener('resize',placeSource);
+$('rightPane').addEventListener('scroll',()=>{if(sourceSheet?.anchor?.closest('#rightPane'))closeSource()},{passive:true});
+sourcePicker.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.stopPropagation();e.preventDefault();closeSource(true);return}
+  const buttons=[...sourcePicker.querySelectorAll('button')],index=buttons.indexOf(e.target);
+  if(e.key==='Tab'){if(index===(e.shiftKey?0:buttons.length-1))closeSource(true);return}
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();e.stopPropagation();
+  buttons[(index+buttons.length+(['ArrowDown','ArrowRight'].includes(e.key)?1:-1))%buttons.length].focus();
+});
+function selectSource(id){
+  const state=sourceSheet;
+  if(!state||!owner||leaving)return;
+  if(id!=='auto'&&!groupFor(state.id).some(t=>t.id===id))return;
+  closeSource(true);
+  if(state.mode==='lyrics')return chooseLyrics(state.id,id);
+  if(id!=='auto')switchRecording(state,id);
+}
+function replaceRecording(from,to){
+  discovery.selectRecording(from,to);
+  const ids=queue.filter(id=>id!==to);
+  const index=ids.indexOf(from);
+  if(index>=0)ids[index]=to;
+  else ids.push(to);
+  return ids;
+}
+function switchRecording(state,id){
+  const playing=current&&groupFor(state.id).some(t=>t.id===current.id);
+  const from=playing?current.id:state.id;
+  if(!playing||!audio.getAttribute('src')){
+    discovery.selectRecording(from,id);
+    play(id,visible.length?visible.map(t=>t.id===from?id:t.id):[id],{manualSource:true});
+    return;
+  }
+  if(id===current.id&&!audio.error&&(!playingDetails||playingDetails.source===current.source))return;
+  const wasPlayable=!audio.error&&audio.readyState>=2;
+  const rollback=wasPlayable?{id:from,lock:lockedRecording}:sourceReturn;
+  const position=playbackPosition(),paused=!wantPlayback||audio.ended;
+  if(lyricChoices.has(from))lyricChoices.set(id,lyricChoices.get(from));
+  play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,
+    rollback:rollback?.id===id?null:rollback});
+}
+function restoreRecording(){
+  const target=sourceReturn;
+  if(!target||!get(target.id))return false;
+  const from=current.id,position=playbackPosition(),paused=!wantPlayback;
+  if(lyricChoices.has(from))lyricChoices.set(target.id,lyricChoices.get(from));
+  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock});
+  toast('所选音源暂不可用，正在尝试原音源');
+  return true;
+}
+function chooseLyrics(song,id){
+  const previous=lyricChoices.get(song);
+  if(id==='auto')lyricChoices.delete(song);
+  else{
+    lyricChoices.set(song,id);
+    if(lyricChoices.size>200)lyricChoices.delete(lyricChoices.keys().next().value);
+  }
+  if(current?.id===song){
+    paintLyricSource();
+    if(isShown(stageUI)||prefs.dockLyrics)return loadLyrics(true,{previous});
+  }
+  toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
+}
+// Try the current stream first. A timed result outranks plain lyrics. Never
+// search for private audio automatically or leave a chain of pending requests.
+async function findLyrics(track,signal){
+  const pinned=lyricChoices.get(track.id);
+  const fallback=owner?groupFor(track.id).filter(t=>t.id!==track.id).slice(0,3):[];
+  const order=pinned?[get(pinned)]:[track,...fallback];
+  const deadline=Date.now()+11000;
+  let plain;
+  for(const source of order){
+    if(signal.aborted||Date.now()>=deadline||!source)break;
+    const primary=source.id===track.id&&!pinned;
+    const query=primary?(playParams||mediaQuery(track)):mediaQuery(source,true);
+    const ctl=new AbortController(),abort=()=>ctl.abort();
+    signal.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,Math.min(order.length>1?3800:11000,deadline-Date.now()));
+    try{
+      const {lrc}=await request('lyrics/'+source.id+query,undefined,false,ctl.signal);
+      if(signal.aborted)return;
+      if(typeof lrc!=='string'||!lrc.trim())continue;
+      const lines=parseLrc(lrc);
+      if(lines.length)return {lines,id:source.id};
+      const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
+      if(text&&!plain)plain={text:text.slice(0,5000),id:source.id};
+    }catch{if(signal.aborted)return}
+    finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
+  }
+  return plain;
+}

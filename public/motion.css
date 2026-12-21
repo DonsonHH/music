@@ -1,6 +1,6 @@
 /* All exits preserve their live content until opacity settles. */
 :root{--enter:cubic-bezier(.16,1,.3,1);--exit:cubic-bezier(.35,.08,.66,.34);--spring:cubic-bezier(.22,1.16,.36,1);--morph:cubic-bezier(.32,.72,0,1)}
-:is(#modal,#stage,#queue,#qualityMenu,#notice,#browsePicker,.filterTray){
+:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray){
   --from:translateY(9px) scale(.95);--away:translateY(7px) scale(.95);
   --in:230ms;--out:155ms;--curve:var(--enter);--target:none;
   opacity:1;transform:var(--target);transition:opacity var(--in) var(--enter),transform var(--in) var(--curve)
@@ -8,7 +8,7 @@
 #modal{--in:260ms;--out:175ms;--from:translateY(14px) scale(.93)}
 #modal::backdrop{opacity:1;transition:opacity .24s var(--enter)}
 #modal[data-closing]::backdrop{opacity:0;transition:opacity .16s var(--exit)}
-#qualityMenu{--curve:var(--spring);--from:scale(.91);--away:scale(.94)}
+#qualityMenu,#sourcePicker{--curve:var(--spring);--from:scale(.91);--away:scale(.94)}
 #queue{transform-origin:bottom right;--from:translateY(12px) scale(.95);--out:165ms}
 #browsePicker{transform-origin:top center;--from:translateY(-5px) scale(.96);--away:translateY(-5px) scale(.96);--in:180ms;--out:130ms}
 #stage{--target:translateY(var(--pull,0px));--in:290ms;--out:205ms;--from:translateY(28px) scale(.98);--away:translateY(38px) scale(.985);--curve:var(--morph)}
@@ -18,14 +18,14 @@
 .filterTray{display:grid;grid-template-rows:1fr;--in:215ms;--out:155ms;--curve:var(--morph);--from:translateY(-4px);--away:translateY(-4px)}
 .filterTray .browseChecks{min-height:0;overflow:hidden;margin:0;padding:0 4px}
 .filterTray .browseChecks label{padding:5px 0 13px}
-:is(#modal,#stage,#queue,#qualityMenu,#notice,#browsePicker,.filterTray)[data-closing]{
+:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray)[data-closing]{
   pointer-events:none;opacity:0;transform:var(--away);transition:opacity var(--out) var(--exit),transform var(--out) var(--exit)
 }
 .filterTray[data-closing]{grid-template-rows:0fr}
 #content .filterTray{transition:opacity var(--in) var(--enter),transform var(--in) var(--morph),grid-template-rows var(--in) var(--morph)}
 #content .filterTray[data-closing]{transition-duration:var(--out)}
 @starting-style{
-  :is(#modal[open],#stage,#queue,#qualityMenu,#notice,#browsePicker,.filterTray){opacity:0;transform:var(--from)}
+  :is(#modal[open],#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray){opacity:0;transform:var(--from)}
   #modal[open]::backdrop{opacity:0}
   .filterTray{grid-template-rows:0fr}
 }

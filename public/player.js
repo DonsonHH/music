@@ -54,6 +54,7 @@ function stage(show,alternate=false,immediate=false){
 }
 function stageArt(){
   const t=current;if(!t)return;
+  paintLyricSource();
   // Repainting a heart or changing volume must not reload large provider art.
   if(sleeve.querySelector('.jacket')?.dataset.song!==t.id){
     edgeDrag=null;

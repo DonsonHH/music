@@ -33,7 +33,10 @@
   <div class="stageTop">
     <button class="ic" data-do="collapse" aria-label="收起播放器" data-icon="down"></button>
     <div id="grabber" aria-hidden="true"></div>
-    <button class="ic" data-do="expand" aria-label="切换全屏" data-icon="expand"></button>
+    <div class="stageActions">
+      <button id="lyricSource" data-source-mode="lyrics" aria-haspopup="dialog" hidden></button>
+      <button class="ic" data-do="expand" aria-label="切换全屏" data-icon="expand"></button>
+    </div>
   </div>
   <div class="scene"><div class="sleeve" id="sleeve"></div><div id="verses" tabindex="0" aria-label="歌词"></div></div>
 </section>
@@ -46,6 +49,7 @@
   <div id="tools"></div>
 </footer>
 <section id="qualityMenu" role="group" aria-label="选择音质" hidden></section>
+<section id="sourcePicker" role="dialog" aria-label="选择音源或歌词" hidden></section>
 <aside id="queue" hidden></aside>
 <dialog id="modal"></dialog>
 <div id="notice" role="status" hidden></div>

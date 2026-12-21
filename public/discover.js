@@ -7,11 +7,11 @@ const discovery=(()=>{
   const types={song:'单曲',playlist:'歌单',album:'专辑'};
   const navIcons={mine:'queue',charts:'wave',categories:'disc'};
   const name=src=>Object.hasOwn(labels,src)?labels[src]:'在线音乐';
-  const flags=()=>({clean:prefs.clean===false?'0':'1',short:prefs.short===false?'0':'1',priority:prefs.priority||'auto'});
+  const flags=()=>({clean:prefs.clean===false?'0':'1',short:prefs.short===false?'0':'1',priority:prefs.priority||'auto',merge:prefs.merge===false?'0':'1'});
   const routes=new Map();
   let next=0,active,home,signature='',cards=[],filterOpen=false,pickedType='';
   function entry(params,item,section){
-    return {params,item,section:section||params.op,selected:new Set(),page:0,limit:100};
+    return {params,item,section:section||params.op,selected:new Set(),choices:new Map(),page:0,limit:100};
   }
   function clear(e){
     if(!e)return;
@@ -98,6 +98,7 @@ const discovery=(()=>{
   }
   function remember(data){
     for(const t of data.tracks||[]){
+      if(t.variants?.length){registerGroup(t.variants);continue}
       const old=get(t.id);
       if(!old?.saved)db.set(t.id,t);
     }
@@ -145,7 +146,9 @@ const discovery=(()=>{
   }
   function filters(){
     if(!filterOpen)return '';
-    return `<div class="filterTray"><div class="browseChecks">${[['clean','隐藏 Live、Remix、Demo 等版本'],['short','隐藏不足 60 秒的试听']].map(([key,title])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${prefs[key]===false?'':'checked'}>${title}</label>`).join('')}</div></div>`;
+    const options=[['clean','隐藏 Live、Remix、Demo 等版本'],['short','隐藏不足 60 秒的试听']];
+    if(aggregate(active))options.unshift(['merge','合并同曲多源']);
+    return `<div class="filterTray"><div class="browseChecks">${options.map(([key,title])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${prefs[key]===false?'':'checked'}>${title}</label>`).join('')}</div></div>`;
   }
   function itemAction(item){
     if(item.type==='saved-tracks')return 'browse:open:mine';
@@ -248,11 +251,14 @@ const discovery=(()=>{
     if(!allowedTrack(t,prefs))return false;
     return t.source!=='studio'&&norm([t.title,t.artist,t.album].join(' ')).includes(norm(q));
   }
+  const aggregate=e=>e?.params.op==='search'&&e.params.type==='song'&&e.params.source==='all';
   function tracksOf(e){
     const p=e.params;
     const local=p.type==='song'&&['all','local'].includes(p.source)?library.filter(t=>matches(t,p.q)):[];
-    const online=(e.result?.tracks||[]).map(t=>get(t.id)).filter(Boolean);
-    return [...new Map([...local,...online].map(t=>[t.id,t])).values()];
+    const found=e.result?.tracks||[];
+    const represented=new Set(found.flatMap(t=>t.variants?.map(v=>v.id)||[]));
+    const online=found.map(t=>get(e.choices.get(t.id)||t.id)).filter(Boolean);
+    return [...new Map([...local.filter(t=>!represented.has(t.id)),...online].map(t=>[t.id,t])).values()];
   }
   function titleOf(e){return e.item?.title||e.result?.title||sections[e.params.op]||'分享歌单'}
   function top(e){
@@ -302,6 +308,26 @@ const discovery=(()=>{
       input.checked=e.selected.has(row.dataset.track);row.prepend(input);
     }
   }
+  function selectRecording(from,to){
+    const e=active;
+    if(!aggregate(e)||prefs.merge===false||!e.result)return;
+    const group=e.result.tracks.find(t=>t.variants?.some(v=>v.id===from)&&t.variants.some(v=>v.id===to));
+    if(!group)return;
+    const old=e.choices.get(group.id)||group.id;
+    if(old===to)return;
+    const item=$('content').querySelector('[data-track="'+CSS.escape(old)+'"]');
+    e.choices.set(group.id,to);
+    if(e.selected.delete(old))e.selected.add(to);
+    visible=tracksOf(e);
+    if(!item)return;
+    const tmp=document.createElement('template');
+    tmp.innerHTML=rows([get(to)],false,true,visible.findIndex(t=>t.id===to));
+    const fresh=tmp.content.firstElementChild,check=item.querySelector('input[data-track-select]');
+    if(check){check.dataset.trackSelect=to;fresh.prepend(check)}
+    const focused=item.contains(document.activeElement);
+    item.replaceWith(fresh);
+    if(focused)fresh.querySelector('.sourceChip')?.focus({preventScroll:true});
+  }
   function empty(e){
     const {op,type,source}=e.params;
     if(op==='mine')return emptyMine(e);
@@ -317,7 +343,7 @@ const discovery=(()=>{
     visible=tracksOf(e);
     let result='';
     if(items.length)result=e.params.op==='categories'?categoryList(items.slice(0,e.limit),e.params.source==='all'):grid(items.slice(0,e.limit));
-    if(visible.length)result+=batchBar(e)+`<div class="browseRows${e.selecting?' choosing':''}">${rows(visible.slice(0,e.limit))}</div>`;
+    if(visible.length)result+=batchBar(e)+`<div class="browseRows${e.selecting?' choosing':''}">${rows(visible.slice(0,e.limit),false,aggregate(e)&&prefs.merge!==false)}</div>`;
     const warnings=issues(e);
     if(!result&&!e.pending&&!warnings)result=empty(e);
     const hasMore=!!(r?.more||Math.max(items.length,visible.length)>e.limit);
@@ -447,7 +473,7 @@ const discovery=(()=>{
     if(!owner||leaving||!active)return;
     const target=event.target,key=target.dataset.discoveryFilter,id=target.dataset.trackSelect;
     if(target.hasAttribute('data-browse-source'))return changeSource(target.value);
-    if(key==='clean'||key==='short'){
+    if(key==='clean'||key==='short'||key==='merge'){
       prefs[key]=target.checked;save(prefName(),prefs);render();return;
     }
     if(id&&active.selecting){
@@ -461,7 +487,7 @@ const discovery=(()=>{
     if(!row)return;
     event.stopPropagation();row.querySelector('input[data-track-select]')?.click();
   });
-  return {nav,search,action,render,stop};
+  return {nav,search,action,render,stop,selectRecording};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

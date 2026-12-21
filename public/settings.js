@@ -1,15 +1,15 @@
 const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',fallback:true,clean:true,short:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true};
+const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
 const prefName=()=>owner?viewer.id+'.preferences':'visitor.preferences';
 const qualityFor=()=>temporaryQuality||prefs.quality;
-function mediaQuery(track){
+function mediaQuery(track,exact=lockedRecording===track?.id){
   if(!track||track.source==='studio')return '';
-  const p=new URLSearchParams({scope:owner?'owner':'guest',quality:qualityFor(),fallback:prefs.fallback?'1':'0',priority:prefs.priority});
+  const p=new URLSearchParams({scope:owner?'owner':'guest',quality:qualityFor(),fallback:prefs.fallback&&!exact?'1':'0',priority:prefs.priority});
   if(owner){p.set('profile',viewer.id);p.set('clean',prefs.clean?'1':'0');p.set('short',prefs.short?'1':'0')}
   return '?'+p;
 }
@@ -20,7 +20,7 @@ function hydratePreferences(){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
-  for(const k of ['fallback','clean','short','dockLyrics','coverProgress'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
+  for(const k of ['fallback','clean','short','merge','dockLyrics','coverProgress'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
   for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
     if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
   }
@@ -194,7 +194,8 @@ function qualityPopup(){
     ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
     <div class="levelRail"><div class="levelFill"></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i>
     <input id="qualityLevel" type="range" min="0" max="${tiers.length-1}" step="1" value="${index}" aria-label="${mode}"></div>
-    <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`;
+    <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
+      (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
   const slider=$('qualityLevel');
   const preview=()=>{
     const k=tiers[slider.value],label=qualityLabels[k];
@@ -220,7 +221,8 @@ function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   const prior=audio.readyState>=2&&!audio.error?new URLSearchParams(playParams).get('quality'):previousQuality;
-  play(current.id,null,{position,paused,keepQuality:true,previousQuality:prior!==qualityFor()?prior:''});
+  play(current.id,null,{position,paused,keepQuality:true,manualSource:lockedRecording===current.id,
+    rollback:sourceReturn,previousQuality:prior!==qualityFor()?prior:''});
 }
 function prefPreview(){
   return `<div class="lyricSample"><span>海风先坐了进来</span><strong>沿着蓝色的弯道</strong><span>把城市留在身后</span></div>`;
@@ -288,7 +290,7 @@ function resetPreferences(){
     for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
-    for(const k of ['priority','quality','fallback','clean','short'])prefs[k]=prefsDefault[k];
+    for(const k of ['priority','quality','fallback','clean','short','merge'])prefs[k]=prefsDefault[k];
     setSleep('off');temporaryQuality='';changeStream();
   }
   save(prefName(),prefs);applyAppearance();shell();render();

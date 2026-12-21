@@ -30,7 +30,7 @@ header{border-bottom:1px solid var(--line)}
 #playlistNav .firstList{color:var(--muted);width:100%;height:42px;border-radius:var(--r-sm);border:1px dashed var(--glint);font-size:13px}
 .light #playlistNav .firstList{border-color:#625e8038}
 #playlistNav .firstList:hover{color:var(--accent);background:var(--tile)}
-#browsePicker,#queue,#qualityMenu,#notice,body:not(.immersive) #player{
+#sourcePicker,#browsePicker,#queue,#qualityMenu,#notice,body:not(.immersive) #player{
   background:var(--light-edge),var(--float);border-color:var(--glint);box-shadow:var(--rim),var(--depth);
   -webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur)
 }
@@ -48,6 +48,46 @@ header{border-bottom:1px solid var(--line)}
 #modal{background:var(--light-edge),var(--modal);border-color:var(--glint);box-shadow:var(--rim),var(--depth);-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur)}
 #modal::backdrop{background:linear-gradient(165deg,#09071854,#06051694);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .prefRow select,.prefLevel{background:var(--tile-top);border-color:var(--line)}
+.stageTop{position:relative}
+.stageActions,.sourceChip,#lyricSource,.pickerHead,.sourceActions,.matchNote{display:flex;align-items:center}
+.stageActions{gap:9px}
+#grabber{position:absolute;left:50%;transform:translateX(-50%)}
+#lyricSource{height:34px;max-width:clamp(102px,28vw,210px);padding:0 12px;gap:5px;white-space:nowrap;border-radius:var(--r-pill);background:#15112c36;box-shadow:inset 0 0 0 1px #fff3;color:#fff;font-size:13px}
+#lyricSource span,.sourceChip span,.pickerHead span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sourceChip{flex:none;min-height:32px;min-width:116px;padding:0 11px;gap:6px;justify-content:center;font-size:12px;white-space:nowrap;color:var(--accent);background:var(--tile);border-radius:var(--r-pill);box-shadow:var(--tile-rim)}
+.sourceChip b{font-weight:650;font-variant-numeric:tabular-nums}
+.sourceChip:hover,.sourceChip[aria-expanded=true],.sourceActions button:hover,.sourceOption:hover{background:var(--tile-top)}
+.sourceActions{border-top:1px solid var(--line);margin:5px -5px -1px;padding-top:5px;gap:6px}
+.sourceActions button{flex:1;border-radius:var(--r-sm);font-size:13px;gap:7px;height:37px}
+.sourceActions svg{color:var(--accent)}
+#sourcePicker{position:fixed;z-index:22;display:flex;flex-direction:column;width:min(330px,calc(100vw - 20px));max-height:min(65dvh,490px);border-radius:var(--r-lg);border:1px solid var(--glint);padding:9px}
+.pickerHead{padding:0 1px 5px 9px;gap:10px;min-height:42px}
+.pickerHead strong{white-space:nowrap}
+.pickerHead span{flex:1;font-size:12px;color:var(--muted)}
+.sourceList{display:grid;gap:3px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sourceOption{display:grid;grid-template-columns:1fr auto 18px;gap:12px;justify-items:start;align-items:center;min-height:44px;background:var(--tile);padding:8px 12px;border-radius:var(--r-sm);font-size:14px}
+.sourceOption small{font-size:12px;font-variant-numeric:tabular-nums}
+.sourceOption[aria-pressed=true]{background:var(--active);color:var(--accent);box-shadow:var(--tile-rim)}
+.sourceOption:focus-visible{outline-offset:-3px}
+.matchNote{justify-content:space-between;gap:12px;font-size:13px;color:var(--muted);padding:12px 10px 5px}
+.matchNote .link{flex:none;color:var(--accent)}
+@media(max-width:760px){
+  .sourceChip{min-width:0;min-height:32px;padding:0 9px;gap:4px;max-width:102px;font-size:11px}
+  .track:has(.sourceChip) time{display:none}
+  .sourceChip svg{display:none}
+  .track:has(.sourceChip) .rowPlay{gap:8px}
+}
+@media(max-width:520px){
+  .stageActions{gap:2px}
+  #lyricSource{position:absolute;left:50%;translate:-50% 4px;max-width:60vw;font-size:12px;height:30px}
+  .stageTop:has(#lyricSource:not([hidden])) #grabber{width:34px;top:calc(5px + env(safe-area-inset-top));height:4px;margin:0}
+  .browseRows:has(.sourceChip) .track .num{display:none}
+  .sourceChip{max-width:94px}
+}
+@media(max-width:359px){
+  .browseRows:has(.sourceChip) .rowPlay img{width:34px;height:34px}
+  .sourceChip{padding:0 7px;max-width:84px}
+}
 .prefRow select{appearance:none;padding-right:30px;text-align:left;
   background:linear-gradient(45deg,transparent 48%,currentColor 50% 68%,transparent 70%) right 16px center / 6px 6px no-repeat,
     linear-gradient(-45deg,transparent 48%,currentColor 50% 68%,transparent 70%) right 12px center / 6px 6px no-repeat,var(--tile-top)}

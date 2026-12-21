@@ -57,11 +57,15 @@ function manualAuth(source){
     <button class="pill primary">保存授权</button></form>`);
 }
 function bindingChanged(){
-  coverQueue.reset();discoveryReset();tintPlayer(null);
+  const onlineLyrics=displayedLyric||lyricChoices.size||lyricAbort;
+  resetSources();coverQueue.reset();discoveryReset();tintPlayer(null);
   if(current?.id.startsWith('s-')){
     stopMedia();
     if(!$('stage').hidden)stage(false,false,true);
     player();
+  }else if(current&&onlineLyrics){
+    clearLyrics();
+    if(isShown(stageUI)||prefs.dockLyrics)loadLyrics();
   }
   if(view==='home'||view.startsWith('browse:'))render();
 }
