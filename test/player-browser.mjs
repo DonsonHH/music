@@ -160,9 +160,19 @@ async function scenario(width){
       await page.check('[data-pref=dockLyrics]');
       await click('.mainPlay');
       await wait(()=>!!document.querySelector('#now .dockLine')?.textContent);
-      const line=await page.locator('#now .dockLine').textContent();
       await click('.open');await page.waitForSelector('#verses .active');
-      assert.equal(await page.locator('#verses .active').textContent(),line);
+      // Two automation calls may straddle a cue. Compare in the same frame,
+      // and require both views to advance together at the following cue.
+      const snapshot=()=>page.evaluate(()=>({
+        dock:document.querySelector('#now .dockLine').textContent,
+        active:document.querySelector('#verses .active').textContent,
+        playing:!document.querySelector('audio').paused
+      }));
+      const first=await snapshot();
+      assert(first.playing&&first.active);assert.equal(first.active,first.dock);
+      await page.waitForFunction(line=>document.querySelector('#verses .active')?.textContent!==line,first.active);
+      const next=await snapshot();
+      assert(next.playing&&next.active!==first.active);assert.equal(next.active,next.dock);
       await click('[data-do=collapse]');await click('.mainPlay');
       await page.uncheck('[data-pref=dockLyrics]');
       assert(await page.locator('#now .dockLine').isHidden());
