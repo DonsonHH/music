@@ -234,6 +234,13 @@ async function scenario(width){
     await upload.locator('.rowPlay').click();await wait(()=>document.querySelector('audio').currentTime>.1);
     await click('#now .open');await wait(()=>document.querySelector('#lyricSource').innerText.includes('网易云'));
     assert.equal(await audio.evaluate(a=>new URL(a.src).pathname),'/api/audio/l-private');
+    await wait(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+    assert(await page.locator('#sleeve img').evaluate(img=>img.src.includes('/api/cover/')||img.src.startsWith('blob:')));
+    await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange'})));
+    assert(await audio.evaluate(a=>!a.paused&&a.src.includes('/l-private')));
+    assert(await page.locator('#sleeve img').evaluate(img=>img.src.endsWith('/art/radio.webp')),'do not retain a borrowed online cover over local audio');
+    assert(await page.locator('#now img').evaluate(img=>img.src.includes('/compact/radio.webp')));
+    await wait(()=>document.querySelector('#verses .active')?.textContent==='本地歌词');
     console.log(engine,width,'on-demand matching for saved and local recordings without audio prefetch passed');
     assert.deepEqual(errors,[]);
   }catch(err){console.error({engine,width,step,errors,requests:explores.slice(-8)});await shot('failed');throw err}

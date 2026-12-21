@@ -38,16 +38,23 @@ async function library(onCover,viewport=large){
 }
 async function pressure(body){
   let requests=0;
+  const paths=new Set();
   const {page,errors}=await library(route=>{
     requests++;
+    paths.add(new URL(route.request().url()).pathname);
     return route.fulfill({contentType:'image/webp',body});
   });
   try{
     const capacity=Math.min(64,Math.floor(16*1024*1024/body.length));
     await page.waitForFunction(({rows,capacity})=>
       [...document.querySelectorAll(rows)].filter(i=>i.src.startsWith('blob:')&&i.naturalWidth).length===capacity,{rows,capacity});
-    // Allow late responses and several animation frames. A blocked queue must go idle.
-    await page.waitForTimeout(300);
+    // At the byte ceiling the remaining distinct URLs must each return once
+    // before their size is known. A slower engine may still be measuring them.
+    const expected=capacity===64?capacity:tracks.length;
+    const deadline=Date.now()+15000;
+    while(paths.size<expected&&Date.now()<deadline)await page.waitForTimeout(50);
+    assert.equal(paths.size,expected);
+    assert.equal(requests,paths.size,'each initial request must target a distinct cover');
     const count=requests;
     await page.waitForTimeout(300);
     assert.equal(requests,count,'visible overflow must not repeatedly request the same artwork');

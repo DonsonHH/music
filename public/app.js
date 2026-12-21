@@ -406,6 +406,7 @@ function retryQuery(query,mode){
 function setRetry(mode){playParams=retryQuery(playParams,mode)}
 function stopMedia(){
   cancelHandover();
+  requestedLyrics=null;
   sourceReturn=null;lockedRecording='';
   clearLyrics();
   playKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';previousQuality='';
@@ -416,6 +417,7 @@ function stopMedia(){
 function play(id,group,opts={}){
   if(!get(id))return;
   cancelHandover();
+  if(requestedLyrics?.song!==id)requestedLyrics=null;
   if(sourceSheet)closeSource(false,true);
   lockedRecording=opts.manualSource?id:'';
   sourceReturn=opts.rollback||null;
@@ -452,7 +454,7 @@ async function startAudio(){
   try{await audio.play()}catch(e){if(key===playKey&&e.name==='NotAllowedError'){wantPlayback=false;toast('请点一下播放按钮继续')}}
 }
 function playFromHere(position){
-  play(current.id,null,{position,keepQuality:true,manualSource:lockedRecording===current.id});
+  play(current.id,null,{position,keepQuality:true,manualSource:lockedRecording===current.id,fresh:true});
 }
 function toggle(){
   if(!current)return;
@@ -491,9 +493,9 @@ async function skipSample(){
   if(restoreQuality()||restoreRecording())return;
   stopMedia();toast('已跳过不足 60 秒的试听，可在筛选中调整');
 }
-function shortMedia(){
-  return current?.id.startsWith('s-')&&Number.isFinite(audio.duration)&&audio.duration>0&&audio.duration<60&&
-    (!current.duration||current.duration>=60||current.preview);
+function shortMedia(track=current,media=audio){
+  return track?.id.startsWith('s-')&&Number.isFinite(media.duration)&&media.duration>0&&media.duration<60&&
+    (!track.duration||track.duration>=60||track.preview);
 }
 audio.onloadedmetadata=()=>{
   if(owner&&prefs.short&&shortMedia()){skipSample();return}
@@ -538,6 +540,9 @@ async function loadDetails(){
     }
   }catch{}
 };
+function mayDelegate(){
+  return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
+}
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
   cancelHandover();
@@ -549,7 +554,7 @@ audio.onerror=async()=>{
     try{
       const status=await request('active/'+current.id+playParams);
       if(attempt!==playKey)return;
-      if(status.failed){
+      if(status.failed&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
         controlButtons();return toast('暂时没有找到可播放的同名版本，请换一首试试');
       }
@@ -557,7 +562,7 @@ audio.onerror=async()=>{
     }catch{if(attempt!==playKey)return}
   }
   // Some Windows WebKit builds delegate audio to Windows Media Foundation.
-  if(owner&&playParams.includes('scope=owner')&&!delegated&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent)){
+  if(mayDelegate()&&playParams.includes('scope=owner')&&!delegated){
     delegated=true;
     try{
       const {grant}=await request('delegate'+playParams,{id:current.id});
@@ -623,9 +628,10 @@ function updateDockLyrics(){
   if(!prefs.dockLyrics&&$('stage').hidden)clearLyrics();
   else if(current&&audio.getAttribute('src'))loadLyrics();
 }
-async function loadLyrics(force=false,selection){
+async function loadLyrics(force=false){
   if(!current||leaving)return;
   if(!force&&lyricSource===current.id){syncLyrics(true);return}
+  const selection=requestedLyrics?.song===current.id?requestedLyrics:null;
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
   else{lyricAbort?.abort();lyricKey++}
@@ -635,9 +641,11 @@ async function loadLyrics(force=false,selection){
   const found=await findLyrics(current,lyricAbort.signal,selection);
   if(seq!==lyricKey||id!==current?.id||leaving)return;
   lyricAbort=null;
+  if(selection&&selection===requestedLyrics)requestedLyrics=null;
   if(!found&&selection){
     paintLyricSource();toast('这个来源暂无歌词');
     if(retained)return;
+    return loadLyrics(true);
   }
   if(found&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
@@ -717,11 +725,13 @@ async function like(id){
   const yes=!likes.includes(id),account=viewer;
   if(owner){
     pendingLikes.add(id);
-    try{await request('track',{id,action:'like',value:yes})}
+    let result;
+    try{result=await request('track',{id,action:'like',value:yes})}
     finally{pendingLikes.delete(id)}
     if(leaving||viewer?.id!==account.id||!get(id))return;
     const track=get(id);
     if(!track.saved){
+      if(typeof result.preview==='boolean')basePreview.set(track,result.preview);
       track.saved=true;
       if(!library.some(t=>t.id===id))library.push(track);
       for(const el of document.querySelectorAll('[data-track="'+CSS.escape(id)+'"] :is(.src,.phoneSource)')){

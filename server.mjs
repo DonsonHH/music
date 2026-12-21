@@ -245,6 +245,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         if(data.action==='remove'&&t.source==='local'){
           try{await unlink(join(library.folder,'files',t.file))}catch(e){if(e.code!=='ENOENT')fail(500,'已从曲库移除，但磁盘副本清理失败')}
         }
+        if(data.action==='like')return json(res,{ok:true,preview:!!t.preview});
         return json(res,{ok:true});
       }
       if(write&&path==='/api/history'){

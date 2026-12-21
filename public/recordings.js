@@ -9,7 +9,7 @@ function applyAvailability(track,variant){
     track.preview=variant.preview;
   }
 }
-let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='';
+let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',requestedLyrics;
 function groupFor(id){
   if(!owner)return [];
   const set=recordingGroups.get(id);
@@ -86,7 +86,7 @@ function resetSources(){
     delete track.bound;
     if(basePreview.has(track)){track.preview=basePreview.get(track);basePreview.delete(track)}
   }
-  displayedLyric=lockedRecording='';sourceReturn=null;
+  displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
   paintLyricSource();
 }
 function placeSource(){
@@ -178,6 +178,7 @@ function selectSource(id){
 }
 function replaceRecording(from,to){
   discovery.selectRecording(from,to);
+  if(from===to)return [...queue];
   const ids=queue.filter(id=>id!==to);
   const index=ids.indexOf(from);
   if(index>=0)ids[index]=to;
@@ -199,12 +200,14 @@ function switchRecording(state,id){
     discovery.selectRecording(state.id,id);
     return;
   }
-  if(!idle&&id!==current.id&&!audio.paused&&wantPlayback&&!audio.error&&audio.readyState>=2){
+  if(!idle&&!audio.paused&&wantPlayback&&!audio.error&&audio.readyState>=2){
     return prepareRecording(from,id);
   }
-  setLyricChoice(id,lyricChoices.get(from));
+  transferLyrics(from,id);
   if(idle){
+    const intent=requestedLyrics;
     queue=replaceRecording(from,id);stopMedia();current=get(id);lockedRecording=id;
+    requestedLyrics=intent;
     player();syncTrackStates();
     if(isShown(stageUI))loadLyrics();
     return;
@@ -213,7 +216,7 @@ function switchRecording(state,id){
   const rollback=wasPlayable?{id:from,lock:lockedRecording}:sourceReturn;
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,fresh:true,
-    rollback:rollback?.id===id?null:rollback});
+    rollback:rollback?.id===id&&rollback.lock?null:rollback});
 }
 // A switch requested during playback may prepare exactly one silent candidate.
 // The live stream stays in control until the new decoder is running in sync.
@@ -242,7 +245,7 @@ function prepareRecording(from,id){
     if(!valid()||!get(id))return cancel();
     if(candidate.seeking||candidate.readyState<1)return;
     const target=playbackPosition();
-    if(owner&&prefs.short&&candidate.duration>0&&candidate.duration<60)return fail();
+    if(owner&&prefs.short&&shortMedia(track,candidate))return fail();
     if(Number.isFinite(candidate.duration)&&target>=candidate.duration-.05)return fail();
     if(Math.abs(candidate.currentTime-target)>.24){
       if(++repair>3)return fail();
@@ -253,7 +256,7 @@ function prepareRecording(from,id){
     const paused=!wantPlayback||audio.paused;
     if(paused)candidate.pause();
     release();
-    setLyricChoice(id,lyricChoices.get(from));
+    transferLyrics(from,id);
     play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,prepared:{audio:candidate,query:params}});
   }
   function start(url){
@@ -267,12 +270,11 @@ function prepareRecording(from,id){
   candidate.onplaying=()=>{started=true;align()};
   candidate.onerror=async()=>{
     if(!valid())return cancel();
-    if(!granted&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent)){
+    if(!granted&&mayDelegate()){
       granted=true;
       try{
-        const info=await request('active/'+id+params);
-        if(!valid())return;
-        if(info.failed)return fail();
+        // WMF may not have sent credentials on its first read. The profile's
+        // previous failure must not mask a fresh, user-initiated retry.
         const {grant}=await request('delegate'+params,{id});
         if(!valid())return;
         start(src+'&grant='+grant);return;
@@ -301,7 +303,7 @@ function restoreRecording(){
   const target=sourceReturn;
   if(!target||!get(target.id))return false;
   const from=current.id,position=playbackPosition(),paused=!wantPlayback;
-  setLyricChoice(target.id,lyricChoices.get(from));
+  transferLyrics(from,target.id);
   play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock});
   toast('所选音源暂不可用，正在尝试原音源');
   return true;
@@ -313,8 +315,15 @@ function setLyricChoice(song,id){
     if(lyricChoices.size>200)lyricChoices.delete(lyricChoices.keys().next().value);
   }
 }
+function transferLyrics(from,to){
+  if(requestedLyrics?.song===from)requestedLyrics.song=to;
+  setLyricChoice(to,lyricChoices.get(from));
+}
 function chooseLyrics(song,id){
-  if(current?.id===song&&(isShown(stageUI)||prefs.dockLyrics))return loadLyrics(true,{id});
+  if(current?.id===song&&(isShown(stageUI)||prefs.dockLyrics)){
+    requestedLyrics={song,id};return loadLyrics(true);
+  }
+  if(requestedLyrics?.song===song)requestedLyrics=null;
   setLyricChoice(song,id);
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }

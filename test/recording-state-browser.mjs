@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,mkdir,copyFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buildServer} from '../server.mjs';
@@ -17,6 +17,10 @@ const folder=await mkdtemp(join(tmpdir(),'dm-retry-')),password=randomUUID();
 const track=(id,source,title='月光曲')=>({id,source,artist:'星海',album:'夏至',title,duration:81,cover:'/art/morning.webp',public:false,saved:true});
 const a=track('s-a','soda'),b=track('s-b','qq'),c=track('s-c','netease'),other=track('s-d','kugou','春日');
 const data=[a,b,c,other].map(t=>({...t,remoteId:t.id.slice(2),extra:{}}));
+await mkdir(join(folder,'files'));
+await copyFile('starter/audio/summit.mp3',join(folder,'files','short.mp3'));
+const local={...track('l-brief','local','短歌'),duration:58,file:'short.mp3'};
+data.push(local);
 await writeFile(join(folder,'library.json'),JSON.stringify({tracks:Object.fromEntries(data.map(t=>[t.id,t])),likes:[],lists:[]}));
 await writeFile(join(folder,'recent.json'),JSON.stringify([data[0],data[3]]));
 const servers=[];
@@ -24,16 +28,18 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff;
+let gate,handoff,autoFallback=false;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end('{}');
+ if(u.pathname.endsWith('/search')&&autoFallback)return res.end('<li class="song-card" data-source="qq" data-id="B" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
  if(u.pathname.endsWith('/lyric')){
    if(gate&&source==='netease'){gate.started.resolve();await gate.hold.promise}
    if(gate&&source==='qq')return res.end('');
    return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
  }
  if(u.pathname.endsWith('/download')){
+   if(autoFallback&&source==='soda')return res.writeHead(502).end();
    if(handoff&&source==='qq'){
      const h=handoff;h.started.resolve();await h.release.promise;
      if(h.fail)return res.writeHead(502).end();
@@ -44,6 +50,45 @@ const provider=await serve(createServer(async(req,res)=>{
 }));
 const base=await serve(buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+ async shortLocal({click,page,audio}){
+   await click('#nav [data-view=library]');
+   await click('main [data-track="l-brief"] .rowPlay');
+   await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.currentTime>.1&&a.duration>0&&a.duration<60});
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+   await click('[data-audio-source=qq]');
+   await page.waitForFunction(()=>document.querySelector('audio').src.includes('/s-b?'));
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');await click('[data-audio-source=local]');
+   await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.src.includes('/l-brief?')&&a.currentTime>.1});
+   assert(await audio.evaluate(a=>a.duration<60),'short uploads are not platform previews');
+ },
+ async originalFailure({page,click,audio,search}){
+   autoFallback=true;
+   try{
+     await search('切换中');await click('main [data-track=s-a] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
+     const prior=await audio.evaluate(a=>a.src);
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');await click('[data-audio-source=soda]');
+     await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('原音源')||document.querySelector('audio').error);
+     assert(await audio.evaluate((a,prior)=>a.src===prior&&!a.error&&!a.paused,prior),'reselecting the failed primary must leave the playing alternative intact');
+     await click('.mainPlay');
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');await click('[data-audio-source=soda]');
+     await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&a.readyState>=2&&a.src.includes('fallback=1')&&!a.error});
+     await click('#tools [data-do=queue]');
+     assert.equal(await page.locator('#queue .track').first().getAttribute('data-track'),'s-a');
+   }finally{autoFallback=false}
+ },
+ async collapseLyrics({page,click,search,pick}){
+   await search('快速切换');await pick('soda');await click('#now .open');
+   await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('soda'));
+   gate={started:Promise.withResolvers(),hold:Promise.withResolvers()};
+   try{
+     await click('#lyricSource');await click('[data-lyric-source=netease]');
+     await Promise.race([gate.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing delayed request')),7000).unref())]);
+     await click('[data-do=collapse]');
+   }finally{gate.hold.resolve();gate=null}
+   await click('#now .open');await page.waitForSelector('#verses .active');
+   assert.match(await page.locator('#verses .active').textContent(),/netease/,'closing a view must not forget the requested provider');
+ },
  async interrupt({page,audio,click,search,pick}){
    await search('切换中');await pick('soda');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
@@ -55,7 +100,7 @@ const scenarios={
      try{
        await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
        await click('#sourcePicker [data-audio-source=qq]');
-       await Promise.race([job.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing handover request '+action)),13000).unref())]);
+       await Promise.race([job.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing handover request '+action)),engine==='webkit'?26000:13000).unref())]);
        if(action==='pause'){
          await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
          previous.pauseAt=await audio.evaluate(a=>a.currentTime);
@@ -219,7 +264,10 @@ async function run(name,test){
    await page.route('**/api/explore?*',async route=>{
      const p=new URL(route.request().url()).searchParams;
      const reply={items:[],tracks:[],warnings:[]};
-     if(p.get('op')==='match'){await new Promise(done=>setTimeout(done,120));reply.tracks=[a,b,c].filter(t=>t.id!==p.get('id'))}
+     if(p.get('op')==='match'){
+       await new Promise(done=>setTimeout(done,120));
+       reply.tracks=p.get('id')==='l-brief'?[{...b,title:local.title,duration:61}]:[a,b,c].filter(t=>t.id!==p.get('id'));
+     }
      if(p.get('op')==='search'){
        let variants=[a,b,c];
        if(p.get('q')==='新候选')variants=[a];
