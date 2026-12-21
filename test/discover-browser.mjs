@@ -18,6 +18,7 @@ function host(){
   const db=new Map(),get=id=>db.get(id),library=[];
   const prefs={clean:true,short:true},prefName=()=>'mock';
   const save=()=>{},toast=message=>$('notice').textContent=message;
+  const setSurface=(el,open,finish)=>{if(el&&!open)finish?.()};
   const canDownload=()=>$('download').checked;
   const musicBatch=(action,ids,title)=>{$('commands').textContent=JSON.stringify({action,ids,title})};
   let visible=[],view='home',owner=false,leaving=false;

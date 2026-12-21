@@ -15,33 +15,41 @@ function updateLyricButton(){
 }
 function toggleLyrics(){
   if(!current)return;
-  if(stageUI.hidden){stage(true,portrait());return}
+  if(!isShown(stageUI)){stage(true,portrait());return}
+  const elements=[sleeve.querySelector('.jacket'),sleeve.querySelector('.stageMeta')];
+  const boxes=canAnimate()?elements.map(el=>el.getBoundingClientRect()):[];
   stageUI.classList.toggle('alternate');
+  elements.forEach((el,i)=>layoutMotion(el,boxes[i]));
+  if(portrait())glide($('verses'),[{opacity:.2,transform:'translateY(8px)'},{opacity:1,transform:'none'}],230);
   updateLyricButton();
-  syncLyrics(true);
+  progress();syncLyrics(true);
 }
-function stage(show,alternate=false){
+function stage(show,alternate=false,immediate=false){
   if(show&&!current)return;
-  closePanels();
-  stageUI.hidden=!show;$('shell').inert=show;
-  document.body.classList.toggle('immersive',show);
-  syncThemeColor();
-  stageUI.classList.toggle('alternate',show&&alternate);
-  updateLyricButton();
+  closePanels(immediate);
   if(show){
-    $('notice').hidden=true;
+    stageUI.classList.remove('dismissing','pulling');
+    stageUI.style.removeProperty('--pull');
+    setSurface(stageUI,true);$('shell').inert=true;
+    document.body.classList.add('immersive');syncThemeColor();
+    stageUI.classList.toggle('alternate',alternate);
+    updateLyricButton();setSurface($('notice'),false);
     stageArt();loadLyrics();
     stageUI.querySelector('[data-do="collapse"]').focus({preventScroll:true});
   }else{
     edgeDrag=null;pull=null;clearTimeout(resumeScroll);
-    stageUI.style.removeProperty('--pull');
-    stageUI.classList.remove('pulling');
-    if(!prefs.dockLyrics)clearLyrics();
-    sleeve.replaceChildren();
-    wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
-    for(const key of ['--c0','--c1','--c2'])stageUI.style.removeProperty(key);
-    $('now').querySelector('button')?.focus({preventScroll:true});
-    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    setSurface(stageUI,false,()=>{
+      stageUI.style.removeProperty('--pull');
+      stageUI.classList.remove('pulling','dismissing','alternate');
+      $('shell').inert=false;document.body.classList.remove('immersive');
+      syncThemeColor();updateLyricButton();
+      if(!prefs.dockLyrics)clearLyrics();
+      sleeve.replaceChildren();
+      wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
+      for(const key of ['--c0','--c1','--c2'])stageUI.style.removeProperty(key);
+      $('now').querySelector('button')?.focus({preventScroll:true});
+      if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    },immediate);
   }
 }
 function stageArt(){
@@ -187,19 +195,24 @@ stageObserver.observe($('verses'));
 const stageTop=stageUI.querySelector('.stageTop');
 stageTop.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||e.target.closest('button'))return;
-  pull={y:e.clientY,pointer:e.pointerId};
+  pull={y:e.clientY,pointer:e.pointerId,at:e.timeStamp,last:e.clientY,speed:0};
   stageTop.setPointerCapture(e.pointerId);
   stageUI.classList.add('pulling');
 });
 stageTop.addEventListener('pointermove',e=>{
   if(e.pointerId!==pull?.pointer)return;
-  stageUI.style.setProperty('--pull',Math.min(160,Math.max(0,e.clientY-pull.y))+'px');
+  const dy=Math.max(0,e.clientY-pull.y);
+  pull.speed=(e.clientY-pull.last)/Math.max(1,e.timeStamp-pull.at);
+  pull.at=e.timeStamp;pull.last=e.clientY;
+  stageUI.style.setProperty('--pull',(dy<160?dy:160+Math.sqrt(dy-160)*6)+'px');
 });
 function releaseStage(e){
   if(e.pointerId!==pull?.pointer)return;
-  const close=e.type==='pointerup'&&e.clientY-pull.y>65;
-  stageUI.classList.remove('pulling');stageUI.style.removeProperty('--pull');pull=null;
-  if(close)stage(false);
+  const dy=e.clientY-pull.y;
+  const close=e.type==='pointerup'&&(dy>65||dy>24&&pull.speed>.65&&e.timeStamp-pull.at<90);
+  stageUI.classList.remove('pulling');pull=null;
+  if(close){stageUI.classList.add('dismissing');stage(false)}
+  else stageUI.style.removeProperty('--pull');
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])stageTop.addEventListener(event,releaseStage);
 

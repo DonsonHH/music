@@ -22,7 +22,7 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
 .browseSleeve,.browseSleeve img{width:100%;height:100%;border-radius:var(--r-sm);object-fit:cover}
 .browseSleeve{position:relative;background:url(/compact/sunsetmobile.webp) 72% center/cover;box-shadow:0 10px 26px #08071354,inset 0 0 0 1px #fff2;overflow:hidden}
 .browseSleeve img{position:absolute;inset:0}
-.browseDisc:hover{transform:translateY(-4px) rotate(-4deg)}
+
 .browseArt{display:grid;place-items:center;isolation:isolate;background:linear-gradient(40deg,#483779,#927581);color:#fff9}
 .browseArt img,.browseArt>svg{position:absolute;inset:0;margin:auto;object-fit:cover}
 .browseArt img{width:100%;height:100%}

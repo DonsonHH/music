@@ -31,6 +31,7 @@ function applyAppearance(){
   document.body.style.setProperty('--lyricScale',prefs.font/100);
   document.body.style.setProperty('--glow',prefs.motion/100);
   document.body.classList.toggle('still',prefs.motion===0);
+  if(!prefs.motion)completeExits();
   document.body.classList.toggle('noEdge',!prefs.coverProgress);
   syncThemeColor();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
@@ -102,7 +103,7 @@ function updateStream(){
       current&&!current.id.startsWith('s-')?'原文件':(current?'本曲选择':'默认音质')+' '+shortQuality();
     el.title=selected+'，实际 '+streamInfo();
     el.setAttribute('aria-label','播放音质，'+el.title);
-    el.setAttribute('aria-expanded',String(!$('qualityMenu').hidden&&el===qualityAnchor));
+    el.setAttribute('aria-expanded',String(isShown($('qualityMenu'))&&el===qualityAnchor));
     el.setAttribute('aria-controls','qualityMenu');
     if(el.classList.contains('qualityBadge')){
       const actual=playingDetails?.preview?'试听':playingDetails?.format||'';
@@ -128,10 +129,10 @@ function updateStream(){
 let qualityAnchor=null;
 const tiers=Object.keys(qualityLabels);
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
-function hideQuality(focus=false){
+function hideQuality(focus=false,immediate=false){
   const panel=$('qualityMenu');
   if(panel.hidden)return;
-  panel.hidden=true;
+  setSurface(panel,false,null,immediate);
   document.querySelectorAll('[data-do="quality"]').forEach(el=>el.setAttribute('aria-expanded','false'));
   if(focus&&qualityAnchor?.isConnected)qualityAnchor.focus({preventScroll:true});
 }
@@ -183,9 +184,9 @@ function positionQuality(){
   panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
 }
 function qualityPopup(){
-  if(!$('qualityMenu').hidden)return hideQuality();
-  $('notice').hidden=true;
-  $('queue').hidden=true;
+  if(isShown($('qualityMenu')))return hideQuality();
+  setSurface($('notice'),false);
+  setSurface($('queue'),false);
   const panel=$('qualityMenu'),track=trackQuality(),mode=track?'本曲音质':'在线默认音质';
   const selection=track?qualityFor():prefs.quality,index=tiers.indexOf(selection);
   panel.innerHTML=`<div class="qualityHead">${btn('autoTier','自动选择音质','flash',19)}
@@ -204,9 +205,9 @@ function qualityPopup(){
       button.classList.toggle('preview',i===Number(slider.value));
   };
   slider.oninput=preview;
-  slider.onchange=()=>{if(!panel.hidden)selectQuality(tiers[slider.value])};
+  slider.onchange=()=>{if(isShown(panel))selectQuality(tiers[slider.value])};
   slider.onpointercancel=()=>hideQuality(true);
-  preview();panel.hidden=false;updateStream();positionQuality();
+  preview();setSurface(panel,true);updateStream();positionQuality();
   slider.focus({preventScroll:true});
 }
 $('qualityMenu').addEventListener('focusout',e=>{

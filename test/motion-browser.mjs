@@ -1,0 +1,100 @@
+// Verify the real animation lifecycle, including mid-close reopen and no-motion users.
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import {join} from 'node:path';
+import {buildServer} from '../server.mjs';
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const engine=process.env.ENGINE||'chromium';
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const folder=await mkdtemp(join(tmpdir(),'dm-motion-')),password=randomUUID();
+const app=buildServer({folder,password,username:'demo',ownerSocket:'',ownerUpstream:'http://127.0.0.1:2/music',upstream:'http://127.0.0.1:1/music'});
+app.listen(0,'127.0.0.1');await once(app,'listening');
+const base='http://127.0.0.1:'+app.address().port;
+async function scenario(width){
+ const page=await browser.newPage({viewport:{width,height:width===390?844:880},reducedMotion:'no-preference'});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(engine==='webkit'?45000:12000);
+ const click=q=>page.locator(q).first().click(),wait=fn=>page.waitForFunction(fn);
+ const settle=q=>page.locator(q).first().evaluate(e=>Promise.allSettled(e.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished)));
+ const hasMotion=async q=>page.locator(q).first().evaluate(e=>e.getAnimations().length>0);
+ const closeTest=async(trigger,target)=>{
+   await click(trigger);await page.waitForSelector(target);
+   await settle(target);
+   const closing=await page.evaluate(([button,selector])=>{
+     const el=document.querySelector(selector);
+     document.querySelector(button).click();
+     return !el.hidden&&el.inert&&el.getAnimations().length>0;
+   },[trigger,target]);
+   assert(closing,target+' exits visibly and cannot be clicked while closing');
+   await page.locator(trigger).evaluate(el=>el.click());
+   await settle(target);
+   assert(await page.locator(target).evaluate(el=>!el.hidden&&!el.inert&&getComputedStyle(el).opacity==='1'),'a new open cancels the previous close');
+   await page.keyboard.press('Escape');
+   await page.waitForSelector(target,{state:'hidden'});
+ };
+ try{
+   await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('main .hero');
+   await closeTest('.qualityBadge','#qualityMenu');
+   await closeTest('#tools [data-do=queue]','#queue');
+   await click('.profile');await page.waitForSelector('#login');await settle('dialog');
+   const modal=await page.evaluate(()=>{
+     const panel=document.querySelector('dialog');panel.querySelector('[data-do=close]').click();
+     return panel.inert&&panel.open&&panel.getAnimations().length>0;
+   });
+   assert(modal);await page.waitForSelector('dialog',{state:'hidden'});
+   await click('.profile');await page.keyboard.press('Escape');await page.waitForSelector('dialog',{state:'hidden'});
+   await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
+   await click('[data-do=lyricView]');await wait(()=>document.querySelector('#stage').classList.contains('alternate'));
+   await settle('.jacket');await click('[data-do=lyricView]');await settle('.jacket');
+   const pull=await page.locator('#grabber').boundingBox();
+   await page.mouse.move(pull.x+15,pull.y+1);await page.mouse.down();
+   await page.mouse.move(pull.x+15,pull.y+96,{steps:5});
+   const drag=await page.locator('#stage').evaluate(s=>s.getBoundingClientRect().y);
+   assert(drag>60);
+   await page.mouse.up();
+   const exit=await page.locator('#stage').evaluate(s=>s.hidden||s.inert&&s.getBoundingClientRect().top>60&&!!s.querySelector('img'));
+   assert(exit,'dismiss from the dragged location without clearing the artwork early');
+   await page.waitForSelector('#stage',{state:'hidden'});
+   assert.equal(await page.locator('#sleeve img').count(),0);
+   assert.equal(await page.locator('#shell').evaluate(el=>el.inert),false);
+   const card=await page.locator('.card').first().elementHandle();
+   await page.locator('[data-do=nextSlide]').evaluate(el=>el.click());
+   await page.waitForSelector('.hero.slide1');assert(await card.evaluate(el=>el.isConnected));
+   if(width===390){
+     await click('#arrows [data-do=menu]');await page.waitForSelector('#shade');await settle('#rail');
+     await page.locator('#shade').evaluate(el=>el.click());
+     assert(await page.locator('#rail').evaluate(el=>el.inert),'the closing menu cannot take focus');
+     await Promise.all(['#rail','#shade'].map(q=>page.waitForSelector(q,{state:'hidden'})));
+   }
+   await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+   await page.locator('[data-pref=motion]').fill('0');await click('.qualityBadge');
+   assert(!(await hasMotion('#qualityMenu')));
+   await page.locator('.qualityBadge').evaluate(el=>el.click());
+   assert(await page.locator('#qualityMenu').isHidden());
+   await page.locator('[data-pref=motion]').fill('80');
+   const login=await page.request.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'demo',password}});
+   assert(login.ok());
+   await page.route('**/api/explore?*',r=>r.fulfill({json:{tracks:[],items:[],filtered:0,more:false,warnings:[]}}));
+   await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('#browseHome');
+   await click('#query');await page.waitForSelector('#browsePicker');await settle('#browsePicker');
+   await page.fill('#query','月亮');await page.press('#query','Enter');await page.waitForSelector('main .browseFilter');
+   await page.waitForSelector('#browsePicker',{state:'detached'});
+   await click('.browseFilter');await page.waitForSelector('.browseChecks input');await settle('.filterTray');
+   await click('.browseFilter');await page.waitForSelector('.browseChecks input',{state:'hidden'});
+   await click('.browseFilter');await page.waitForSelector('.browseChecks input');
+   assert.equal(await page.locator('.browseChecks').count(),1);
+   await page.emulateMedia({reducedMotion:'reduce'});
+   await click('.profile');await page.waitForSelector('dialog');
+   assert(!(await hasMotion('dialog')));
+   await page.locator('dialog [data-do=close]').evaluate(el=>el.click());
+   assert(await page.locator('dialog').isHidden());
+   assert.deepEqual(errors,[]);console.log(engine,width,'reversible panels, modal, drag, hero, menu, picker, filter and motion opt-out passed');
+ }finally{await page.close()}
+}
+try{for(const w of (process.env.WIDTHS||'1440,390').split(',').map(Number))await scenario(w)}
+finally{await browser.close();app.closeAllConnections();app.close();await rm(folder,{recursive:true,force:true})}

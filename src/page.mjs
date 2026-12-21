@@ -31,7 +31,7 @@ function encoding(header){
 // bootstrap. No account, session or private metadata is inserted into HTML.
 export function buildPage(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
-  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css'),read('player.css'),read('material.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
+  const html=read('index.html'),css=['style','discover','personal','player','material','motion'].map(name=>read(name+'.css')).join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
   const sheet='<link rel="stylesheet" href="/style.css">';
   const entry='<script type="module" src="/app.js"></script>';
@@ -39,6 +39,7 @@ export function buildPage(root,urls){
     throw Error('Check the public page entry points');
   const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
   const script='const artworkURLs='+JSON.stringify(urls)+';\n'+rules+'\n'+icons.replace('export function icon','function icon')+'\n'+app.slice(dependency.length)
+    .replace('// motion module',()=>read('motion.js'))
     .replace('// settings module',()=>read('settings.js'))
     .replace('// stage module',()=>read('player.js'))
     .replace('// personal module',()=>read('personal.js'))

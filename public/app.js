@@ -29,9 +29,11 @@ let trail=[{view:'home',top:0}],at=0;
 function read(key,def){try{return JSON.parse(localStorage.getItem('dm.'+key))??def}catch{return def}}
 function save(key,value){try{localStorage.setItem('dm.'+key,JSON.stringify(value))}catch{}}
 function toast(text){
-  $('notice').textContent=text;$('notice').hidden=false;clearTimeout(noticeTimer);
-  noticeTimer=setTimeout(()=>$('notice').hidden=true,3500);
+  const notice=$('notice');
+  notice.textContent=text;setSurface(notice,true);clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>setSurface(notice,false),3500);
 }
+// motion module
 // settings module
 // personal module
 // discovery module
@@ -143,6 +145,8 @@ function updatePlaceholder(){
 window.addEventListener('resize',updatePlaceholder);
 function go(target,index){
   afterLogin='';
+  const changed=target!==view,prior=canAnimate()&&$('nav').querySelector('.selected')?.getBoundingClientRect();
+  const activeTab=canAnimate()&&document.querySelector('.prefTabs [aria-pressed=true]')?.getBoundingClientRect();
   closePanels();
   trail[at].top=$('rightPane').scrollTop;
   if(index!==undefined)at=index;
@@ -155,6 +159,10 @@ function go(target,index){
   if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash);
   view=target; $('query').value=view==='search'?query:'';
   shell();render();$('rightPane').scrollTop=index===undefined?0:trail[at].top;
+  if(changed){
+    glide($('content'),[{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],180);
+    if(innerWidth>970)moveIndicator($('nav').querySelector('.selected'),prior);
+  }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-pressed=true]'),activeTab);
 }
 function hero(){
   const m=mixes[slide],sunset=m.art==='sunset';
@@ -388,7 +396,7 @@ function play(id,group,opts={}){
   if(!get(id))return;
   const hasTimeline=current?.id===id&&!audio.getAttribute('src')&&lyricSource===id&&verses.length;
   if(!hasTimeline)clearLyrics();
-  if(current?.id!==id)$('notice').hidden=true;
+  if(current?.id!==id)setSurface($('notice'),false);
   const retry=owner&&audio.error&&current?.id===id&&id.startsWith('s-');
   if(group)queue=[...new Set(group)].filter(x=>db.has(x));
   if(!queue.includes(id))queue.push(id);
@@ -635,9 +643,11 @@ function removeFromQueue(id){
   player();syncTrackStates();
   if(!$('stage').hidden&&current)loadLyrics();
 }
-function closePanels(){hideQuality();disposeQR();document.body.classList.remove('menu');$('queue').hidden=true;modal.close()}
+function closePanels(immediate=false){
+  hideQuality(false,immediate);hideDialog(immediate);setMenu(false);setSurface($('queue'),false,null,immediate);
+}
 function popup(title,content){
-  closePanels();modal.innerHTML=`<div class="heading"><h2>${esc(title)}</h2>${btn('close','关闭','close')}</div>${content}`;modal.showModal();
+  closePanels(true);modal.innerHTML=`<div class="heading"><h2>${esc(title)}</h2>${btn('close','关闭','close')}</div>${content}`;setSurface(modal,true);
 }
 function option(action,label,ico){return `<button class="option" data-do="${action}">${icon(ico,19)}${esc(label)}</button>`}
 function more(id){
@@ -770,7 +780,7 @@ async function action(code){
   switch(act){
   case 'back':if(at>0)go(trail[at-1].view,at-1);break;
   case 'forward':if(at<trail.length-1)go(trail[at+1].view,at+1);break;
-  case 'menu':document.body.classList.add('menu');break;
+  case 'menu':setMenu(true);break;
   case 'preferences':showPreferences();break;
   case 'tab':showPreferences(id);break;
   case 'resetPrefs':resetPreferences();break;
@@ -804,14 +814,14 @@ async function action(code){
   case 'upload':upload();break;
   case 'logout':await request('logout',{});save('logout',Date.now());clearSession();break;
   case 'lastSlide':case 'nextSlide':case 'slide':
-    slide=act==='slide'?Number(id):(slide+(act==='lastSlide'?2:1))%3;render();break;
+    changeSlide(act==='slide'?Number(id):(slide+(act==='lastSlide'?2:1))%3);break;
   case 'mix':go('mix'+slide);break;
   case 'hero':{const ids=mixes[slide].ids.filter(id=>get(id)?.public);
     if(ids.length)play(ids[0],ids);else toast('这张歌单还没有公开曲目');break}
   case 'all':case 'shuffleAll':{
     const ids=visible.map(t=>t.id);if(!ids.length)break;
     random=act==='shuffleAll';play(ids[random?Math.floor(Math.random()*ids.length):0],ids);break}
-  case 'stage':stage($('stage').hidden);break;
+  case 'stage':stage(!isShown($('stage')));break;
   case 'lyricView':toggleLyrics();break;
   case 'collapse':stage(false);break;
   case 'expand':if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('当前浏览器不支持全屏');break;
@@ -821,7 +831,9 @@ async function action(code){
   case 'loop':loop=(loop+1)%3;controlButtons();toast(['顺序播放','列表循环','单曲循环'][loop]);break;
   case 'shuffle':random=!random;controlButtons();toast(random?'随机播放':'已关闭随机播放');break;
   case 'mute':audio.muted=!audio.muted;if(!audio.volume){audio.volume=.65;audio.muted=false}player();break;
-  case 'queue':$('queue').hidden=!$('queue').hidden;renderQueue(true);break;
+  case 'queue':{
+    const panel=$('queue'),open=!isShown(panel);
+    setSurface(panel,open);if(open)renderQueue(true);break}
   case 'enqueue':
     modal.close();
     if(!current){queue=[id];current=get(id);player();toast('已加入播放队列');break}
@@ -856,12 +868,12 @@ async function action(code){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');
-  if(!$('qualityMenu').hidden&&!$('qualityMenu').contains(e.target)&&b?.dataset.do!=='quality')hideQuality();
+  if(isShown($('qualityMenu'))&&!$('qualityMenu').contains(e.target)&&b?.dataset.do!=='quality')hideQuality();
   if(b?.dataset.do==='quality'){
     if(qualityAnchor!==b)hideQuality();
     qualityAnchor=b;
   }
-  if(!$('queue').hidden&&!$('queue').contains(e.target)&&b?.dataset.do!=='queue')$('queue').hidden=true;
+  if(isShown($('queue'))&&!$('queue').contains(e.target)&&b?.dataset.do!=='queue')setSurface($('queue'),false);
   if(!b)return;
   const d=b.dataset;
   if(d.view)go(d.view);
@@ -871,7 +883,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(!$('qualityMenu').hidden&&qualityKey(e))return;
+  if(isShown($('qualityMenu'))&&qualityKey(e))return;
   if(e.key==='Escape'){
     if(!$('queue').hidden||document.body.classList.contains('menu'))closePanels();
     else if(!$('stage').hidden)stage(false);
@@ -899,7 +911,7 @@ modal.onsubmit=e=>submit(e).catch(err=>{
 modal.onclick=e=>{
   if(e.target!==modal)return;
   const {left,right,top,bottom}=modal.getBoundingClientRect();
-  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)modal.close();
+  if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)hideDialog();
 };
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 hydratePreferences();
@@ -933,7 +945,7 @@ function reloadUnavailable(){
 function libraryUnavailable(signedIn=false){
   if(leaving)return;
   loadedLibrary=false;
-  stopMedia();discoveryReset();coverQueue.reset();closePanels();
+  stopMedia();discoveryReset();coverQueue.reset();closePanels(true);
   document.body.classList.remove('menu');
   $('shell').inert=true;
   $('player').inert=true;

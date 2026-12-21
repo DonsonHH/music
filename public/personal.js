@@ -60,7 +60,7 @@ function bindingChanged(){
   coverQueue.reset();discoveryReset();tintPlayer(null);
   if(current?.id.startsWith('s-')){
     stopMedia();
-    if(!$('stage').hidden)stage(false);
+    if(!$('stage').hidden)stage(false,false,true);
     player();
   }
   if(view==='home'||view.startsWith('browse:'))render();

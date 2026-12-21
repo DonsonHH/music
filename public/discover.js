@@ -44,18 +44,23 @@ const discovery=(()=>{
     return Object.entries(navIcons).map(([key,ico])=>`<button class="navrow ${currentSection===key?'selected':''}" data-do="browse:open:${key}">${icon(ico,21)}${sections[key]}</button>`).join('');
   }
   function hidePicker(){
-    $('browsePicker')?.remove();pickedType='';
+    const picker=$('browsePicker');
+    if(picker)setSurface(picker,false,()=>picker.remove(),!owner||leaving);
+    pickedType='';
   }
   function pickType(type){
     pickedType=type;
     for(const b of $('browsePicker').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.browseKind===type));
   }
   $('query').addEventListener('focus',()=>{
-    if(!owner||leaving||$('browsePicker'))return;
+    if(!owner||leaving)return;
+    if($('browsePicker')){
+      setSurface($('browsePicker'),true);pickType(pickedType||active?.params.type||'song');return;
+    }
     const picker=document.createElement('div');
     picker.id='browsePicker';picker.setAttribute('role','group');picker.setAttribute('aria-label','搜索类型');
     picker.innerHTML=Object.entries(types).map(([key,label])=>`<button type="button" data-browse-kind="${key}">${label}</button>`).join('');
-    $('search').append(picker);pickType(active?.params.type||'song');
+    $('search').append(picker);setSurface(picker,true);pickType(active?.params.type||'song');
     picker.addEventListener('mousedown',event=>event.preventDefault());
     picker.addEventListener('click',event=>{
       const type=event.target.closest('button')?.dataset.browseKind;
@@ -140,7 +145,7 @@ const discovery=(()=>{
   }
   function filters(){
     if(!filterOpen)return '';
-    return `<div class="browseChecks">${[['clean','隐藏 Live、Remix、Demo 等版本'],['short','隐藏不足 60 秒的试听']].map(([key,title])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${prefs[key]===false?'':'checked'}>${title}</label>`).join('')}</div>`;
+    return `<div class="filterTray"><div class="browseChecks">${[['clean','隐藏 Live、Remix、Demo 等版本'],['short','隐藏不足 60 秒的试听']].map(([key,title])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${prefs[key]===false?'':'checked'}>${title}</label>`).join('')}</div></div>`;
   }
   function itemAction(item){
     if(item.type==='saved-tracks')return 'browse:open:mine';
@@ -418,7 +423,14 @@ const discovery=(()=>{
         const source=platforms[arg].includes(e.params.source)?e.params.source:'all';
         open({...e.params,type:arg,source});return;
       }
-      case 'showFilters':case 'filter':filterOpen=act==='showFilters'||!filterOpen;break;
+      case 'showFilters':case 'filter':{
+        filterOpen=act==='showFilters'||!filterOpen;
+        const tools=$('content').querySelector('.browseTools');
+        if(!tools)return;
+        tools.querySelector('.browseFilter')?.setAttribute('aria-expanded',String(filterOpen));
+        if(filterOpen&&!$('content').querySelector('.filterTray'))tools.insertAdjacentHTML('afterend',filters());
+        const tray=$('content').querySelector('.filterTray');
+        setSurface(tray,filterOpen,()=>tray.remove());return}
       case 'select':e.selecting=!e.selecting;e.selected.clear();break;
       case 'all':e.selected=e.selected.size===visible.length?new Set():new Set(visible.map(t=>t.id));break;
       case 'batch':return batch(e,arg);

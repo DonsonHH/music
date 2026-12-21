@@ -10,7 +10,7 @@ svg,img{display:block;flex:none}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent)}
 h1,h2,p{margin:0}h2{font-size:22px;font-weight:650;letter-spacing:.01em}
 strong,b{font-weight:600}small,time{color:var(--muted);font-weight:400}
-[hidden],.mobile,#shade{display:none!important}
+[hidden],.mobile{display:none!important}
 #shell{display:flex;height:calc(100vh - var(--bar));height:calc(100dvh - var(--bar))}
 #rail{border-right:1px solid var(--line);width:var(--rail);padding:0 18px 22px;flex:none;display:flex;flex-direction:column;overflow:auto}
 .brand{height:86px;flex:none;align-self:flex-start;font-size:clamp(18px,1.46vw,23px);letter-spacing:-.75px;font-weight:750;gap:0;margin:0 0 22px 8px;white-space:nowrap}
@@ -41,8 +41,7 @@ kbd{border:1px solid #90909a44;border-radius:var(--r-xs);padding:1px 6px;color:v
 main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .hero{position:relative;isolation:isolate;border-radius:var(--r-lg);overflow:hidden;height:clamp(270px,23.6vw,425px);background-size:cover;background-position:center 42%;display:flex;align-items:center;box-shadow:0 8px 26px #09061312;color:white}
 .hero{--hero:var(--wide);background-image:linear-gradient(90deg,rgba(11,13,36,.64),rgba(11,13,36,.15) 51%,transparent 80%),var(--hero)}
-.heroCopy{margin-left:5.05%;animation:rise .38s ease-out}
-@keyframes rise{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.heroCopy{margin-left:5.05%}
 .eyebrow{font-size:13px;display:flex;gap:8px;align-items:center;font-weight:500;letter-spacing:.13em;color:#efeafa}
 .hero h1{font-size:clamp(42px,3.9vw,70px);line-height:1.27;letter-spacing:.05em;font-weight:720;margin:12px 0 10px;text-shadow:0 3px 16px #1c193422}
 .hero p{font-size:15px;color:#fffc;letter-spacing:.025em}
@@ -50,7 +49,6 @@ main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .pill,.round{height:40px;border-radius:var(--r-pill);padding:0 22px;font-weight:600;font-size:14px;gap:8px;background:var(--surface)}
 .primary{color:#21172f;background:#c5afff}
 .hero .primary{color:#161529;background:white;padding:0 23px}
-.pill:hover,.mainPlay:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .hero .round{background:#ffffff24;border:1px solid #ffffff46;color:#fff;width:40px;padding:0}
 .hero .round:hover,.pager .ic:hover{background:#ffffff38;color:#fff}
 .dots{position:absolute;bottom:16px;display:flex;gap:6px;left:50%;transform:translateX(-50%)}
@@ -64,8 +62,6 @@ main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .art i,.art em{position:absolute;display:grid;place-items:center;border-radius:var(--r-pill)}
 .art i{bottom:11px;right:11px;width:39px;height:39px;box-shadow:0 3px 20px var(--shadow);background:#fff;color:#12121c;opacity:0;transform:translateY(10px);transition:opacity .25s,transform .25s}
 .art em{top:10px;left:10px;padding:6px;color:#fff;background:#17152cad}
-.card:hover .art img,.card:focus-visible .art img{transform:scale(1.055)}
-.card:hover i,.card:focus-visible i{opacity:1;transform:translateY(0)}
 .card strong,.card small,.meta strong,.meta small{display:block}
 .card strong{font-size:16px;line-height:1.55;font-weight:600}
 .card small{font-size:13px;margin-top:3px}
@@ -123,8 +119,8 @@ dialog p.error{color:#ec7588;margin:8px 0 0}
 }
 @media(max-width:970px){
   :root{--pad:24px}.desk{display:none!important}.mobile{display:inline-flex!important}
-  #rail{position:fixed;left:0;top:0;bottom:0;z-index:14;transform:translateX(-101%);transition:transform .28s;width:238px;padding-inline:16px}
-  .menu #rail{transform:none}.menu #shade{display:block!important;position:fixed;inset:0;width:100%;background:#05051699;z-index:13}
+  #rail{position:fixed;left:0;top:0;bottom:0;z-index:14;transform:translateX(-101%);width:238px;padding-inline:16px}
+  .menu #rail{transform:none}
   #rightPane{--headerHeight:75px}
   #arrows [data-do=back]:not(:disabled){display:inline-flex!important}
   .brand{font-size:21px;margin-bottom:12px}.brand img{width:33px}header{gap:18px}#search{width:min(45vw,395px)}
@@ -165,7 +161,6 @@ dialog p.error{color:#ec7588;margin:8px 0 0}
 }
 @media(max-width:360px){.hero p{max-width:156px}.profile span{width:29px;height:29px}.art{margin-bottom:6px}.card strong{font-size:13px}}
 /* hero density */
-@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* Playback preferences */
 .preferences{max-width:890px;margin:14px auto 0;padding-bottom:16px}
