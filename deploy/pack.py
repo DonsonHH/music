@@ -1,6 +1,6 @@
 """Produce an explicit runtime allowlist. Never include local state, browser fixtures or credentials."""
 from pathlib import Path
-import hashlib,tarfile,io,os,datetime
+import argparse,hashlib,tarfile,io,os,datetime,subprocess
 root=Path(__file__).resolve().parents[1]
 out=root/'.cache'/'build'
 out.mkdir(parents=True,exist_ok=True)
@@ -38,6 +38,12 @@ def pack(path,files):
   ti=tarfile.TarInfo('SHA256SUMS');ti.mode=0o644;ti.size=len(manifest);tf.addfile(ti,io.BytesIO(manifest))
  return digest(manifest)
 if __name__=='__main__':
+ parser=argparse.ArgumentParser()
+ parser.add_argument('--minify',action='store_true',help='Compile the static client with the pinned development dependency')
+ if parser.parse_args().minify:
+  bundle=out/'client.min.json'
+  bundle.write_bytes(subprocess.check_output(['node','deploy/compile-client.mjs'],cwd=root))
+  files['src/client.min.json']=bundle
  tag=datetime.date.today().strftime('%Y%m%d')+'-'+pack('release.tar.gz',files)[:10]
  checks=['test/'+name+'.test.mjs' for name in 'production music isolation catalog identity profiles delivery music-adapter session-pool storage'.split()]
  if set(checks)!={p.relative_to(root).as_posix() for p in (root/'test').glob('*.test.mjs')}:

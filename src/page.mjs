@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {gzipSync,brotliCompressSync,constants} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
@@ -27,14 +27,16 @@ function encoding(header){
   return weights.get('identity')===0||!weights.has('identity')&&weights.get('*')===0?null:'raw';
 }
 
-// Only the anonymous, already-public projection is eligible for the guest
-// bootstrap. No account, session or private metadata is inserted into HTML.
-export function buildPage(root,urls){
+const sheet='<link rel="stylesheet" href="/style.css">';
+const entry='<script type="module" src="/app.js"></script>';
+const phone='(max-width:760px)',wide='(width > 760px)',dense='(min-resolution:1.5dppx)';
+const highDesktop='(min-width:1700px), '+wide+' and '+dense;
+const highPhone=phone+' and '+dense;
+
+export function clientSource(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
   const html=read('index.html'),css=['style','discover','personal','player','material','motion'].map(name=>read(name+'.css')).join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
-  const sheet='<link rel="stylesheet" href="/style.css">';
-  const entry='<script type="module" src="/app.js"></script>';
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon'))
     throw Error('Check the public page entry points');
   const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
@@ -48,12 +50,20 @@ export function buildPage(root,urls){
     .replace('// discovery module',()=>read('discover.js'));
   if(!['hydratePreferences','discoveryRender','musicBatch','stageArt'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   if(/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid inline asset');
-  const phone='(max-width:760px)',wide='(width > 760px)',dense='(min-resolution:1.5dppx)';
-  const highDesktop='(min-width:1700px), '+wide+' and '+dense;
-  const highPhone=phone+' and '+dense;
   const heroRules='@media '+highDesktop+'{.hero{--hero:var(--full)}}@media '+highPhone+'{.hero{--hero:var(--dense)}}';
   const cssVersioned=css.replace('/* hero density */',heroRules).replace(/url\((\/(?:art|thumb|compact)\/[a-z]+\.webp)\)/g,(_,path)=>'url('+urls[path]+')');
-  const shell=html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,()=>'<style>'+cssVersioned+'</style>')
+  return {html,script,css:cssVersioned,input:hash(html+'\0'+script+'\0'+cssVersioned)};
+}
+
+// Only the anonymous, already-public projection is eligible for the guest
+// bootstrap. No account, session or private metadata is inserted into HTML.
+export function buildPage(root,urls){
+  const source=clientSource(root,urls),file=join(root,'src','client.min.json');
+  const client=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):source;
+  if(client.input!==source.input)throw Error('Stale client bundle, rebuild this release');
+  const {script,css}=client;
+  if(!script||!css||/<\/script/i.test(script)||/<\/style/i.test(css))throw Error('Invalid client bundle');
+  const shell=source.html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,()=>'<style>'+css+'</style>')
     .replace(entry,()=>'<script type="module">'+script+'</script>');
   const render=initial=>encode(shell.replace('<!-- initial resources -->',()=>initial));
   const privatePage=render('<script>'+opening+'</script>');
