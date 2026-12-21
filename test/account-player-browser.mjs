@@ -186,10 +186,15 @@ try{
   assert.equal(await page.locator('dialog [data-do^="enqueue:"]').count(),0);
   assert.equal(await page.locator('dialog [data-do^="addTo:"]').count(),1);
   await click('dialog [data-do=close]');
+  const emptyList=await page.locator('main .empty').elementHandle();
+  const savedButton=await page.locator('.stageMeta [data-do^="like:"]').elementHandle();
   await page.locator('.stageMeta [data-do^="like:"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForSelector('.stageMeta .liked');
   assert(await page.locator('.stageMeta .liked').evaluate(el=>el===document.activeElement));
+  assert(await emptyList.evaluate(el=>el.isConnected),'liking a song must not destroy an unrelated playlist');
+  assert.equal(await page.locator('#now .liked').count(),1);
+  assert(await savedButton.evaluate(el=>el.isConnected),'a signed-in like preserves the focused button');
   await click('[data-do=collapse]');
   await nav('#playlistNav [data-view=p-all]');await click('#now .open');
   await click('.stageMeta [data-do^="more:"]');
