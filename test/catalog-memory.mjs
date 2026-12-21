@@ -15,14 +15,27 @@ for(let i=0;i<24;i++)retained.push(...decodeCards(html(i)));
 const songs=measure();
 for(let i=0;i<20;i++)await cat.explore(new URLSearchParams({op:'search',type:'album',source:'qq',q:'Set'+i}));
 const albums=measure();
+const observed=[],signal=new AbortController().signal;
 const soda=new MusicDL('http://localhost/music','',{socket:'fixture',transport:async(_,url)=>{
+  if(url.pathname.endsWith('/cover_proxy')){
+    observed.push(url.searchParams.get('url'));
+    return new Response(null);
+  }
   const id=url.searchParams.get('q');
   return new Response(' '.repeat(1024000)+'<li class="song-card" data-source="soda" data-id="'+id+'" data-name="River" '+
-    'data-cover="https://p3.byteimg.com/art/'+id+'.jpg?x-signature=fixtureOnly"></li>');
+    'data-cover="https://p3.byteimg.com/art/'+id+'.jpg?x-signature=Ab%2bCd+Ef%2F'+id+'=="></li>');
 }});
-for(let i=0;i<20;i++)await soda.search('song'+i,new AbortController().signal,['soda']);
+const tracks=[];
+for(let i=0;i<20;i++)tracks.push(...await soda.search('song'+i,signal,['soda']));
 const covers=measure();
 console.log({before,songs,albums,covers,records:retained.length});
 assert.equal(retained.length,24);
+// Neither dropping the signatures nor moving them onto the tracks is a fix.
+assert.equal(tracks.length,20);
+for(const [i,track] of tracks.entries()){
+  assert.equal(track.image,'https://p3.byteimg.com/art/song'+i+'.jpg');
+  await soda.cover(track,signal);
+  assert.equal(observed[i],track.image+'?x-signature=Ab%2bCd+Ef%2Fsong'+i+'==');
+}
 assert(albums-before<10,'large document retained by metadata');
 assert(covers-albums<10,'large document retained by cover signature');
