@@ -44,7 +44,7 @@ function clearSession(){
   audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
-  clearTimeout(expiry);db.clear();library=[];queue=[];results=[];current=null;
+  clearTimeout(expiry);db.clear();library=[];queue=[];results=[];current=null;tintPlayer(null);
   document.body.hidden=true;location.replace('/');
 }
 function armExpiry(ms){
@@ -107,7 +107,7 @@ async function refresh(initial){
   const changed=owner!==data.owner;
   viewer=data.user;policy=data.policy;owner=data.owner;isAdmin=viewer?.role==='owner';
   if(changed){
-    discoveryReset();stopMedia();coverQueue.reset();current=null;queue=[];db.clear();results=[];visible=[];
+    discoveryReset();stopMedia();coverQueue.reset();tintPlayer(null);current=null;queue=[];db.clear();results=[];visible=[];
     historyIds=[];likes=[];lists=[];query='';$('query').value='';
     trail=[{view:'home',top:0}];at=0;view='home';settingsTab='playback';platformData={};settingsSeq++;
     hydratePreferences();
@@ -126,16 +126,21 @@ function shell(){
   $('nav').innerHTML=nav.map(([id,label,ico])=>`<button data-view="${id}" class="navrow ${id===view?'selected':''}">${icon(ico,21)}${label}</button>`).join('');
   $('nav').innerHTML+=discoveryNav();
   $('query').maxLength=owner?2000:100;
-  $('query').placeholder=owner?(innerWidth<=420?'搜音乐或粘贴链接':'搜歌曲、歌单、专辑或粘贴链接'):'搜索歌曲、歌手或专辑';
+  updatePlaceholder();
   $('query').setAttribute('aria-label',owner?'搜歌曲、歌单、专辑或粘贴链接':$('query').placeholder);
   $('playlistNav').innerHTML=`<div class="sectionLabel">歌单${btn('create','新建歌单','plus',17)}</div>`+
-    [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('');
+    [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('')+
+    (owner&&!lists.length?'<button class="firstList" data-do="create">创建第一张歌单</button>':'');
   $('sideFoot').innerHTML=`<button class="navrow ${view==='settings'?'selected':''}" data-do="preferences">${icon('settings')}设置</button>`+(owner?`<button class="navrow" data-do="upload">${icon('upload')}本地补录</button>`:'');
   $('arrows').innerHTML=btn('menu','菜单','menu',23,'mobile')+btn('back','后退','left',22,'desk')+btn('forward','前进','right',22,'desk');
   $('arrows').children[1].disabled=at===0;$('arrows').children[2].disabled=at>=trail.length-1;
   $('account').innerHTML=btn('preferences','设置','settings',21)+
     `<button class="profile" data-do="account" aria-label="${owner?'账号菜单':'登录'}"><span>${owner?esc([...viewer.name][0]):icon('user',17)}</span><b>${owner?esc(viewer.name):'登录'}</b></button>`;
 }
+function updatePlaceholder(){
+  $('query').placeholder=innerWidth<=360?'搜索音乐':owner?(innerWidth<=460?'搜音乐或粘贴链接':'搜歌曲、歌单、专辑或粘贴链接'):'搜索歌曲、歌手或专辑';
+}
+window.addEventListener('resize',updatePlaceholder);
 function go(target,index){
   afterLogin='';
   closePanels();
@@ -261,13 +266,13 @@ function player(){
   $('player').classList.toggle('idle',!current);
   if(!current){
     $('now').innerHTML=`<span class="idleMusic">${icon('music',22)}</span><small>选择一首歌</small>`;
-    controlButtons();for(const button of $('controls').children)button.disabled=true;
+    controlButtons();tintPlayer(null);
     $('tools').innerHTML='<button class="qualityBadge" data-do="quality"></button>'+btn('queue','播放队列','songs',22);
     progress();updateStream();return;
   }
   const t=current;
   $('now').innerHTML=`<button data-do="stage" class="open"><span class="mini">${picture(t)}${icon('up',20)}</span><span class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small><small class="dockLine" hidden></small></span></button>${heart(t.id)}`;
-  controlButtons();
+  tintPlayer(t);controlButtons();
   $('tools').innerHTML='<button class="qualityBadge" data-do="quality">'+shortQuality()+'</button>'+
     '<div class="volumeBox">'+btn('mute',audio.muted||!audio.volume?'取消静音':'静音',audio.muted||!audio.volume?'mute':'volume',19)+
     `<input type="range" id="volume" aria-label="音量" min="0" max="100" value="${audio.muted?0:Math.round(audio.volume*100)}"></div>`+
@@ -601,7 +606,7 @@ function syncLyrics(force=false){
     old?.classList.remove('active');old?.removeAttribute('aria-current');
     el.classList.add('active');el.setAttribute('aria-current','true');
   }
-  if(Date.now()>=scrollUntil)v.scrollTo({top:el.offsetTop-v.clientHeight/2+el.offsetHeight/2,behavior:force||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  if(Date.now()>=scrollUntil)v.scrollTo({top:el.offsetTop-v.clientHeight/2+el.offsetHeight/2,behavior:force||!prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 }
 let resumeScroll;
 function handScroll(){

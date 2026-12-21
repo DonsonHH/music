@@ -5,7 +5,7 @@
 .identityRows .prefRow:hover,.identityRows .prefRow:hover>span+span{color:var(--accent)}
 .identityRows .danger{color:#ec7588}
 .switchAuth{margin:18px auto 0;display:flex}
-dialog select{width:100%;color:var(--font);background:var(--surface);border:0;border-radius:9px;padding:11px;font:inherit}
+dialog select{width:100%;color:var(--font);background:var(--surface);border:0;border-radius:var(--r-sm);padding:11px;font:inherit}
 dialog form{min-width:0}dialog form label,dialog input{min-width:0}
 dialog .pill.primary{width:100%;margin-top:5px}
 dialog .error{overflow-wrap:anywhere}
@@ -13,8 +13,8 @@ dialog .error{overflow-wrap:anywhere}
 .service-spotify{color:#3ec77e;background:#3ec77e20}
 .service-soda{color:#fd618b;background:#fd618b23}
 .serviceIcon:not(.service-bilibili,.service-spotify,.service-soda,.service-netease,.service-kugou,.service-qq){background:var(--active);color:var(--accent)}
-.previewTag{font-size:10px;vertical-align:1px;font-style:normal;font-weight:500;color:var(--accent);padding:1px 4px;margin-right:6px;border:1px solid;color:var(--accent);border-radius:4px}
-.idleMusic{width:46px;height:46px;display:grid;place-items:center;background:var(--surface);color:var(--muted);border-radius:10px;flex:none}
+.previewTag{font-size:10px;vertical-align:1px;font-style:normal;font-weight:500;color:var(--accent);padding:1px 4px;margin-right:6px;border:1px solid;border-radius:var(--r-xs)}
+.idleMusic{width:46px;height:46px;display:grid;place-items:center;background:var(--surface);color:var(--muted);border-radius:var(--r-sm);flex:none}
 #now>small{white-space:nowrap}
 @media(max-width:760px){
   #now>small{overflow:hidden;text-overflow:ellipsis}

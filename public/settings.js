@@ -1,7 +1,7 @@
 const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',fallback:true,clean:true,short:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false};
+const prefsDefault={quality:'high',fallback:true,clean:true,short:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
@@ -20,7 +20,7 @@ function hydratePreferences(){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
-  for(const k of ['fallback','clean','short','dockLyrics'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
+  for(const k of ['fallback','clean','short','dockLyrics','coverProgress'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
   for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
     if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
   }
@@ -31,7 +31,15 @@ function applyAppearance(){
   document.body.style.setProperty('--lyricScale',prefs.font/100);
   document.body.style.setProperty('--glow',prefs.motion/100);
   document.body.classList.toggle('still',prefs.motion===0);
+  document.body.classList.toggle('noEdge',!prefs.coverProgress);
+  syncThemeColor();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
+}
+function syncThemeColor(){
+  const color=document.body.classList.contains('immersive')?'#171823':
+    document.body.classList.contains('light')?'#f5f5fb':'#0d0d15';
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta.content!==color)meta.content=color;
 }
 systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
 function prefOptions(choices,selected){
@@ -167,8 +175,10 @@ function positionQuality(){
   if(panel.hidden||!qualityAnchor?.isConnected)return hideQuality();
   const r=qualityAnchor.getBoundingClientRect();
   const x=Math.max(10,Math.min(innerWidth-panel.offsetWidth-10,r.left+r.width/2-panel.offsetWidth/2));
-  const above=r.top>panel.offsetHeight+18;
-  const y=above?r.top-panel.offsetHeight-10:Math.min(innerHeight-panel.offsetHeight-8,r.bottom+10);
+  const dock=qualityAnchor.closest('#player')&&!document.body.classList.contains('immersive');
+  const top=dock?$('player').getBoundingClientRect().top:r.top;
+  const above=top>panel.offsetHeight+18;
+  const y=above?top-panel.offsetHeight-10:Math.min(innerHeight-panel.offsetHeight-8,r.bottom+10);
   panel.style.transformOrigin=(r.left+r.width/2-x)+'px '+(above?'bottom':'top');
   panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
 }
@@ -233,6 +243,7 @@ function preferencePage(){
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
        ${choice('主题','theme',{system:'跟随系统',dark:'深色',light:'浅色'})}
+       <label class="prefRow"><span>封面边缘进度</span><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}></label>
        <label class="prefRow"><span>底栏同步歌词</span><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}></label>
        ${slider('歌词大小','font',80,140,5)}
        ${slider('歌词提前量','offset',-5,5,.1)}
@@ -273,7 +284,7 @@ $('content').addEventListener('input',e=>{if(e.target.type==='range')changePref(
 $('content').addEventListener('change',e=>{if(e.target.type!=='range')changePref(e.target)});
 function resetPreferences(){
   if(settingsTab==='appearance'){
-    for(const k of ['theme','font','offset','motion','dockLyrics'])prefs[k]=prefsDefault[k];
+    for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
     for(const k of ['priority','quality','fallback','clean','short'])prefs[k]=prefsDefault[k];

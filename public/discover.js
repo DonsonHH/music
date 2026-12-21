@@ -157,14 +157,20 @@ const discovery=(()=>{
   },true);
   function grid(items,small=false){
     return `<div class="cards browseGrid${small?' browseCompact':''}">${items.map((item,i)=>{
-      const info=[name(item.source),item.artist||(+item.count>0?item.count+' 首':'')].filter(Boolean).join(' · ');
+      const info=[name(item.source),creator(item)||(+item.count>0?item.count+' 首':'')].filter(Boolean).join(' · ');
       return `<button class="card" data-do="${itemAction(item)}" title="${esc(item.title)}"><span class="art browseArt tone${i%5}">${icon(item.type==='album'?'disc':item.type==='folder'?'queue':'music',32)}${art(item)}<i>${icon('right',20)}</i></span><span class="browseCaption"><strong>${esc(item.title)}</strong><small>${esc(info)}</small></span></button>`;
     }).join('')}</div>`;
   }
+  function creator(item){
+    const label=item.artist?.trim();
+    return /^\d{8,}$/.test(label)?'':label;
+  }
   const link=(act,label)=>`<button class="link" data-do="browse:${act}">${label}${icon('right',15)}</button>`;
   const heading=(title,act,label='查看全部')=>`<div class="heading"><h2>${esc(title)}</h2>${link(act,label)}</div>`;
-  function wait(text='正在加载…'){
-    return `<div class="browseWait" role="status"><span class="spin"></span>${text}</div>`;
+  function wait(text){
+    if(text)return `<div class="browseWait" role="status"><span class="spin"></span>${text}</div>`;
+    return '<div class="browseWait loadingCards" role="status" aria-label="正在加载">'+
+      '<i aria-hidden="true"></i>'.repeat(6)+'</div>';
   }
   function issues(e,slot=''){
     const warnings=[...new Set([e.error,...(e.result?.warnings||[])].filter(Boolean))];
@@ -194,7 +200,7 @@ const discovery=(()=>{
     const tracks=chart?.result?.tracks||[],cover=tracks.find(t=>t.cover)||chosen;
     const title=chosen?.title||'今日热榜';
     const brief=tracks.slice(0,3).map(t=>t.artist).filter(Boolean);
-    const meta=brief.length?[...new Set(brief)].join('、')+' 等':chosen?.artist||'';
+    const meta=brief.length?[...new Set(brief)].join('、')+' 等':chosen?creator(chosen):'';
     const issue=chart?.error||list.error||(!chosen&&!list.pending&&list.result?.warnings?.[0]);
     const cta=chart?.batch?pill('browse:cancelFeatured','停止加载','close','primary'):
       tracks.length?pill('browse:featured','播放全部','play','primary'):
@@ -248,7 +254,7 @@ const discovery=(()=>{
     const {op,type,q}=e.params;
     const item=e.item,isSearch=op==='search';
     const title=isSearch?'“'+q+'”':op==='link'?(e.result?.title||'分享链接'):titleOf(e);
-    const byline=item?[name(item.source),item.artist,item.count>0?item.count+' 首':''].filter(Boolean).join(' · '):'';
+    const byline=item?[name(item.source),creator(item),item.count>0?item.count+' 首':''].filter(Boolean).join(' · '):'';
     const showCover=item&&item.type!=='category';
     const selector=sourceSelect(e);
     const includeFilter=['chart','detail','link','mine'].includes(op)||type==='song';

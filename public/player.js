@@ -25,6 +25,7 @@ function stage(show,alternate=false){
   closePanels();
   stageUI.hidden=!show;$('shell').inert=show;
   document.body.classList.toggle('immersive',show);
+  syncThemeColor();
   stageUI.classList.toggle('alternate',show&&alternate);
   updateLyricButton();
   if(show){
@@ -84,12 +85,43 @@ function stageArt(){
 function applyColors(colors){
   colors.forEach((color,index)=>stageUI.style.setProperty('--c'+index,color));
 }
+// Cross-fade two static gradients. Sampling the already visible thumbnail
+// costs one tiny readback per cover and never schedules an extra image.
+const swatch=document.createElement('canvas');
+swatch.width=swatch.height=8;
+function ambience(colors,reset=false){
+  const layer=$('ambience'),lit=layer.querySelector('.lit');
+  if(reset){
+    for(const el of layer.children){el.className='';el.removeAttribute('style')}
+    return;
+  }
+  const [a,b]=colors;
+  if(lit?.style.getPropertyValue('--a')===a&&lit.style.getPropertyValue('--b')===b)return;
+  const next=layer.children[lit===layer.firstElementChild?1:0];
+  next.style.setProperty('--a',a);next.style.setProperty('--b',b);
+  next.className='lit';if(lit)lit.className='';
+}
+function tintPlayer(t){
+  if(!t)return ambience(null,true);
+  if(palette[t.id])return ambience(palette[t.id]);
+  const img=$('now').querySelector('.mini img');
+  function sample(){
+    if(!img.isConnected||current?.id!==t.id||!img.naturalWidth)return;
+    const ctx=swatch.getContext('2d',{willReadFrequently:true});
+    if(!ctx)return;
+    ctx.drawImage(img,0,0,8,8);
+    const pixels=ctx.getImageData(0,0,8,8).data;
+    const colors=[10,53].map(i=>'rgb('+[...pixels.slice(i*4,i*4+3)].join(',')+')');
+    ctx.clearRect(0,0,8,8);ambience(colors);
+  }
+  if(img?.naturalWidth)sample();else img?.addEventListener('load',sample,{once:true});
+}
 function trackLength(){
   return Number.isFinite(audio.duration)&&audio.getAttribute('src')?audio.duration:current?.duration||0;
 }
 function paintEdge(position,duration){
   const edge=sleeve.querySelector('.edgeSeek');
-  if(!edge)return;
+  if(!edge||!prefs.coverProgress||!edge.getClientRects().length)return;
   const value=edgeDrag?edgeDrag.ratio:duration?Math.min(1,Math.max(0,position/duration)):0;
   const path=edge.querySelector('path'),dot=edge.querySelector('circle');
   const point=path.getPointAtLength(path.getTotalLength()*value);
