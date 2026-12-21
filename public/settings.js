@@ -31,7 +31,7 @@ function applyAppearance(){
   document.body.style.setProperty('--lyricScale',prefs.font/100);
   document.body.style.setProperty('--glow',prefs.motion/100);
   document.body.classList.toggle('still',prefs.motion===0);
-  if(!$('stage').hidden)syncLyrics(true);
+  if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
 }
 systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
 function prefOptions(choices,selected){

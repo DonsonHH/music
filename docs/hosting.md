@@ -81,6 +81,7 @@ node test/members-browser.mjs
 node test/delivery-browser.mjs
 node test/audit-browser.mjs
 node test/player-browser.mjs
+node test/account-player-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。

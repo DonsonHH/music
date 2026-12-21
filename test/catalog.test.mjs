@@ -158,6 +158,21 @@ test('mixed personal results keep both the remote playlist and liked recordings'
   const result=await f.explore({op:'mine',source:'all'});
   assert.equal(result.items.length,1);assert.equal(result.tracks.length,1);
 });
+test('a failed personal source does not mask other linked platforms and retry recovers it',async()=>{
+  let unavailable=true;
+  const f=fixture((path,p)=>{
+    if(path==='cookies')return JSON.stringify({qq:'private',netease:'private'});
+    if(p.getAll('sources').includes('qq')&&unavailable)throw Error('provider busy');
+    return p.getAll('sources').map(source=>item(source,'4')).join('');
+  });
+  const partial=await f.explore({op:'mine',source:'all'});
+  assert.deepEqual(partial.items.map(x=>x.source),['netease']);
+  assert.equal(partial.warnings.length,1);assert.match(partial.warnings[0],/QQ/);
+  unavailable=false;
+  const full=await f.explore({op:'mine',source:'all',retry:1});
+  assert.deepEqual(full.items.map(x=>x.source),['netease','qq']);
+  assert.deepEqual(full.warnings,[]);
+});
 test('unknown catalog duration does not excuse a measured 30 second preview during playback or download',async()=>{
   const client=new MusicDL('http://localhost/music','',{short:true,fallback:false});
   const t={id:'s-example',source:'qq',remoteId:'64',title:'One',artist:'Test',duration:0};

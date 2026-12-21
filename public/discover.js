@@ -222,7 +222,8 @@ const discovery=(()=>{
     const hero=feature();
     const charts=home.charts.result?.items||[];
     visible=(home.chart?.result?.tracks||[]).map(t=>get(t.id)).filter(Boolean);
-    const own=mine.length?grid(mine.slice(0,6),true):issues(home.mine,'mine')||emptyMine(home.mine);
+    const mineNotice=issues(home.mine,'mine');
+    const own=mine.length?grid(mine.slice(0,6),true)+mineNotice:mineNotice||emptyMine(home.mine);
     const recommendations=recs.length?grid(recs.slice(0,6)):'';
     const tops=charts.length?grid(charts.slice(0,6),true):'';
     return hero+
@@ -253,7 +254,7 @@ const discovery=(()=>{
     const includeFilter=['chart','detail','link','mine'].includes(op)||type==='song';
     const tabs=isSearch?`<div class="browseTabs">${Object.entries(types).map(([key,label])=>`<button data-do="browse:type:${key}" aria-pressed="${type===key}">${label}</button>`).join('')}</div>`:'';
     const extra=op==='categories'?link('open:recommend','推荐歌单'):op==='recommend'?link('open:categories','按分类浏览'):op==='mine'?`<button class="link" data-do="tab:accounts">${icon('settings',15)}管理平台</button>`:'';
-    return `<div class="browseTitle">${btn('back','返回','left',21,'mobile')}
+    return `<div class="browseTitle">
       ${showCover?`<span class="browseArt browseHeadArt">${icon('disc',35)}${art(item)}</span>`:''}
       <div><h1 title="${esc(title)}">${esc(title)}</h1>${byline?`<small>${esc(byline)}</small>`:''}</div>
       ${extra}</div>

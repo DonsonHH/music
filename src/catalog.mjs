@@ -183,9 +183,9 @@ async function load(client,request,signal){
   const {op,args,path,sources,page,remotePage}=request;
   // The upstream search handler waits for every source in a request. Give
   // searches separate requests, with a single deadline including queue time.
-  const batches=remotePage?[sources]:op==='search'?sources.map(s=>[s]):
+  const batches=remotePage?[sources]:op==='search'||op==='mine'?sources.map(s=>[s]):
     groups.map(g=>g.filter(p=>sources.includes(p))).filter(g=>g.length);
-  const timeout=batches.length>1?(op==='search'?4200:6500):15000;
+  const timeout=batches.length>1&&op!=='mine'?(op==='search'?4200:6500):15000;
   const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
   async function fetchBatch(batch){
     limited.throwIfAborted();

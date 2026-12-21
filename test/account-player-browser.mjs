@@ -1,0 +1,156 @@
+// End-to-end account checks with an isolated library, no personal credentials.
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {buildServer} from '../server.mjs';
+import {sendFile} from '../src/files.mjs';
+
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const engine=process.env.ENGINE||'chromium',width=Number(process.env.UI_WIDTH||1280);
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const folder=await mkdtemp(join(tmpdir(),'dm-signed-')),password=randomUUID();
+const tracks=Array.from({length:168},(_,i)=>({id:'s-'+i,title:'Track '+i,artist:'Studio',duration:81,public:false,
+  source:'netease',remoteId:String(i+1),extra:{},image:'https://p1.music.126.net/test-cover.jpg'}));
+const library={tracks:Object.fromEntries(tracks.map(t=>[t.id,t])),likes:[],
+  lists:[{id:'p-test',name:'Empty',ids:[]},{id:'p-all',name:'Full',ids:tracks.map(t=>t.id)}]};
+await writeFile(join(folder,'library.json'),JSON.stringify(library));
+const servers=[];
+async function listen(app){
+  servers.push(app);app.listen(0,'127.0.0.1');await once(app,'listening');
+  return 'http://127.0.0.1:'+app.address().port;
+}
+let link=true;
+const source=await listen(createServer(async(req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/music/cookies'){
+    if(req.method==='POST'){link=false;return res.end('{}')}
+    return res.end(JSON.stringify(link?{netease:'unit-test'}:{}));
+  }
+  if(path==='/music/lyric')return res.end('[00:00]Opening\n[00:10]First\n[00:24]Second\n[00:32]Third\n[01:00]Bridge');
+  if(path==='/music/cover_proxy')return sendFile(req,res,resolve(link?'public/art/evening.webp':'public/art/morning.webp')).catch(()=>res.destroy());
+  if(path==='/music/download')return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+  if(path==='/music/user_playlists')return res.end('没有找到');
+  res.writeHead(503).end();
+}));
+const base=await listen(buildServer({folder,password,username:'fixture',upstream:'http://127.0.0.1:1/music',ownerSocket:'',ownerUpstream:source+'/music'}));
+const ctx=await browser.newContext({viewport:{width,height:820},hasTouch:width<600,reducedMotion:'reduce'});
+const page=await ctx.newPage(),errors=[];
+page.on('pageerror',e=>errors.push(e.name));
+page.setDefaultTimeout(engine==='webkit'?50000:10000);
+const click=q=>page.locator(q).first().click(),wait=f=>page.waitForFunction(f);
+async function nav(q){
+  if(width<=970)await click('#arrows [data-do=menu]');
+  await click(q);
+}
+const line=()=>page.locator('#now .dockLine').textContent();
+const paused=()=>page.locator('audio').evaluate(a=>a.paused);
+try{
+  await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});
+  await click('.profile');await page.fill('#login [name=username]','fixture');
+  await page.fill('#login [name=password]',password);await click('#login button');
+  await page.waitForSelector('#browseHome');
+  await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+  await page.check('[data-pref=dockLyrics]');
+  await click('.mainPlay');await wait(()=>document.querySelector('audio').currentTime>.1);
+  await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
+  await page.locator('audio').evaluate(a=>a.currentTime=27.3);
+  await wait(()=>document.querySelector('#now .dockLine').textContent==='Second');
+  await click('.qualityBadge');await click('[data-do="tier:standard"]');
+  await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.currentTime>26&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('kbps')});
+  await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent==='Second',null,{timeout:3000});
+  assert(await paused());assert(await page.locator('#now .dockLine').isVisible());
+  await page.locator('[data-pref=offset]').fill('5');assert.equal(await line(),'Third');
+  await page.locator('[data-pref=offset]').fill('0');assert.equal(await line(),'Second');
+  assert(await paused());
+  console.log(engine,width,'paused lyrics and offset passed');
+  await nav('#playlistNav [data-view=p-all]');
+  await page.focus('#query');await page.waitForSelector('#browsePicker');
+  const picker=await page.locator('#browsePicker').boundingBox();
+  assert(picker.x>=0&&picker.x+picker.width<=width,'the search kind picker fits the visible viewport');
+  await page.keyboard.press('Escape');
+  await click('main .rowPlay[data-play=s-74]');
+  assert.equal(await page.locator('#now strong').textContent(),'Track 74');
+  await wait(()=>document.querySelector('audio').currentTime>.1);
+  await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
+  const scroll=()=>page.locator('#rightPane').evaluate(el=>el.scrollTop);
+  const place=await scroll();assert(place>1000);
+  const back=await page.locator('#arrows [data-do=back]').boundingBox();
+  assert(back.y>=0&&back.y<100);
+  // Use the visible sticky control without auto-scrolling it into view.
+  await page.mouse.click(back.x+back.width/2,back.y+back.height/2);await page.waitForSelector('.preferences');
+  if(width>970){
+    await click('#arrows [data-do=forward]');await page.waitForSelector('.sub .track');
+    assert(Math.abs(await scroll()-place)<4,'return to the same row after navigation');
+  }else{
+    await nav('#playlistNav [data-view=p-all]');
+    await click('main .rowPlay[data-play=s-74]');
+    await wait(()=>document.querySelector('audio').currentTime>.1);
+    await click('.mainPlay');
+  }
+  const beforeQueue=await scroll();
+  await click('[data-do=queue]');
+  const aligned=()=>page.locator('#queue').evaluate(el=>{
+    const box=el.getBoundingClientRect(),current=el.querySelector('.current').getBoundingClientRect();
+    return current.top>=el.querySelector('.heading').getBoundingClientRect().bottom&&current.bottom<=box.bottom;
+  });
+  assert(await aligned(),'highlighted track is inside queue viewport');
+  assert(Math.abs(await scroll()-beforeQueue)<4);
+  await click('#queue .current [data-do^="dequeue:"]');
+  await wait(()=>document.querySelectorAll('#queue .track').length===167);
+  assert(await paused(),'removing a paused track must not start playback');
+  assert.equal(await page.locator('audio').getAttribute('src'),null);
+  assert(await aligned());
+  assert.equal(await page.locator('#queue .current').getAttribute('data-track'),'s-75');
+  await page.keyboard.press('Escape');
+  await click('.mainPlay');await wait(()=>document.querySelector('audio').currentTime>.15);
+  await click('#tools [data-do=queue]');await click('#queue .current [data-do^="dequeue:"]');
+  await wait(()=>document.querySelector('#queue .current')?.dataset.track==='s-76'&&document.querySelector('audio').currentTime>.12);
+  assert(!await paused());assert(await aligned());
+  await page.keyboard.press('Escape');await click('.mainPlay');
+  await wait(()=>document.querySelector('audio').paused);
+  console.log(engine,width,'navigation, long queue and paused removal passed');
+  await nav('#playlistNav [data-view=p-test]');await page.waitForSelector('main .empty');
+  await click('#now .open');await click('.stageMeta [data-do^="more:"]');
+  assert.equal(await page.locator('dialog [data-do^="unlist:"]').count(),0);
+  assert.equal(await page.locator('dialog [data-do^="enqueue:"]').count(),0);
+  assert.equal(await page.locator('dialog [data-do^="addTo:"]').count(),1);
+  await click('dialog [data-do=close]');
+  await page.locator('.stageMeta [data-do^="like:"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.stageMeta .liked');
+  assert(await page.locator('.stageMeta .liked').evaluate(el=>el===document.activeElement));
+  await click('[data-do=collapse]');
+  await nav('#playlistNav [data-view=p-all]');await click('#now .open');
+  await click('.stageMeta [data-do^="more:"]');
+  assert.equal(await page.locator('dialog [data-do^="unlist:"]').count(),1);
+  await click('dialog [data-do=close]');
+  await page.waitForSelector('#verses .active');
+  console.log(engine,width,'contextual song actions and focus passed');
+  await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+  const pixel=()=>page.locator('#artWash').evaluate(c=>Array.from(c.getContext('2d').getImageData(3,7,1,1).data));
+  const oldArt=await pixel();assert.equal(oldArt[3],255);
+  const peer=await ctx.newPage();
+  await peer.goto(base+'/#settings/accounts',{waitUntil:'domcontentloaded',timeout:60000});
+  await peer.click('[data-do="unlink:netease"]');await peer.click('[data-do="disconnect:netease"]');
+  await peer.waitForSelector('[data-do="unlink:netease"]',{state:'detached'});
+  await page.bringToFront();
+  await wait(()=>!document.querySelector('#verses button'));
+  assert.equal(await page.locator('#sleeve img').count(),0);
+  assert.deepEqual(await pixel(),[0,0,0,0]);
+  assert(await page.locator('#stage').isHidden());
+  await click('#now .open');
+  await wait(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+  assert.notDeepEqual(await pixel(),oldArt);
+  await peer.close();
+  console.log(engine,width,'old cover and lyrics discarded on a binding change in another tab');
+  assert.deepEqual(errors,[]);
+}finally{
+  await browser.close();
+  for(const s of servers){s.closeAllConnections();s.close()}
+  await rm(folder,{recursive:true,force:true});
+}

@@ -38,6 +38,7 @@ function stage(show,alternate=false){
     if(!prefs.dockLyrics)clearLyrics();
     sleeve.replaceChildren();
     wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
+    for(const key of ['--c0','--c1','--c2'])stageUI.style.removeProperty(key);
     $('now').querySelector('button')?.focus({preventScroll:true});
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   }

@@ -58,7 +58,11 @@ function manualAuth(source){
 }
 function bindingChanged(){
   coverQueue.reset();discoveryReset();
-  if(current?.id.startsWith('s-'))stopMedia();
+  if(current?.id.startsWith('s-')){
+    stopMedia();
+    if(!$('stage').hidden)stage(false);
+    player();
+  }
   if(view==='home'||view.startsWith('browse:'))render();
 }
 async function submitPersonal(form,data){
