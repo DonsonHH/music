@@ -96,7 +96,7 @@ async function scenario(width,height){
    await click('.mainPlay');await click('.open');await page.waitForSelector('#verses button,#verses p',{timeout:16000});stat.lyricRows=await page.locator('#verses button').count();
    assert(stat.lyricRows>5);
    await page.waitForFunction(()=>document.querySelector('#sleeve img').complete&&document.querySelector('#sleeve img').naturalWidth>0);
-   stat.realCover=await page.locator('#sleeve img').evaluate(img=>img.src.includes('/api/cover/'));assert(stat.realCover);
+   stat.realCover=await page.locator('#sleeve img').evaluate(img=>img.src.includes('/api/cover/')||img.src.startsWith('blob:')&&img.dataset.coverUrl?.startsWith('/api/cover/'));assert(stat.realCover);
    await click('[data-do=collapse]');
   }
   const peer=await context.newPage();

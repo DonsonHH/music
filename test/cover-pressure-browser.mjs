@@ -36,6 +36,34 @@ async function library(onCover,viewport=large){
   assert.equal(await page.locator(rows).count(),tracks.length);
   return {page,errors};
 }
+async function sharedSleeve(){
+  const requests=new Map();
+  const {page,errors}=await library(route=>{
+    const path=new URL(route.request().url()).pathname;
+    requests.set(path,(requests.get(path)||0)+1);
+    if(requests.get(path)>1)return route.fulfill({status:502});
+    return route.fulfill({contentType:'image/webp',body:art});
+  },{width:1280,height:760});
+  try{
+    const dock=page.locator('#now .mini img'),key=await dock.getAttribute('data-cover-url');
+    assert(key);
+    const initial=await dock.getAttribute('src');
+    assert.match(initial,/^blob:/);
+    for(let i=0;i<2;i++){
+      await page.locator('#now .open').click();
+      await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+      assert.equal(await page.locator('#sleeve img').getAttribute('src'),initial,'reuse live artwork even if a second provider fetch would fail');
+      await page.locator('[data-do=collapse]').click();
+      await page.waitForSelector('#stage',{state:'hidden'});
+      await page.waitForFunction(()=>document.querySelector('#now .mini img')?.naturalWidth>0);
+      assert.equal(await dock.getAttribute('src'),initial);
+    }
+    assert.equal(requests.get(key),1);
+    await dock.evaluate(img=>img.cloneNode().decode());
+    assert.deepEqual(errors,[]);
+    console.log(engine,'two full player opens share the active account cover without repeat fetches');
+  }finally{await page.close()}
+}
 async function pressure(body){
   let requests=0;
   const paths=new Set();
@@ -126,6 +154,7 @@ async function alternatives(){
   }finally{await page.close()}
 }
 try{
+  await sharedSleeve();
   await alternatives();
   await pressure(art);
   await pressure(Buffer.concat([art,Buffer.alloc(320*1024)]));

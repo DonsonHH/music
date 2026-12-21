@@ -94,7 +94,7 @@ const coverQueue=(()=>{
       for(const img of images)if(!img.isConnected)images.delete(img);
       if(!images.size){waiting.delete(key);continue}
       const item=cache.get(key);
-      if(item&&(item.images.size||item.expires>Date.now())){settle(key,item);continue}
+      if(reusable(key)){settle(key,item);continue}
       if(item)discard(key);
     }
     if(suspended||!waiting.size)return;
@@ -182,5 +182,9 @@ const coverQueue=(()=>{
   watch.observe(document.body,{subtree:true,childList:true});
   for(const event of ['loadeddata','playing','error'])document.addEventListener(event,e=>{if(e.target===audio)resume()},true);
   document.addEventListener('visibilitychange',schedule);
-  return {pause,reset,resume};
+  function reusable(key){
+    const item=cache.get(key);
+    return item&&(item.images.size||item.expires>Date.now());
+  }
+  return {pause,reset,resume,reusable};
 })();

@@ -9,6 +9,9 @@ function picture(t,cls=''){
   const big=cls==='large'||cls==='sleeve';
   const [cover,...other]=sourceImages(t);
   let url=big?cover:cover.replace('/art/','/compact/');
+  // The player and dock use the same full-size provider image. If the
+  // current profile already has the image, reuse its bounded cache entry.
+  if(owner&&cls==='sleeve'&&url.startsWith('/api/cover/')&&coverQueue.reusable(url))cls='large';
   // Firefox can reuse a decoded, same-document image even with no-store.
   // Direct sleeve artwork must change identity when platform access changes.
   if(owner&&cls==='sleeve'&&url.startsWith('/api/cover/'))
