@@ -5,6 +5,7 @@ account ID. Nothing from the web request is used as a Docker option, path or URL
 """
 import asyncio
 import grp
+import logging
 import os
 from pathlib import Path
 import pwd
@@ -84,10 +85,51 @@ class Runtime:
                 pass
 
     async def stop(self, key):
-        await self.retire(key)
-        self.active.pop(key, None)
+        entry = self.active.get(key)
+        # After a lost launch or stop response, the name alone doesn't prove
+        # ownership. Check the member label again before retrying.
+        await self.retire(key, uncertain=bool(entry and entry['failed']))
+        async with self.lock:
+            if self.active.get(key) is entry:
+                self.active.pop(key, None)
+
+    def schedule_stop(self, key):
+        # Called under the lock. Keep both the name and capacity reserved until
+        # Docker confirms removal. Disconnecting a waiter must not cancel it.
+        entry = self.active[key]
+        if 'retiring' not in entry:
+            entry['retiring'] = asyncio.create_task(self.stop_idle(key, entry))
+        return entry['retiring']
+
+    async def stop_idle(self, key, entry):
+        try:
+            await self.stop(key)
+            return True
+        except (OSError, asyncio.TimeoutError):
+            logging.warning('Member resolver cleanup failed, will retry')
+            return False
+        finally:
+            async with self.lock:
+                if self.active.get(key) is entry:
+                    entry['failed'] = True
+                    entry['last'] = time.monotonic()
+                    del entry['retiring']
+
+    def free_slot(self):
+        # Share pending evictions instead of stopping one resolver per waiter.
+        pending = [r['retiring'] for r in self.active.values() if 'retiring' in r]
+        if pending:
+            return pending
+        oldest = min(((r['last'], k) for k, r in self.active.items()
+                      if not r['users'] and r['ready'].done()), default=None)
+        if not oldest or time.monotonic() - oldest[0] < 15:
+            raise OSError('At capacity')
+        return [self.schedule_stop(oldest[1])]
 
     async def cleanup(self):
+        # On shutdown the request and reaper tasks have left. Join their
+        # shielded work before doing a final inventory.
+        await asyncio.gather(*(r['retiring'] for r in self.active.values() if 'retiring' in r))
         status, names = await docker('ps', '-a', '--filter', 'label=' + LABEL, '--format', '{{.Names}}')
         if status:
             raise OSError('Cannot inventory resolvers')
@@ -130,35 +172,47 @@ class Runtime:
             except (OSError, asyncio.TimeoutError, asyncio.CancelledError):
                 # A detached run may succeed even when its response is lost.
                 # Finish retiring this launch before another can use its name.
+                entry = self.active.get(key)
+                if entry and entry['ready'] is asyncio.current_task():
+                    entry['failed'] = True
                 await self.retire(key, uncertain=True)
                 if self.active.get(key, {}).get('ready') is asyncio.current_task():
                     self.active.pop(key)
                 raise
 
     async def acquire(self, key):
-        async with self.lock:
-            if self.stopping or not ID.fullmatch(key):
-                raise OSError('Invalid resolver request')
-            bridge = RUNTIME / 'work' / key
-            path = bridge / 'resolver.sock'
-            entry = self.active.get(key)
-            if entry and entry['failed'] and not entry['users']:
-                await self.stop(key)
-                entry = None
-            if not entry:
-                if len(self.active) >= MAX_ACTIVE:
-                    idle = [(r['last'], k) for k, r in self.active.items() if not r['users'] and r['ready'].done()]
-                    if not idle or time.monotonic() - min(idle)[0] < 15:
-                        raise OSError('At capacity')
-                    await self.stop(min(idle)[1])
-                # Reserve capacity before starting Docker. Requests for this
-                # account share its launch, other accounts can proceed in parallel.
-                entry = {'ready': asyncio.create_task(self.launch(key, bridge)),
-                         'users': 0, 'last': time.monotonic(), 'failed': False}
-                # A launch can finish after every caller has disconnected.
-                entry['ready'].add_done_callback(lambda task: None if task.cancelled() else task.exception())
-                self.active[key] = entry
-            entry['users'] += 1
+        if not ID.fullmatch(key):
+            raise OSError('Invalid resolver request')
+        bridge = RUNTIME / 'work' / key
+        path = bridge / 'resolver.sock'
+        while True:
+            async with self.lock:
+                if self.stopping:
+                    raise OSError('Resolver shutting down')
+                entry = self.active.get(key)
+                if entry and ('retiring' in entry or entry['failed']):
+                    if entry['users'] or not entry['ready'].done():
+                        raise OSError('Resolver unavailable')
+                    pending = [self.schedule_stop(key)]
+                elif not entry and len(self.active) >= MAX_ACTIVE:
+                    pending = self.free_slot()
+                else:
+                    if not entry:
+                        entry = {'ready': asyncio.create_task(self.launch(key, bridge)),
+                                 'users': 0, 'last': time.monotonic(), 'failed': False}
+                        # A launch can finish after every caller has disconnected.
+                        entry['ready'].add_done_callback(lambda task: None if task.cancelled() else task.exception())
+                        self.active[key] = entry
+                    entry['users'] += 1
+                    break
+            # A slow stop must not hide a slot that already became available.
+            # asyncio.wait also leaves shared stops running if we disconnect.
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                if any(task.result() for task in done):
+                    break
+            else:
+                raise OSError('Resolver cleanup pending')
         try:
             await asyncio.shield(entry['ready'])
             if not path.is_socket() or path.is_symlink():
@@ -179,10 +233,11 @@ class Runtime:
         while True:
             await asyncio.sleep(20)
             async with self.lock:
-                for key, entry in list(self.active.items()):
-                    if (not entry['users'] and entry['ready'].done() and
-                            (entry['failed'] or time.monotonic() - entry['last'] >= IDLE_SECONDS)):
-                        await self.stop(key)
+                now = time.monotonic()
+                pending = [self.schedule_stop(key) for key, entry in self.active.items()
+                           if not entry['users'] and entry['ready'].done()
+                           and (entry['failed'] or now - entry['last'] >= IDLE_SECONDS)]
+            await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
     async def accept(self, reader, writer):
         if len(self.requests) >= 128:
