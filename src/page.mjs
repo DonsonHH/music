@@ -31,7 +31,7 @@ function encoding(header){
 // bootstrap. No account, session or private metadata is inserted into HTML.
 export function buildPage(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
-  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css'),read('player.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
+  const html=read('index.html'),css=[read('style.css'),read('discover.css'),read('personal.css'),read('player.css'),read('material.css')].join('\n'),icons=read('icons.js'),app=read('app.js');
   const dependency="import {icon} from './icons.js';";
   const sheet='<link rel="stylesheet" href="/style.css">';
   const entry='<script type="module" src="/app.js"></script>';

@@ -1,0 +1,85 @@
+/* Radius and material palette. Only the chrome and open overlays sample the backdrop. */
+:root{
+  --r-xs:8px;--r-sm:12px;--r-md:16px;--r-lg:22px;--r-xl:28px;--r-pill:9999px;
+  --glint:#ffffff24;--line:#ffffff11;--glass:#15151fb8;--float:#211f30d6;--modal:#201e2eeb;
+  --tile:#ffffff0b;--tile-top:#ffffff17;--tile-rim:inset 0 0 0 1px #ffffff0b;
+  --rim:inset 0 1px 0 #ffffff20,inset 0 -1px 0 #ffffff06;
+  --light-edge:linear-gradient(126deg,#ffffff10,transparent 38%,#ffffff06 85%,#ffffff10);
+  --depth:0 12px 38px #0403144a,0 2px 8px #04031324;--queue-head:#292739f5;
+  --chrome-blur:blur(18px) saturate(145%);--float-blur:blur(30px) saturate(174%);
+}
+body.light{
+  --glint:#ffffffcd;--line:#2e1b5c16;--glass:#f7f6fcbc;--float:#fbfaffd9;--modal:#fcfbfff2;
+  --tile:#ffffff77;--tile-top:#ffffffe0;--tile-rim:inset 0 0 0 1px #5a4b8614;
+  --rim:inset 0 1px 0 white,0 0 0 1px #2f175915;
+  --light-edge:linear-gradient(128deg,#ffffff7a,#ffffff05 45%,#ffffff56);
+  --depth:0 12px 38px #36225b1c,0 2px 8px #36225b0c;--queue-head:#faf9fffa;
+}
+body{isolation:isolate}
+#ambience,#ambience i{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#ambience{z-index:-1;background:radial-gradient(ellipse at 15% 0%,#8662d11c,transparent 58%),radial-gradient(ellipse at 98% 100%,#4272d518,transparent 50%)}
+#ambience i{background:radial-gradient(ellipse at 6% 40%,var(--a),transparent 64%),radial-gradient(ellipse at 92% 34%,var(--b),transparent 61%);opacity:0;transition:opacity .85s cubic-bezier(.25,.72,.24,1)}
+#ambience i.lit{opacity:calc(.16 * var(--glow))}
+.light #ambience i.lit{opacity:calc(.105 * var(--glow))}
+#rail,header{background:linear-gradient(160deg,#ffffff05,transparent 70%),var(--glass);-webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur)}
+#rail{box-shadow:inset -1px 0 #ffffff05}
+header{border-bottom:1px solid var(--line)}
+#search{background:var(--tile);box-shadow:inset 0 1px 2px #0d08200a;transition:border-color .18s,box-shadow .18s}
+#search:focus-within{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent)}
+.navrow.selected{background:linear-gradient(108deg,#ad84ff24,#9b75ec12),var(--tile);box-shadow:var(--tile-rim);color:var(--accent)}
+#playlistNav .firstList{color:var(--muted);width:100%;height:42px;border-radius:var(--r-sm);border:1px dashed var(--glint);font-size:13px}
+.light #playlistNav .firstList{border-color:#625e8038}
+#playlistNav .firstList:hover{color:var(--accent);background:var(--tile)}
+#browsePicker,#queue,#qualityMenu,#notice,body:not(.immersive) #player{
+  background:var(--light-edge),var(--float);border-color:var(--glint);box-shadow:var(--rim),var(--depth);
+  -webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur)
+}
+#qualityMenu,.qualityBadge,.prefLevel{font-variant-numeric:tabular-nums}
+#queue .heading{box-shadow:inset 0 -1px var(--line)}
+#controls .mainPlay{background:linear-gradient(155deg,#fff5,#fff0 76%),#e2d6ff;color:#211836;box-shadow:inset 0 1px white,0 2px 10px #10092b30}
+.light:not(.immersive) #controls .mainPlay{color:#fff;background:linear-gradient(140deg,#9673ea,#7044c4);box-shadow:0 3px 10px #5027a332,inset 0 1px #fff6}
+.immersive #controls .mainPlay{color:#201c2d;background:#fff;box-shadow:0 4px 16px #08061622}
+#controls .mainPlay svg{width:24px;height:24px}
+#player .mainPlay:focus-visible{outline-color:var(--accent)}
+#controls .mainPlay[aria-label="播放"] svg{translate:1px}
+@media(hover:hover) and (pointer:fine){
+  #player #controls .mainPlay:hover:not(:disabled){background:#f0eaff;color:#261943}
+}
+#modal{background:var(--light-edge),var(--modal);border-color:var(--glint);box-shadow:var(--rim),var(--depth);-webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur)}
+#modal::backdrop{background:linear-gradient(165deg,#09071854,#06051694);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.prefRow select,.prefLevel{background:var(--tile-top);border-color:var(--line)}
+.prefRow select{appearance:none;padding-right:30px;text-align:left;
+  background:linear-gradient(45deg,transparent 48%,currentColor 50% 68%,transparent 70%) right 16px center / 6px 6px no-repeat,
+    linear-gradient(-45deg,transparent 48%,currentColor 50% 68%,transparent 70%) right 12px center / 6px 6px no-repeat,var(--tile-top)}
+select option{color:var(--font);background-color:var(--side)}
+.browseWait.loadingCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:0}
+.loadingCards i{height:clamp(69px,6.3vw,92px);border-radius:var(--r-md);background:linear-gradient(110deg,var(--tile),var(--tile-top) 48%,var(--tile));animation:breathe 1.4s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:.52}to{opacity:1}}
+.track:hover{background:var(--tile);box-shadow:inset 0 1px #ffffff08}
+@media(max-width:970px){
+  #rail{background:var(--light-edge),var(--modal)}
+}
+@media(max-width:759px){
+  body:not(.immersive) #controls .mainPlay{height:36px;width:36px}
+  body:not(.immersive) #controls .mainPlay svg{width:21px;height:21px}
+  .browseWait.loadingCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .loadingCards i:nth-child(n+5){display:none}
+}
+@media(max-width:379px){
+  body:not(.immersive) #controls .mainPlay{height:32px;width:32px}
+  body:not(.immersive) #tools{gap:6px}
+  #player :is(.ic,.qualityBadge):focus-visible{outline-offset:0}
+  #player .qualityBadge:focus-visible{outline-offset:-2px}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  body,body.light{--float:var(--side);--glass:var(--bg);--modal:var(--side)}
+}
+body.still{--float:var(--side);--glass:var(--bg);--modal:var(--side);--chrome-blur:none;--float-blur:none}
+.still *,.still *::before,.still *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.still #ambience{display:none}
+.still #modal::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  body,body.light{--float:var(--side);--glass:var(--bg);--modal:var(--side);--chrome-blur:none;--float-blur:none}
+  #ambience{display:none}
+  #modal::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}
+}

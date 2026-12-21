@@ -57,7 +57,7 @@ function manualAuth(source){
     <button class="pill primary">保存授权</button></form>`);
 }
 function bindingChanged(){
-  coverQueue.reset();discoveryReset();
+  coverQueue.reset();discoveryReset();tintPlayer(null);
   if(current?.id.startsWith('s-')){
     stopMedia();
     if(!$('stage').hidden)stage(false);
