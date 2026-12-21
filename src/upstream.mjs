@@ -143,8 +143,9 @@ export function providerCover(value,source,signatures){
   if(expires>Date.now()){
     signatures.delete(image);
     if(signatures.size>=512)signatures.delete(signatures.keys().next().value);
-    // A one-field join can still be a V8 slice of the entire HTML page.
-    const queryString=structuredClone('?'+fields.join('&'));
+    // A single field may still reference the entire HTML page. Node 24 can
+    // return that same string from structuredClone, so copy the approved bytes.
+    const queryString=Buffer.from('?'+fields.join('&'),'utf8').toString('utf8');
     signatures.set(image,{query:queryString,expires});
   }
   return image;
