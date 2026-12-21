@@ -1,6 +1,14 @@
 // Groups are a private, in-memory index over actual library handles. A saved
 // track, a queue slot and a download always resolve to one concrete recording.
 const recordingGroups=new Map(),lyricChoices=new Map();
+const basePreview=new WeakMap();
+function applyAvailability(track,variant){
+  if(typeof variant.bound==='boolean')track.bound=variant.bound;
+  if(typeof variant.preview==='boolean'){
+    if(!basePreview.has(track))basePreview.set(track,!!track.preview);
+    track.preview=variant.preview;
+  }
+}
 let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='';
 function groupFor(id){
   if(!owner)return [];
@@ -14,10 +22,8 @@ function registerGroup(items){
   for(const t of items){
     if(!t?.id||ids.includes(t.id))continue;
     const saved=get(t.id);
-    if(saved?.saved){
-      if(typeof t.bound==='boolean')saved.bound=t.bound;
-      if(typeof t.preview==='boolean')saved.preview=t.preview;
-    }else db.set(t.id,t);
+    if(saved?.saved)applyAvailability(saved,t);
+    else db.set(t.id,t);
     const prior=recordingGroups.get(t.id);
     if(prior)for(const id of prior.ids)if(recordingGroups.get(id)===prior)recordingGroups.delete(id);
     ids.push(t.id);
@@ -74,8 +80,12 @@ function closeSource(focus=false,immediate=false){
   }
 }
 function resetSources(){
+  cancelHandover();
   closeSource(false,true);recordingGroups.clear();lyricChoices.clear();
-  for(const track of db.values())delete track.bound;
+  for(const track of db.values()){
+    delete track.bound;
+    if(basePreview.has(track)){track.preview=basePreview.get(track);basePreview.delete(track)}
+  }
   displayedLyric=lockedRecording='';sourceReturn=null;
   paintLyricSource();
 }
@@ -126,7 +136,10 @@ async function matchSources(state,retry=false){
   try{
     const data=await request('explore?'+args,undefined,false,task.signal);
     if(task.signal.aborted||!owner||leaving||state!==sourceSheet)return;
-    if(data.tracks.length)registerGroup([get(state.id),...data.tracks]);
+    if(data.tracks.length){
+      const items=[get(state.id),...data.tracks];
+      registerGroup(items);discovery.extendRecording(state.id,items);
+    }
     drawSourceSheet(data.tracks.length?'':data.warnings?.[0]||'未找到其他匹配版本');
   }catch(error){
     if(state===sourceSheet&&!task.signal.aborted)drawSourceSheet(error.message||'暂时无法匹配');
@@ -172,17 +185,22 @@ function replaceRecording(from,to){
   return ids;
 }
 function switchRecording(state,id){
+  cancelHandover();
   const playing=current&&groupFor(state.id).some(t=>t.id===current.id);
   const from=playing?current.id:state.id;
   const idle=!audio.getAttribute('src');
   if(!playing||idle&&state.fromRow){
     discovery.selectRecording(state.id,id);
-    play(id,visible.length?visible.map(t=>t.id===from?id:t.id):[id],{manualSource:true});
+    play(id,visible.length?visible.map(t=>t.id===from?id:t.id):[id],{manualSource:true,fresh:true});
     return;
   }
   if(id===current.id&&!audio.error&&(!playingDetails||playingDetails.source===current.source)){
+    if(idle)lockedRecording=id;
     discovery.selectRecording(state.id,id);
     return;
+  }
+  if(!idle&&id!==current.id&&!audio.paused&&wantPlayback&&!audio.error&&audio.readyState>=2){
+    return prepareRecording(from,id);
   }
   setLyricChoice(id,lyricChoices.get(from));
   if(idle){
@@ -194,8 +212,87 @@ function switchRecording(state,id){
   const wasPlayable=!audio.error&&audio.readyState>=2;
   const rollback=wasPlayable?{id:from,lock:lockedRecording}:sourceReturn;
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
-  play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,
+  play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,fresh:true,
     rollback:rollback?.id===id?null:rollback});
+}
+// A switch requested during playback may prepare exactly one silent candidate.
+// The live stream stays in control until the new decoder is running in sync.
+let handover;
+function cancelHandover(){handover?.cancel()}
+function prepareRecording(from,id){
+  const candidate=new Audio(),track=get(id),params=retryQuery(mediaQuery(track,true),'manual');
+  const key=playKey,src='/api/audio/'+id+params;
+  let repair=0,started=false,granted=false;
+  const valid=()=>handover?.cancel===cancel&&key===playKey&&current?.id===from&&!leaving;
+  function release(){
+    clearTimeout(timeout);
+    candidate.onloadedmetadata=candidate.onplaying=candidate.onseeked=candidate.onerror=null;
+    if(handover?.cancel===cancel)handover=null;
+  }
+  function cancel(){
+    if(audio===candidate)return;
+    if(handover?.cancel===cancel)coverQueue.resume();
+    release();candidate.pause();candidate.removeAttribute('src');candidate.load();
+  }
+  function fail(){
+    if(valid())toast('所选音源暂不可用，继续使用原音源');
+    cancel();
+  }
+  function align(){
+    if(!valid()||!get(id))return cancel();
+    if(candidate.seeking||candidate.readyState<1)return;
+    const target=playbackPosition();
+    if(owner&&prefs.short&&candidate.duration>0&&candidate.duration<60)return fail();
+    if(Number.isFinite(candidate.duration)&&target>=candidate.duration-.05)return fail();
+    if(Math.abs(candidate.currentTime-target)>.24){
+      if(++repair>3)return fail();
+      candidate.currentTime=target;
+      return;
+    }
+    if(!started||candidate.readyState<2)return;
+    const paused=!wantPlayback||audio.paused;
+    if(paused)candidate.pause();
+    release();
+    setLyricChoice(id,lyricChoices.get(from));
+    play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,prepared:{audio:candidate,query:params}});
+  }
+  function start(url){
+    candidate.src=url;
+    candidate.play().catch(e=>{if(valid()&&e.name==='NotAllowedError')fail()});
+  }
+  const timeout=setTimeout(fail,14500);
+  handover={cancel};
+  candidate.crossOrigin='use-credentials';candidate.muted=true;
+  candidate.onloadedmetadata=candidate.onseeked=align;
+  candidate.onplaying=()=>{started=true;align()};
+  candidate.onerror=async()=>{
+    if(!valid())return cancel();
+    if(!granted&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent)){
+      granted=true;
+      try{
+        const {grant}=await request('delegate'+params,{id});
+        if(!valid())return;
+        start(src+'&grant='+grant);return;
+      }catch{}
+    }
+    fail();
+  };
+  coverQueue.pause();
+  toast('正在切换到'+sources[track.source]);
+  start(src);
+}
+function adoptRendition(next){
+  const last=audio;
+  for(const key of ['onseeked','onloadedmetadata','onloadeddata','ontimeupdate','ondurationchange','onpause','onplay','onplaying','onended','onerror']){
+    next[key]=last[key];last[key]=null;
+  }
+  last.pause();
+  next.id='audio';next.volume=last.volume;next.muted=last.muted;
+  last.replaceWith(next);audio=next;
+  last.removeAttribute('src');last.load();
+  lastPosition=next.currentTime;
+  document.body.classList.toggle('playing',!next.paused);
+  coverQueue.resume();
 }
 function restoreRecording(){
   const target=sourceReturn;
@@ -214,18 +311,14 @@ function setLyricChoice(song,id){
   }
 }
 function chooseLyrics(song,id){
-  const previous=lyricChoices.get(song);
+  if(current?.id===song&&(isShown(stageUI)||prefs.dockLyrics))return loadLyrics(true,{id});
   setLyricChoice(song,id);
-  if(current?.id===song){
-    paintLyricSource();
-    if(isShown(stageUI)||prefs.dockLyrics)return loadLyrics(true,{previous});
-  }
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }
 // Try the current stream first. A timed result outranks plain lyrics. Never
 // search for private audio automatically or leave a chain of pending requests.
-async function findLyrics(track,signal){
-  const pinned=lyricChoices.get(track.id);
+async function findLyrics(track,signal,selection){
+  const pinned=selection?(selection.id==='auto'?'':selection.id):lyricChoices.get(track.id);
   const fallback=owner?groupFor(track.id).filter(t=>t.id!==track.id).slice(0,3):[];
   const order=pinned?[get(pinned)]:[track,...fallback];
   const deadline=Date.now()+11000;

@@ -1,4 +1,4 @@
-// Both views keep the same audio element, queue and transport controls.
+// Opening or closing either view keeps the live audio, queue and transport controls.
 const compactStage=matchMedia('(max-width: 759px) and (orientation: portrait), (max-width: 519px)');
 const stageUI=$('stage'),sleeve=$('sleeve'),wash=$('artWash');
 let edgeDrag=null,pull=null;
@@ -149,7 +149,7 @@ function edgeKey(e){
 }
 function seekElapsed(seconds){
   scrollUntil=0;
-  if(!audio.getAttribute('src'))play(current.id,null,{position:seconds,keepQuality:true});
+  if(!audio.getAttribute('src'))playFromHere(seconds);
   else requestSeek(seconds);
   progress();
 }

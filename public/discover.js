@@ -262,7 +262,7 @@ const discovery=(()=>{
       const chosen=e.choices.get(t.id);
       return get(chosen&&t.variants?.some(v=>v.id===chosen)?chosen:t.id);
     }).filter(Boolean);
-    return [...new Map([...local.filter(t=>!represented.has(t.id)),...online].map(t=>[t.id,t])).values()];
+    return [...new Map([...local.filter(t=>!represented.has(t.id)&&allowedTrack(t,prefs)),...online].map(t=>[t.id,t])).values()];
   }
   function titleOf(e){return e.item?.title||e.result?.title||sections[e.params.op]||'分享歌单'}
   function top(e){
@@ -311,6 +311,11 @@ const discovery=(()=>{
       input.setAttribute('aria-label','选择'+(get(row.dataset.track)?.title||'曲目'));
       input.checked=e.selected.has(row.dataset.track);row.prepend(input);
     }
+  }
+  function extendRecording(id,items){
+    if(!aggregate(active)||prefs.merge===false)return;
+    const row=active.result?.tracks.find(t=>t.id===id||t.variants?.some(v=>v.id===id));
+    if(row)row.variants=items;
   }
   function selectRecording(from,to){
     const e=active;
@@ -491,7 +496,7 @@ const discovery=(()=>{
     if(!row)return;
     event.stopPropagation();row.querySelector('input[data-track-select]')?.click();
   });
-  return {nav,search,action,render,stop,selectRecording};
+  return {nav,search,action,render,stop,selectRecording,extendRecording};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

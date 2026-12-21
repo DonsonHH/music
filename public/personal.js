@@ -67,7 +67,7 @@ function bindingChanged(){
     clearLyrics();
     if(isShown(stageUI)||prefs.dockLyrics)loadLyrics();
   }
-  if(view==='home'||view.startsWith('browse:'))render();
+  if(view!=='settings')render();
 }
 async function submitPersonal(form,data){
   if(form.id==='register'||form.id==='login'){

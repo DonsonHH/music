@@ -180,7 +180,7 @@ const coverQueue=(()=>{
     }
   });
   watch.observe(document.body,{subtree:true,childList:true});
-  for(const event of ['loadeddata','playing','error'])audio.addEventListener(event,resume);
+  for(const event of ['loadeddata','playing','error'])document.addEventListener(event,e=>{if(e.target===audio)resume()},true);
   document.addEventListener('visibilitychange',schedule);
-  return {pause,reset};
+  return {pause,reset,resume};
 })();

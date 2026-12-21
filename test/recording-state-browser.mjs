@@ -24,15 +24,118 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-const provider=await serve(createServer((req,res)=>{
+let gate,handoff;
+const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end('{}');
- if(u.pathname.endsWith('/lyric'))return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
- if(u.pathname.endsWith('/download'))return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+ if(u.pathname.endsWith('/lyric')){
+   if(gate&&source==='netease'){gate.started.resolve();await gate.hold.promise}
+   if(gate&&source==='qq')return res.end('');
+   return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
+ }
+ if(u.pathname.endsWith('/download')){
+   if(handoff&&source==='qq'){
+     const h=handoff;h.started.resolve();await h.release.promise;
+     if(h.fail)return res.writeHead(502).end();
+   }
+   return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+ }
  res.writeHead(404).end();
 }));
 const base=await serve(buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+ async interrupt({page,audio,click,search,pick}){
+   await search('切换中');await pick('soda');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
+   for(const action of ['fail','pause','next','rebind']){
+     if(action==='rebind'){await click('main .sourceChip');await click('[data-audio-source=soda]')}
+     await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&!a.seeking&&a.readyState>=2&&a.currentTime>.1});
+     const previous=await audio.evaluate(a=>({time:a.currentTime,src:a.src}));
+     const job=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:action==='fail'};
+     try{
+       await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+       await click('#sourcePicker [data-audio-source=qq]');
+       await Promise.race([job.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing handover request '+action)),13000).unref())]);
+       if(action==='pause'){
+         await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
+         previous.pauseAt=await audio.evaluate(a=>a.currentTime);
+       }
+       if(action==='next')await click('[data-do=next]');
+       if(action==='rebind')await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange',newValue:'updated'})));
+       job.release.resolve();
+       if(action==='fail'){
+         await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('继续使用原音源'));
+         assert(await audio.evaluate((a,p)=>!a.paused&&a.src===p.src&&a.currentTime>=p.time,previous));
+       }else if(action==='pause'){
+         await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&a.src.includes('/s-b?')&&!a.seeking});
+         const landed=await audio.evaluate(a=>a.currentTime);
+         assert(Math.abs(landed-previous.pauseAt)<.5,JSON.stringify({pauseAt:previous.pauseAt,landed}));
+         await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
+         await pick('soda');await page.waitForFunction(()=>document.querySelector('audio').src.includes('/s-a?'));
+       }else if(action==='next'){
+         await page.waitForTimeout(300);
+         assert(!await audio.evaluate(a=>a.src.includes('/s-b?')),'a cancelled candidate cannot replace the next song');
+       }else{
+         await page.waitForTimeout(300);
+         assert.equal(await audio.getAttribute('src'),null);
+         assert.equal(await page.locator('.sourceChip').count(),0);
+         assert(await page.locator('#sourcePicker').isHidden());
+       }
+     }finally{job.release.resolve();handoff=null}
+   }
+ },
+ async expand({page,click}){
+   await page.fill('#query','新候选');await page.press('#query','Enter');
+   await page.waitForSelector('main [data-track=s-a]');
+   await click('main [data-do="more:s-a"]');await click('dialog [data-source-mode=audio]');
+   await click('#sourcePicker [data-audio-source=qq]');
+   assert.equal(await page.locator('main .track').first().getAttribute('data-track'),'s-b','a new match must be the selected row');
+   await click('[data-do="browse:select"]');
+   assert.equal(await page.locator('input[data-track-select]').first().getAttribute('data-track-select'),'s-b');
+ },
+ async rebind({page,click,search}){
+   await search('受限');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
+   await page.waitForSelector('main .sourceChip');
+   await click('#nav [data-view=library]');
+   const saved=page.locator('main .track[data-track=s-a]');
+   await saved.locator('.previewTag').waitFor();
+   await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange',newValue:'updated'})));
+   assert.equal(await saved.locator('.previewTag').count(),0,'a new binding must not reuse the prior preview projection');
+   await saved.locator('[data-do^="more:"]').click();
+   assert.equal(await page.locator('dialog [data-do^="download:"]').count(),1);
+ },
+ async entry({page,click,audio}){
+   for(const method of ['timeline','line','edge']){
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+     const prior=await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-audio-source');
+     const next=prior==='soda'?'qq':'soda';
+     await click('[data-audio-source='+next+']');
+     assert.equal(await audio.getAttribute('src'),null);
+     if(method==='timeline')await page.locator('#seek').evaluate(e=>{e.value='360';e.dispatchEvent(new Event('input'))});
+     else{
+       await click('#now .open');await page.waitForSelector('#verses button');
+       if(method==='line')await click('#verses button:nth-child(2)');
+       else{await page.locator('.edgeSeek').focus();await page.keyboard.press('ArrowRight')}
+     }
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>3);
+     const target=await audio.evaluate(a=>new URL(a.src).searchParams.get('fallback'));
+     assert.equal(target,'0',method+' must request the selected source');
+     await page.reload({waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('#browseHome');
+   }
+ },
+ async rapidLyrics({page,click,search,pick}){
+   await search('快速切换');await pick('soda');await click('#now .open');
+   await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('soda'));
+   gate={started:Promise.withResolvers(),hold:Promise.withResolvers()};
+   try{
+     await click('#lyricSource');await click('[data-lyric-source=netease]');
+     await Promise.race([gate.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing delayed request')),7000).unref())]);
+     await click('#lyricSource');await click('[data-lyric-source=qq]');
+     await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('暂无歌词'));
+     await click('#lyricSource');
+     assert.equal(await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-lyric-source'),'auto','a cancelled request must not become the selected lyric');
+   }finally{gate.hold.resolve();gate=null}
+ },
  async idle({click,page,audio}){
    await click('#nav [data-view=library]');await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
    await click('#sourcePicker [data-audio-source=qq]');
@@ -111,14 +214,16 @@ async function run(name,test){
    await page.route('**/api/explore?*',async route=>{
      const p=new URL(route.request().url()).searchParams;
      const reply={items:[],tracks:[],warnings:[]};
-     if(p.get('op')==='match'){await new Promise(done=>setTimeout(done,120));reply.tracks=[b,c]}
+     if(p.get('op')==='match'){await new Promise(done=>setTimeout(done,120));reply.tracks=[a,b,c].filter(t=>t.id!==p.get('id'))}
      if(p.get('op')==='search'){
        let variants=[a,b,c];
+       if(p.get('q')==='新候选')variants=[a];
        if(p.get('q')==='受限')variants=p.get('short')==='1'?[b,c]:[b,{...a,preview:true}];
        if(p.get('q')==='重试'){
          if(p.has('retry'))variants=[a];else reply.warnings=['部分来源暂不可用'];
        }
        reply.tracks=[{...variants[0],variants}];
+       if(p.get('q')==='切换中')reply.tracks.push({...other,variants:[other]});
      }
      return route.fulfill({json:reply});
    });
@@ -129,6 +234,6 @@ async function run(name,test){
  finally{await page.close()}
 }
 try{
- for(const [name,fn] of Object.entries(scenarios))await run(name,fn);
+ for(const [name,fn] of Object.entries(scenarios))if(!process.env.CASES||process.env.CASES.split(',').includes(name))await run(name,fn);
  assert.deepEqual(failures,[]);
 }finally{await browser.close();for(const s of servers){s.closeAllConnections();s.close()}await rm(folder,{force:true,recursive:true})}

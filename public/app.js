@@ -1,5 +1,6 @@
 import {icon} from './icons.js';
-const $=id=>document.getElementById(id),audio=$('audio'),modal=$('modal');
+const $=id=>document.getElementById(id),modal=$('modal');
+let audio=$('audio');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
 const artworkURL=path=>artworkURLs[path]||path;
@@ -124,7 +125,7 @@ async function refresh(initial){
   for(const t of [...(data.recent||[]),...library])db.set(t.id,t);
   if(owner)for(const t of library){
     const variant=recordingGroups.get(t.id)?.items.find(v=>v.id===t.id);
-    if(variant){t.preview=!!variant.preview;t.bound=!!variant.bound}
+    if(variant)applyAvailability(t,variant);
   }
   likes=owner?data.likes:read('likes',[]).filter(id=>library.some(t=>t.id===id));
   lists=owner?data.lists:read('lists',[]);
@@ -391,13 +392,15 @@ function restoreQuality(){
   updateStream();
   return true;
 }
-function setRetry(mode){
-  const params=new URLSearchParams(playParams);
+function retryQuery(query,mode){
+  const params=new URLSearchParams(query);
   if(mode==='manual')params.set('retryId',crypto.getRandomValues(new Uint32Array(2)).join('-'));
   else params.delete('retryId');
-  params.set('retry',mode);playParams='?'+params;
+  params.set('retry',mode);return '?'+params;
 }
+function setRetry(mode){playParams=retryQuery(playParams,mode)}
 function stopMedia(){
+  cancelHandover();
   sourceReturn=null;lockedRecording='';
   clearLyrics();
   playKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';previousQuality='';
@@ -407,10 +410,11 @@ function stopMedia(){
 }
 function play(id,group,opts={}){
   if(!get(id))return;
+  cancelHandover();
   if(sourceSheet)closeSource(false,true);
   lockedRecording=opts.manualSource?id:'';
   sourceReturn=opts.rollback||null;
-  const hasTimeline=verses.length&&(current?.id===id&&!audio.getAttribute('src')&&lyricSource===id||
+  const hasTimeline=verses.length&&!lyricAbort&&(current?.id===id&&!audio.getAttribute('src')&&lyricSource===id||
     displayedLyric&&lyricChoices.get(id)===displayedLyric);
   if(hasTimeline)lyricSource=id;else clearLyrics();
   if(current?.id!==id)setSurface($('notice'),false);
@@ -421,11 +425,17 @@ function play(id,group,opts={}){
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality||'';
   if(!opts.keepQuality)temporaryQuality='';
   playParams=mediaQuery(current);resumePosition=opts.position??null;lastPosition=resumePosition||0;
-  if(retry)setRetry('manual');
+  if(opts.prepared)playParams=opts.prepared.query;
+  else if(retry||owner&&id.startsWith('s-')&&opts.manualSource&&opts.fresh)setRetry('manual');
   wantPlayback=!opts.paused;
-  loadRendition('/api/audio/'+id+playParams);
+  if(opts.prepared)adoptRendition(opts.prepared.audio);
+  else loadRendition('/api/audio/'+id+playParams);
   player();syncTrackStates();
   if(!$('stage').hidden)loadLyrics();
+  if(opts.prepared){
+    if(audio.paused)audio.onloadedmetadata();
+    else audio.onplaying();
+  }
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:current.title,artist:current.artist,album:current.album,
       artwork:[{src:new URL(artworkURL(current.cover),location.href).href}]});
@@ -436,10 +446,13 @@ async function startAudio(){
   const key=playKey;
   try{await audio.play()}catch(e){if(key===playKey&&e.name==='NotAllowedError'){wantPlayback=false;toast('请点一下播放按钮继续')}}
 }
+function playFromHere(position){
+  play(current.id,null,{position,keepQuality:true,manualSource:lockedRecording===current.id});
+}
 function toggle(){
   if(!current)return;
-  if(audio.error)return play(current.id,null,{position:playbackPosition(),keepQuality:true,manualSource:lockedRecording===current.id});
-  if(!audio.getAttribute('src'))return play(current.id,null,{keepQuality:true,manualSource:lockedRecording===current.id});
+  if(audio.error)return playFromHere(playbackPosition());
+  if(!audio.getAttribute('src'))return playFromHere();
   if(audio.paused)startAudio();else pauseAudio();
 }
 function adjacent(dir,ended=false){
@@ -522,6 +535,7 @@ async function loadDetails(){
 };
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
+  cancelHandover();
   resumePosition=playbackPosition();
   const attempt=++playKey;
   playingDetails=null;switched=false;clearLyrics();updateStream();
@@ -555,7 +569,7 @@ audio.onerror=async()=>{
   toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
   controlButtons();
 };
-audio.onended=()=>{if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}step(1,true)};
+audio.onended=()=>{cancelHandover();if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}step(1,true)};
 audio.ontimeupdate=()=>{
   if(audio.readyState>=1&&!audio.error&&!audio.seeking&&resumePosition===null)lastPosition=audio.currentTime;
   progress();
@@ -564,7 +578,7 @@ audio.ondurationchange=progress;
 $('seek').oninput=e=>{
   if(!current)return;
   const ratio=e.target.value/1000;paint(e.target);
-  if(!audio.getAttribute('src'))play(current.id);
+  if(!audio.getAttribute('src'))playFromHere();
   if(Number.isFinite(audio.duration))requestSeek(audio.duration*ratio);
   else if(current.duration)requestSeek(current.duration*ratio);
   else {const key=playKey;audio.addEventListener('loadedmetadata',()=>{if(key===playKey)requestSeek(audio.duration*ratio)},{once:true})}
@@ -613,14 +627,14 @@ async function loadLyrics(force=false,selection){
   lyricSource=current.id;lyricAbort=new AbortController();
   const seq=lyricKey,id=current.id;
   if(!retained)$('verses').textContent='…';
-  const found=await findLyrics(current,lyricAbort.signal);
+  const found=await findLyrics(current,lyricAbort.signal,selection);
   if(seq!==lyricKey||id!==current?.id||leaving)return;
   lyricAbort=null;
   if(!found&&selection){
-    setLyricChoice(id,selection.previous);
     paintLyricSource();toast('这个来源暂无歌词');
     if(retained)return;
   }
+  if(found&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
   verses=found?.lines||[];activeLine=-1;scrollUntil=0;
   $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button data-do="line:${i}">${esc(text)}</button>`).join(''):
@@ -871,7 +885,7 @@ async function action(code){
   case 'line':{
     const line=verses[Number(id)];if(!line||!current)break;
     const time=Math.max(0,line.time-prefs.offset);scrollUntil=0;
-    if(!audio.getAttribute('src'))play(current.id,null,{position:time,keepQuality:true});
+    if(!audio.getAttribute('src'))playFromHere(time);
     else{requestSeek(time);if(audio.paused)startAudio()}
     syncLyrics(true);break}
   case 'like':await like(id);break;

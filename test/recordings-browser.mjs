@@ -33,7 +33,7 @@ function card(src,n,title,artist,duration){
     '" data-album="'+albums[n%6]+'" data-duration="'+duration+'" data-cover="'+art+'"></li>';
 }
 const issued=[],media=[],lyrics=[];
-let hold,started;
+let hold,started,waitingAudio;
 const upstream=await serve(createServer(async(req,res)=>{
   const u=new URL(req.url,'http://localhost'),p=u.searchParams,src=p.get('source');
   if(u.pathname==='/music/cookies')return res.end(JSON.stringify({qq:'fixture'}));
@@ -62,6 +62,7 @@ const upstream=await serve(createServer(async(req,res)=>{
   }
   if(u.pathname==='/music/download'){
     media.push(src);
+    if(src==='qq'&&waitingAudio){waitingAudio.started.resolve();await waitingAudio.gate.promise}
     if(src==='kuwo')return res.writeHead(502).end();
     return sendFile(req,res,original,true).catch(()=>res.destroy());
   }
@@ -189,8 +190,17 @@ async function scenario(width){
     await wait(()=>document.querySelector('#lyricSource').textContent.includes('网易云'));
     assert(await audio.evaluate((a,prev)=>a.src===prev.src&&!a.paused&&a.currentTime>=prev.time-.1,before));
     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
-    await click('[data-audio-source=qq]');
+    waitingAudio={started:Promise.withResolvers(),gate:Promise.withResolvers()};
+    const old=await audio.evaluate(a=>({src:a.src,at:a.currentTime}));
+    try{
+      await click('[data-audio-source=qq]');
+      await Promise.race([waitingAudio.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing source switch')),12000).unref())]);
+      await page.waitForTimeout(380);
+      assert(await audio.evaluate((a,prev)=>a.src===prev.src&&!a.paused&&a.currentTime>prev.at+.15,old),'an in-flight handover keeps the previous stream playing');
+    }finally{waitingAudio.gate.resolve();waitingAudio=null}
     await wait(()=>{const a=document.querySelector('audio');return a.currentTime>=26.5&&!a.paused&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('QQ')});
+    assert.equal(await page.locator('audio').count(),1);
+    assert(await audio.evaluate(a=>!a.muted&&a.volume>0));
     assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
     await click('.mainPlay');
     step='late lyric reply';
