@@ -864,9 +864,6 @@ document.addEventListener('click',e=>{
   else if(d.jump)play(d.jump);
   else if(d.do)action(d.do).catch(e=>toast(e.message));
 });
-document.addEventListener('error',e=>{
-  if(e.target.tagName==='IMG'&&e.target.getAttribute('src')?.startsWith('/api/cover/'))e.target.src=artworkURL('/compact/radio.webp');
-},true);
 document.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return;
   if(!$('qualityMenu').hidden&&qualityKey(e))return;
