@@ -304,7 +304,7 @@ function restoreRecording(){
   if(!target||!get(target.id))return false;
   const from=current.id,position=playbackPosition(),paused=!wantPlayback;
   transferLyrics(from,target.id);
-  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock});
+  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock,restoring:true});
   toast('所选音源暂不可用，正在尝试原音源');
   return true;
 }

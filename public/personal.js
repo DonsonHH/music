@@ -58,15 +58,15 @@ function manualAuth(source){
 }
 function bindingChanged(){
   coverRevision++;
-  const onlineLyrics=displayedLyric||lyricChoices.size||lyricAbort,borrowed=recordingGroups.has(current?.id);
+  const onlineLyrics=displayedLyric||lyricChoices.size||lyricAbort;
   resetSources();coverQueue.reset();discoveryReset();tintPlayer(null);
   if(current?.id.startsWith('s-')){
     stopMedia();
     if(!$('stage').hidden)stage(false,false,true);
     player();
-  }else if(current&&(onlineLyrics||borrowed)){
+  }else if(current&&(onlineLyrics||current.source==='local')){
     clearLyrics();
-    if(borrowed){
+    if(current.source==='local'){
       sleeve.replaceChildren();wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
       player();
     }

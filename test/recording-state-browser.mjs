@@ -28,11 +28,14 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff,autoFallback=false;
+let gate,handoff,autoFallback=false,searchCalls=0;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end('{}');
- if(u.pathname.endsWith('/search')&&autoFallback)return res.end('<li class="song-card" data-source="qq" data-id="B" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
+ if(u.pathname.endsWith('/search')&&autoFallback){
+   if(++searchCalls>1)return res.writeHead(502).end();
+   return res.end('<li class="song-card" data-source="qq" data-id="B" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
+ }
  if(u.pathname.endsWith('/lyric')){
    if(gate&&source==='netease'){gate.started.resolve();await gate.hold.promise}
    if(gate&&source==='qq')return res.end('');
@@ -71,8 +74,12 @@ const scenarios={
      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('原音源')||document.querySelector('audio').error);
      assert(await audio.evaluate((a,prior)=>a.src===prior&&!a.error&&!a.paused,prior),'reselecting the failed primary must leave the playing alternative intact');
      await click('.mainPlay');
+     await audio.evaluate(a=>a.currentTime=15);await page.waitForFunction(()=>!document.querySelector('audio').seeking);
      await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');await click('[data-audio-source=soda]');
-     await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.paused&&a.readyState>=2&&a.src.includes('fallback=1')&&!a.error});
+     await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('fallback=1')&&a.paused&&a.readyState>=2&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('QQ')});
+     assert(!new URL(await audio.evaluate(a=>a.src)).searchParams.has('retry'),'recovery must not throw away the prior stream');
+     await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.error&&a.paused&&a.readyState>=2&&Math.abs(a.currentTime-15)<.5});
+     assert.equal(searchCalls,1,'automatic recovery must reuse the original successful match');
      await click('#tools [data-do=queue]');
      assert.equal(await page.locator('#queue .track').first().getAttribute('data-track'),'s-a');
    }finally{autoFallback=false}
@@ -148,6 +155,21 @@ const scenarios={
    assert.equal(await saved.locator('.previewTag').count(),0,'a new binding must not reuse the prior preview projection');
    await saved.locator('[data-do^="more:"]').click();
    assert.equal(await page.locator('dialog [data-do^="download:"]').count(),1);
+ },
+ async lateLike({page,click,search}){
+   await search('新收藏');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
+   const row=page.locator('[data-track=s-new]');
+   await row.locator('.previewTag').waitFor();
+   const delay=Promise.withResolvers(),start=Promise.withResolvers();
+   await page.route('**/api/track',async r=>{
+     start.resolve();await delay.promise;
+     return r.fulfill({json:{ok:true,preview:false}});
+   });
+   await click('[data-do="like:s-new"]');await start.promise;
+   await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange',newValue:'updated'})));
+   delay.resolve();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('已添加'));
+   await click('#nav [data-view=library]');await row.waitFor();
+   assert.equal(await row.locator('.previewTag').count(),0,'a late like uses the saved flag after a binding change');
  },
  async entry({page,click,audio}){
    for(const method of ['timeline','line','edge']){
@@ -276,6 +298,10 @@ async function run(name,test){
          if(p.has('retry'))variants=[a];else reply.warnings=['部分来源暂不可用'];
        }
        reply.tracks=[{...variants[0],variants}];
+       if(p.get('q')==='新收藏'&&p.get('short')==='0'){
+         const item={...a,id:'s-new',title:'新收藏',saved:false,preview:true};
+         reply.tracks=[{...item,variants:[item]}];
+       }
        if(p.get('q')==='切换中')reply.tracks.push({...other,variants:[other]});
      }
      return route.fulfill({json:reply});

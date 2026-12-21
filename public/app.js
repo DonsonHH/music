@@ -425,7 +425,7 @@ function play(id,group,opts={}){
     displayedLyric&&lyricChoices.get(id)===displayedLyric);
   if(hasTimeline)lyricSource=id;else clearLyrics();
   if(current?.id!==id)setSurface($('notice'),false);
-  const retry=owner&&audio.error&&current?.id===id&&id.startsWith('s-');
+  const retry=!opts.restoring&&owner&&audio.error&&current?.id===id&&id.startsWith('s-');
   if(group)queue=[...new Set(group)].filter(x=>db.has(x));
   if(!queue.includes(id))queue.push(id);
   current=get(id);switched=false;failedOnce=false;playKey++;
@@ -722,7 +722,7 @@ async function change(id,action,value){
 const pendingLikes=new Set();
 async function like(id){
   if(pendingLikes.has(id)||!get(id))return;
-  const yes=!likes.includes(id),account=viewer;
+  const yes=!likes.includes(id),account=viewer,revision=coverRevision;
   if(owner){
     pendingLikes.add(id);
     let result;
@@ -731,7 +731,10 @@ async function like(id){
     if(leaving||viewer?.id!==account.id||!get(id))return;
     const track=get(id);
     if(!track.saved){
-      if(typeof result.preview==='boolean')basePreview.set(track,result.preview);
+      if(typeof result.preview==='boolean'){
+        basePreview.set(track,result.preview);
+        if(revision!==coverRevision&&!recordingGroups.has(id))track.preview=result.preview;
+      }
       track.saved=true;
       if(!library.some(t=>t.id===id))library.push(track);
       for(const el of document.querySelectorAll('[data-track="'+CSS.escape(id)+'"] :is(.src,.phoneSource)')){
