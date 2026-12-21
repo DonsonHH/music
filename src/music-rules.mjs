@@ -13,12 +13,19 @@ export const musicSupport=Object.freeze({
 });
 export const previewSource=source=>source==='apple'||source==='spotify';
 const versionWord=/\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐版|加速版|降速版/i;
+const editWord=/\b(?:dj|spee?d[\s‐‑–—-]*up|slowed|nightcore)\b|慢速版/i;
+const editSuffix=/[\s‐‑–—·:|\p{Script=Han}-](?:dj(?:\s*(?:mix|edit|舞曲))?|spee?d[\s‐‑–—-]*up|slowed(?:\s*down)?(?:\s*(?:(?:[+&/]|and)\s*)?reverb)?|nightcore)(?:\s*(?:ver\.?|version|版))?$|慢速版$/iu;
 function alternateVersion(raw){
   const title=String(raw||'').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'').trim();
-  if(!versionWord.test(title))return false;
+  if(!versionWord.test(title)&&!editWord.test(title))return false;
   // "Live Forever" and "Cover Me" can be original titles. Look for version
   // annotations, suffixes and conventional descriptions of concert recordings.
-  for(const match of title.matchAll(/[(【\[]([^)\]】]+)[)\]】]/g))if(versionWord.test(match[1]))return true;
+  // A bare title such as “DJ” or an opening “DJ …” is not an edit label.
+  if(editSuffix.test(title))return true;
+  for(const match of title.matchAll(/[(【\[]([^)\]】]+)[)\]】]/g)){
+    const label=match[1].trim();
+    if(versionWord.test(label)||editSuffix.test(' '+label)||/^dj\b.+(?:mix|edit|版)$/i.test(label))return true;
+  }
   const suffix=title.split(/\s*[-‐‑–—|·:]\s*/).slice(1);
   return suffix.some(part=>versionWord.test(part))||
     /(?:^|\s|[\p{Script=Han}])(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)(?:\s+(?:ver\.?|version))?$|\blive版|(?:现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐|加速|降速)版$|(?:现场|混音|伴奏|翻唱)$|(?:演唱会|现场)\s*(?:live|20\d\d)?$/iu.test(title);

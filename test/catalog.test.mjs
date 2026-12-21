@@ -41,6 +41,20 @@ test('version and short preview filters are independent and keep normal titles a
   assert.equal(allowedTrack({title:'Day',duration:59},{short:false}),true);
   assert.equal(allowedTrack({title:'Day',duration:210,preview:true}),false);
 });
+test('the default version filter hides DJ and tempo edits without treating ordinary opening words as suffixes',()=>{
+  const edits=['夜曲DJ版','夜曲（ＤＪ舞曲版）','Day DJ','Day DJ Mix','Day – DJ Edit','Day [DJ Club Mix]',
+    'Day Sped Up','Day-Sped-Up','Day (Sped Up Version)','Day Speed Up','夜曲Sped Up版',
+    'Day Slowed','Day Slowed Down','Day Slowed + Reverb','Day (Slowed & Reverb)','Day - Slowed/Reverb',
+    'Day Slowed Reverb','夜曲 (DJ阿明版)','Day (DJ Radio Edit)',
+    'Day Nightcore','夜曲加速版','夜曲降速版','夜曲慢速版'];
+  assert.deepEqual(edits.filter(title=>allowedTrack({title,duration:180})),[]);
+  assert.ok(edits.every(title=>allowedTrack({title,duration:180},{clean:false})));
+  for(const title of ['DJ','DJ Got Us Fallin’ In Love','DJ - Play My Song','DJ Snake','Django','DJ舞曲之夜',
+    'Sped Up My Heart','Slowed Down the Clock','Nightcore Dreams','A Slowed Heart','The Adjective',
+    'Dance (feat. DJ Snake)','Dance (with DJ Shadow)','Dance [ft. DJ Snake]','Dance - DJ Snake']){
+    assert.equal(allowedTrack({title,duration:180}),true,title);
+  }
+});
 test('a source search ranks the exact title first, filters previews, preserves only resolver identifiers',async()=>{
   const {calls,stored,explore}=fixture(()=>song('migu','3|2|ZQ','Falling Into You')+
     song('migu','4|2|ZQ','Falling',180,{copyright_id:'a12',content_id:4,format_type:'ZQ',resource_type:'2',url:'hidden',access_token:'hidden'})+
@@ -499,6 +513,43 @@ test('on-demand matching derives a safe query from this profile and only returns
   assert.equal(f.calls.length,n);
   seed.artist='未知歌手';
   assert.deepEqual((await f.explore(select)).tracks,[]);assert.equal(f.calls.length,n);
+});
+test('search and explicit matching keep unknown lengths separate when the same song has incompatible edits',async()=>{
+  const seed={id:'l-a',title:'Lake',artist:'Cora',source:'local',duration:0};
+  const durations={netease:150,qq:230,kugou:0};
+  const f=fixture((_,p)=>{
+    const source=p.get('sources');
+    return Object.hasOwn(durations,source)?song(source,'1','Lake',durations[source]):'没有找到';
+  },{lookup:()=>seed});
+  const groups=await f.explore({q:'Lake'});
+  assert.deepEqual(groups.tracks.map(t=>t.variants.map(v=>v.duration)),[[150],[230],[0]]);
+  const match=async duration=>{
+    seed.duration=duration;
+    const result=await f.explore({op:'match',id:seed.id,priority:'qq'});
+    return result.tracks.map(t=>t.duration);
+  };
+  assert.deepEqual(await match(0),[0]);
+  assert.deepEqual(await match(150),[150]);
+  assert.deepEqual(await match(230),[230]);
+  assert.deepEqual(await match(180),[]);
+  delete durations.kugou;f.catalog.reset();
+  assert.deepEqual(await match(0),[]);
+  durations.qq=154;durations.kugou=0;f.catalog.reset();
+  assert.deepEqual(await match(0),[154,150,0]);
+  assert.deepEqual(await match(152),[154,150,0]);
+  assert.deepEqual(await match(230),[]);
+});
+test('a preferred duration can anchor a known recording without attaching ambiguous unknowns or extending its span',async()=>{
+  const seed={id:'s-a',title:'Lake',artist:'Cora',source:'migu',duration:180};
+  const durations={netease:176,qq:184,kugou:180,kuwo:0};
+  const f=fixture((_,p)=>{
+    const source=p.get('sources');
+    return Object.hasOwn(durations,source)?song(source,'1','Lake',durations[source]):'没有找到';
+  },{lookup:()=>seed});
+  for(const [priority,expected] of [['qq',[184,180]],['netease',[176,180]]]){
+    const result=await f.explore({op:'match',id:seed.id,priority});
+    assert.deepEqual(result.tracks.map(t=>t.duration),expected);
+  }
 });
 test('match honors filtering and prefers a full take without chaining incompatible durations across the seed',async()=>{
   const seed={id:'s-saved',title:'Moon',artist:'A',source:'qq',duration:180};

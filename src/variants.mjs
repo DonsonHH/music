@@ -5,7 +5,7 @@ const compact=value=>value.replace(/[\s\p{P}\p{S}]+/gu,'');
 const separator=/[\/、&×]|(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.|\s+)/i;
 const unknown=new Set(['','未知','未知歌手','未知艺术家','佚名','unknown','unknownartist','unknownsinger','variousartists','群星']);
 const tolerance=4;
-const edition=/(?<![a-z0-9])(?:live|dj|remix|demo|acoustic|instrumental|karaoke|cover|bootleg|rework|mashup|sped[\s-]*up|slowed)(?![a-z0-9])|现场|演唱会|混音|伴奏|纯音乐|翻唱|试唱|清唱|加速版|降速版/g;
+const edition=/(?<![a-z0-9])(?:live|dj|remix|demo|acoustic|instrumental|karaoke|cover|bootleg|rework|mashup|spee?d[\s‐‑–—-]*up|slowed|nightcore)(?![a-z0-9])|现场|演唱会|混音|伴奏|纯音乐|翻唱|试唱|清唱|加速版|降速版|慢速版/g;
 
 function recordingKey(track){
   const artists=[...new Set(fold(track.artist).split(separator).map(compact))].sort();
@@ -44,11 +44,21 @@ export function matchQuery(track){
   return head+' '+artist.slice(0,119-head.length);
 }
 
+function durationProfile(rows){
+  const known=rows.filter(t=>t.duration>0).sort((a,b)=>a.duration-b.duration);
+  const ambiguous=known.length>1&&known.at(-1).duration-known[0].duration>tolerance;
+  return {known,ambiguous};
+}
+
 export function matchingRecordings(seed,tracks,options){
   const key=recordingKey(seed);
   if(!key)return [];
+  const same=tracks.filter(t=>t.id!==seed.id&&t.source!==seed.source&&recordingKey(t)===key);
+  // Check the entire recording before filtering by the seed's duration. A
+  // distant edit still makes an unknown-length candidate unsafe to assign.
+  const {ambiguous}=durationProfile([seed,...same]);
   const distance=t=>t.duration&&seed.duration?Math.abs(t.duration-seed.duration):0;
-  const rows=tracks.filter(t=>t.id!==seed.id&&t.source!==seed.source&&distance(t)<=tolerance&&recordingKey(t)===key);
+  const rows=same.filter(t=>distance(t)<=tolerance&&(!ambiguous||(t.duration>0)===(seed.duration>0)));
   rows.sort((a,b)=>distance(a)-distance(b));
   let min=seed.duration||Infinity,max=seed.duration||0;
   return selectSources(rows,options).filter(t=>{
@@ -70,11 +80,10 @@ export function groupRecordings(tracks,options){
   // a gap of more than four seconds, even if it is the preferred recording.
   const membership=new Map();
   for(const rows of buckets.values()){
-    let start=-Infinity,group,ambiguous=false;
-    const known=rows.filter(t=>t.duration>0).sort((a,b)=>a.duration-b.duration);
+    let start=-Infinity,group;
+    const {known,ambiguous}=durationProfile(rows);
     for(const track of known){
       if(track.duration-start>tolerance){
-        if(group)ambiguous=true;
         start=track.duration;group=[];
       }
       membership.set(track,group);
