@@ -49,10 +49,16 @@ async function sharedSleeve(){
     assert(key);
     const initial=await dock.getAttribute('src');
     assert.match(initial,/^blob:/);
+    // Keep only the dock's live reference and let the five-minute TTL elapse.
+    await page.locator('#account [data-do=preferences]').click();
+    await page.waitForFunction(()=>!document.querySelector('main .rowPlay img'));
+    const advance=()=>page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+301000});
+    await advance();
     for(let i=0;i<2;i++){
       await page.locator('#now .open').click();
       await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
       assert.equal(await page.locator('#sleeve img').getAttribute('src'),initial,'reuse live artwork even if a second provider fetch would fail');
+      await advance();
       await page.locator('[data-do=collapse]').click();
       await page.waitForSelector('#stage',{state:'hidden'});
       await page.waitForFunction(()=>document.querySelector('#now .mini img')?.naturalWidth>0);

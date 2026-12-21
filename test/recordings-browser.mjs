@@ -134,7 +134,16 @@ async function scenario(width){
     await page.locator('audio').evaluate(a=>a.currentTime=27);
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5});
     step='lyrics';
+    await wait(()=>document.querySelector('#now .mini img')?.src.startsWith('blob:'));
+    const dockImage=await page.locator('#now .mini img').getAttribute('src');
+    const attempted=[],primaryPath='/api/cover/'+await row.getAttribute('data-track');
+    const noteImage=r=>{if(new URL(r.url()).pathname===primaryPath)attempted.push(1)};
+    page.on('request',noteImage);
     await click('#now .open');
+    await wait(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+    page.off('request',noteImage);
+    assert.equal(await page.locator('#sleeve img').getAttribute('src'),dockImage);
+    assert.equal(attempted.length,0,'do not probe a failed primary while another provider already supplies the cover');
     await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent==='晚风穿过站台');
     assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
     const audio=page.locator('audio');

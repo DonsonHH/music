@@ -144,6 +144,9 @@ const coverQueue=(()=>{
       const img=entry.target,key=img.dataset.coverUrl;
       if(!key||!img.isConnected){visibility.unobserve(img);continue}
       if(!entry.isIntersecting){
+        // The dock is hidden while the full player uses its image. Keep this
+        // one live reference until the dock changes or the profile is reset.
+        if(img.closest('#now')&&cache.get(key)?.images.has(img))continue;
         release(img);
         waiting.get(key)?.images.delete(img);
         if(waiting.get(key)?.images.size===0){waiting.delete(key);running.get(key)?.abort()}

@@ -7,11 +7,19 @@ const artworkURL=path=>artworkURLs[path]||path;
 let coverRevision=0;
 function picture(t,cls=''){
   const big=cls==='large'||cls==='sleeve';
-  const [cover,...other]=sourceImages(t);
+  const images=sourceImages(t);
+  // Keep the dock's actual artwork, including an allowed secondary cover.
+  // Never borrow an image from another track or an earlier profile.
+  if(owner&&cls==='sleeve'&&images[0].startsWith('/api/cover/')){
+    const shown=$('now').querySelector('.mini img')?.dataset.coverUrl;
+    const key=images.includes(shown)&&coverQueue.reusable(shown)?shown:images.find(coverQueue.reusable);
+    if(key){
+      images.splice(images.indexOf(key),1);images.unshift(key);
+      cls='large';
+    }
+  }
+  const [cover,...other]=images;
   let url=big?cover:cover.replace('/art/','/compact/');
-  // The player and dock use the same full-size provider image. If the
-  // current profile already has the image, reuse its bounded cache entry.
-  if(owner&&cls==='sleeve'&&url.startsWith('/api/cover/')&&coverQueue.reusable(url))cls='large';
   // Firefox can reuse a decoded, same-document image even with no-store.
   // Direct sleeve artwork must change identity when platform access changes.
   if(owner&&cls==='sleeve'&&url.startsWith('/api/cover/'))
