@@ -24,7 +24,8 @@ async function listen(app){
   servers.push(app);app.listen(0,'127.0.0.1');await once(app,'listening');
   return 'http://127.0.0.1:'+app.address().port;
 }
-let link=true;
+let link=true,failAll=false;
+const denied=new Set(['lossless','hires']);
 const source=await listen(createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path==='/music/cookies'){
@@ -33,7 +34,10 @@ const source=await listen(createServer(async(req,res)=>{
   }
   if(path==='/music/lyric')return res.end('[00:00]Opening\n[00:10]First\n[00:24]Second\n[00:32]Third\n[01:00]Bridge');
   if(path==='/music/cover_proxy')return sendFile(req,res,resolve(link?'public/art/evening.webp':'public/art/morning.webp')).catch(()=>res.destroy());
-  if(path==='/music/download')return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+  if(path==='/music/download'){
+    if(failAll||denied.has(new URL(req.url,'http://localhost').searchParams.get('quality')))return res.writeHead(503).end();
+    return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
+  }
   if(path==='/music/user_playlists')return res.end('没有找到');
   res.writeHead(503).end();
 }));
@@ -68,6 +72,44 @@ try{
   await page.locator('[data-pref=offset]').fill('0');assert.equal(await line(),'Second');
   assert(await paused());
   console.log(engine,width,'paused lyrics and offset passed');
+  // Count changes to the selected rendition, not the browser's Range requests.
+  await page.locator('audio').evaluate(a=>{
+    window.tierChanges=[];
+    new MutationObserver(()=>{
+      const tier=new URL(a.src).searchParams.get('quality');
+      if(tier!==window.tierChanges.at(-1))window.tierChanges.push(tier);
+    }).observe(a,{attributes:true,attributeFilter:['src']});
+  });
+  const switchTier=async tier=>{await click('.qualityBadge');await click('[data-do="tier:'+tier+'"]')};
+  const restored=()=>wait(()=>{
+    const a=document.querySelector('audio');
+    return window.tierChanges.at(-1)==='standard'&&a.readyState>=2&&!a.seeking&&!a.error&&
+      document.querySelector('.qualityBadge').title.includes('标准')&&document.querySelector('#now .dockLine').textContent;
+  });
+  await switchTier('lossless');await restored();
+  assert(await paused());assert.equal(await line(),'Second');
+  assert(Math.abs(await page.locator('audio').evaluate(a=>a.currentTime)-27.3)<.6);
+  assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard']);
+  await click('.mainPlay');await wait(()=>!document.querySelector('audio').paused);
+  await switchTier('hires');
+  await wait(()=>window.tierChanges.length>=4);await restored();
+  assert(!await paused());assert(await page.locator('audio').evaluate(a=>a.currentTime>=26.7));
+  assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard','hires','standard']);
+  await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
+  // Force a fresh media URL. Chromium can replay an identical rendition
+  // from its media buffer without hitting the simulated offline source.
+  await click('[data-do="tab:playback"]');
+  await page.locator('[data-pref=priority]').selectOption('netease');
+  failAll=true;
+  await switchTier('lossless');
+  await wait(()=>window.tierChanges.length>=6&&document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
+  assert.deepEqual(await page.evaluate(()=>window.tierChanges.slice(4)),['lossless','standard']);
+  failAll=false;
+  assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
+  await page.reload({waitUntil:'domcontentloaded',timeout:60000});
+  await page.waitForSelector('.preferences');
+  assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
+  console.log(engine,width,'unavailable quality restores the previous tier once, preserving intent and defaults');
   await nav('#playlistNav [data-view=p-all]');
   await page.focus('#query');await page.waitForSelector('#browsePicker');
   const picker=await page.locator('#browsePicker').boundingBox();

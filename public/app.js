@@ -41,7 +41,7 @@ let expiry,leaving=false,afterLogin='';
 function clearSession(){
   if(leaving)return;
   discoveryStop();disposeQR();stopMedia();coverQueue.reset();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
-  audio.onseeked=audio.onloadedmetadata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
+  audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   clearTimeout(expiry);db.clear();library=[];queue=[];results=[];current=null;
@@ -253,7 +253,7 @@ function progress(){
   else if(prefs.dockLyrics)syncLyrics();
 }
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
-let seekRepair,seekRetries=0;
+let seekRepair,seekRetries=0,previousQuality='';
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
   return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
@@ -301,6 +301,19 @@ function retryRendition(src){
   loadRendition(src);
   if(!$('stage').hidden)loadLyrics();
 }
+// Only an in-flight quality change may use this one-shot recovery. Resolve
+// afresh in the current profile, without replaying a grant or manual retry.
+function restoreQuality(){
+  if(!previousQuality)return false;
+  const tier=previousQuality;
+  previousQuality='';
+  temporaryQuality=tier===prefs.quality?'':tier;
+  playParams=mediaQuery(current);delegated=false;failedOnce=false;
+  toast('所选音质暂不可用，正在尝试'+qualityLabels[tier]);
+  retryRendition('/api/audio/'+current.id+playParams);
+  updateStream();
+  return true;
+}
 function setRetry(mode){
   const params=new URLSearchParams(playParams);
   if(mode==='manual')params.set('retryId',crypto.getRandomValues(new Uint32Array(2)).join('-'));
@@ -309,7 +322,7 @@ function setRetry(mode){
 }
 function stopMedia(){
   clearLyrics();
-  playKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';
+  playKey++;delegated=false;resumePosition=null;lastPosition=0;playParams='';previousQuality='';
   pauseAudio();audio.removeAttribute('src');audio.load();playingDetails=null;
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   updateStream();
@@ -322,7 +335,7 @@ function play(id,group,opts={}){
   if(group)queue=[...new Set(group)].filter(x=>db.has(x));
   if(!queue.includes(id))queue.push(id);
   current=get(id);switched=false;failedOnce=false;playKey++;
-  playingDetails=null;delegated=false;
+  playingDetails=null;delegated=false;previousQuality=opts.previousQuality||'';
   if(!opts.keepQuality)temporaryQuality='';
   playParams=mediaQuery(current);resumePosition=opts.position??null;lastPosition=resumePosition||0;
   if(retry)setRetry('manual');
@@ -374,6 +387,7 @@ async function skipSample(){
       retryRendition('/api/audio/'+track.id+playParams);return;
     }catch{if(key!==playKey)return}
   }
+  if(restoreQuality())return;
   stopMedia();toast('已跳过不足 60 秒的试听，可在筛选中调整');
 }
 function shortMedia(){
@@ -388,6 +402,9 @@ audio.onloadedmetadata=()=>{
     loadDetails();
     if(prefs.dockLyrics&&$('stage').hidden&&!lyricSource)loadLyrics();
   }
+};
+audio.onloadeddata=()=>{
+  if(audio.readyState>=2&&!audio.error&&!(owner&&prefs.short&&shortMedia()))previousQuality='';
 };
 audio.onseeked=finishSeek;
 audio.onplay=audio.onpause=()=>{controlButtons();document.body.classList.toggle('playing',!audio.paused)};
@@ -430,7 +447,10 @@ audio.onerror=async()=>{
     try{
       const status=await request('active/'+current.id+playParams);
       if(attempt!==playKey)return;
-      if(status.failed){controlButtons();return toast('暂时没有找到可播放的同名版本，请换一首试试')}
+      if(status.failed){
+        if(restoreQuality())return;
+        controlButtons();return toast('暂时没有找到可播放的同名版本，请换一首试试');
+      }
       failedSource=status.source;
     }catch{if(attempt!==playKey)return}
   }
@@ -448,6 +468,7 @@ audio.onerror=async()=>{
     setRetry(failedSource||current.source);
     retryRendition('/api/audio/'+current.id+playParams);return;
   }
+  if(restoreQuality())return;
   toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
   controlButtons();
 };

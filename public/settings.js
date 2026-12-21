@@ -208,7 +208,8 @@ $('rightPane').addEventListener('scroll',()=>{if($('rightPane').contains(quality
 function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
-  play(current.id,null,{position,paused,keepQuality:true});
+  const prior=audio.readyState>=2&&!audio.error?new URLSearchParams(playParams).get('quality'):previousQuality;
+  play(current.id,null,{position,paused,keepQuality:true,previousQuality:prior!==qualityFor()?prior:''});
 }
 function prefPreview(){
   return `<div class="lyricSample"><span>海风先坐了进来</span><strong>沿着蓝色的弯道</strong><span>把城市留在身后</span></div>`;
