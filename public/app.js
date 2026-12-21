@@ -308,6 +308,7 @@ function restoreQuality(){
   const tier=previousQuality;
   previousQuality='';
   temporaryQuality=tier===prefs.quality?'':tier;
+  if(trackQuality())hideQuality($('qualityMenu').contains(document.activeElement));
   playParams=mediaQuery(current);delegated=false;failedOnce=false;
   toast('所选音质暂不可用，正在尝试'+qualityLabels[tier]);
   retryRendition('/api/audio/'+current.id+playParams);

@@ -24,7 +24,7 @@ async function listen(app){
   servers.push(app);app.listen(0,'127.0.0.1');await once(app,'listening');
   return 'http://127.0.0.1:'+app.address().port;
 }
-let link=true,failAll=false;
+let link=true,failAll=false,holdLossless;
 const denied=new Set(['lossless','hires']);
 const source=await listen(createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -35,7 +35,9 @@ const source=await listen(createServer(async(req,res)=>{
   if(path==='/music/lyric')return res.end('[00:00]Opening\n[00:10]First\n[00:24]Second\n[00:32]Third\n[01:00]Bridge');
   if(path==='/music/cover_proxy')return sendFile(req,res,resolve(link?'public/art/evening.webp':'public/art/morning.webp')).catch(()=>res.destroy());
   if(path==='/music/download'){
-    if(failAll||denied.has(new URL(req.url,'http://localhost').searchParams.get('quality')))return res.writeHead(503).end();
+    const tier=new URL(req.url,'http://localhost').searchParams.get('quality');
+    if(tier==='lossless'&&holdLossless)await holdLossless;
+    if(failAll||denied.has(tier))return res.writeHead(503).end();
     return sendFile(req,res,resolve('starter/audio/evening.mp3'),true).catch(()=>res.destroy());
   }
   if(path==='/music/user_playlists')return res.end('没有找到');
@@ -86,7 +88,18 @@ try{
     return window.tierChanges.at(-1)==='standard'&&a.readyState>=2&&!a.seeking&&!a.error&&
       document.querySelector('.qualityBadge').title.includes('标准')&&document.querySelector('#now .dockLine').textContent;
   });
-  await switchTier('lossless');await restored();
+  let release;
+  holdLossless=new Promise(resolve=>{release=resolve});
+  await switchTier('lossless');
+  await click('.qualityBadge');await page.waitForSelector('#qualityLevel');
+  assert.equal(await page.locator('#qualityTitle').textContent(),'无损');
+  release();holdLossless=null;
+  await restored();
+  assert(await page.locator('#qualityMenu').isHidden(),'the reopened picker must not show the failed tier after recovery');
+  await click('.qualityBadge');
+  assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'1');
+  await page.keyboard.press('Escape');
   assert(await paused());assert.equal(await line(),'Second');
   assert(Math.abs(await page.locator('audio').evaluate(a=>a.currentTime)-27.3)<.6);
   assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard']);
