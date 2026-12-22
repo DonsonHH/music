@@ -83,6 +83,7 @@ async function submitPersonal(form,data){
     if(result.libraryPending)return libraryUnavailable(true);
     await refresh(result.library);
     if(owner&&['accounts','profile'].includes(target))showPreferences(target);
+    if(owner&&!leaving)toast(form.id==='register'?'账号已创建':'已登录',true);
     return;
   }
   if(form.id==='editAccount'){

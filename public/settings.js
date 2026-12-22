@@ -71,9 +71,15 @@ function checkSleep(){
     setSleep('off');pauseAudio();toast('定时已结束');updateSleep();
   }
 }
+const sleepChoices=()=>({off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})});
+const sleepValue=()=>timerEnd===-1?'end':timerEnd?'running':'off';
 function updateSleep(){
   if($('sleepLabel'))$('sleepLabel').textContent=sleepText();
-  if(!timerEnd&&$('sleepSelect'))reflectChoice($('sleepSelect'),'off');
+  const button=$('sleepSelect');
+  if(!button)return;
+  if(openChoice?.anchor===button)closeChoice(true);
+  button.dataset.choices=JSON.stringify(Object.entries(sleepChoices()));
+  reflectChoice(button,sleepValue());
 }
 document.addEventListener('visibilitychange',checkSleep);
 function bitrate(){
@@ -124,7 +130,7 @@ function updateStream(){
     }
   }
 }
-let qualityAnchor=null,qualityControl;
+let qualityAnchor=null,qualityControl,qualityTop;
 const tiers=Object.keys(qualityLabels);
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
 const selectedTier=()=>trackQuality()?qualityFor():prefs.quality;
@@ -178,6 +184,7 @@ function positionQuality(){
   const panel=$('qualityMenu');
   if(panel.hidden||!qualityAnchor?.isConnected)return hideQuality();
   const r=qualityAnchor.getBoundingClientRect();
+  qualityTop=r.top;
   const x=Math.max(10,Math.min(innerWidth-panel.offsetWidth-10,r.left+r.width/2-panel.offsetWidth/2));
   const top=qualityAnchor.closest('#player')?$('player').getBoundingClientRect().top:r.top;
   const above=top>panel.offsetHeight+18;
@@ -262,15 +269,19 @@ function qualityDial(panel,selection){
     if(pointer?.id!==e.pointerId)return;
     if(!cancel)move(e);
     const velocity=pointer.tap!==undefined?undefined:e.timeStamp-pointer.time>80?0:pointer.velocity;
-    pointer=null;
+    const tier=tiers[Math.round(slider.value/100)];
+    pointer=null;slider.step=100;
     animate('width',0);animate('height',0);
     if(cancel)commit(selectedTier(),0);
-    else selectQuality(tiers[Math.round(slider.value/100)],velocity);
+    else selectQuality(tier,velocity);
   }
   slider.onpointerdown=e=>{
     if(pointer||!e.isPrimary||e.button!==0)return;
     e.preventDefault();slider.focus({preventScroll:true});
     slider.setPointerCapture(e.pointerId);
+    // Native increments move one full tier. Captured drags temporarily use
+    // finer preview values, without committing until the pointer releases.
+    slider.step=1;
     const r=slider.getBoundingClientRect(),scale=r.width/width;
     const span=(width-44)*scale,start=r.left+22*scale;
     const dx=e.clientX-start-state.position*span;
@@ -313,7 +324,7 @@ function qualityPopup(){
     <div><strong id="qualityTitle"></strong><small aria-live="polite">${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
     ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
     <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
-    <input id="qualityLevel" type="range" min="0" max="400" step="1" value="${index*100}" aria-label="${mode}"></div>
+    <input id="qualityLevel" type="range" min="0" max="400" step="100" value="${index*100}" aria-label="${mode}"></div>
     <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
       (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
   setSurface(panel,true);
@@ -326,7 +337,9 @@ $('qualityMenu').addEventListener('focusout',e=>{
 });
 window.addEventListener('resize',positionQuality);
 window.addEventListener('blur',()=>hideQuality());
-$('rightPane').addEventListener('scroll',()=>{if($('rightPane').contains(qualityAnchor))hideQuality()},{passive:true});
+$('rightPane').addEventListener('scroll',()=>{
+  if(isShown($('qualityMenu'))&&anchorMoved(qualityAnchor,qualityTop))hideQuality();
+},{passive:true});
 function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
@@ -350,8 +363,7 @@ function preferencePage(){
       ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
       <label class="prefRow"><span>隐藏不足 60 秒的试听</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>`:''}
       <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
-        {off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},
-        timerEnd===-1?'end':timerEnd?'running':'off','id="sleepSelect" data-pref="sleep"')}</div></section>
+        sleepChoices(),sleepValue(),'id="sleepSelect" data-pref="sleep"')}</div></section>
       <p class="prefHint">优先音源用于搜索排序和自动换源。实际音质取决于曲目与账号。</p>`;
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
@@ -377,7 +389,7 @@ function changePref(target){
   if(k==='sleep'){
     if(target.value==='running')return;
     setSleep(target.value.replace(/^m/,''));
-    render();return;
+    updateSleep();return;
   }
   prefs[k]=target.type==='checkbox'?target.checked:target.type==='range'?Number(target.value):target.value;
   save(prefName(),prefs);
@@ -437,8 +449,14 @@ async function refreshAccounts(probe){
       }
       if(probe&&!r.checked)platformError='音质检查暂不可用，已更新平台连接状态。';
     }
-  }catch(e){if(seq===settingsSeq)platformError=e.message}
-  finally{if(seq===settingsSeq){checking=false;paint()}}
+  }catch(e){if(seq===settingsSeq)platformError=e.message||'暂时无法检查授权'}
+  finally{
+    if(seq===settingsSeq){
+      checking=false;paint();
+      if(probe&&!platformError&&view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)
+        confirmAction(document.querySelector('[data-do=refreshAccounts]'),'检查完成');
+    }
+  }
 }
 function disposeQR(){
   const item=qrState;if(!item)return;

@@ -38,6 +38,7 @@ function setSurface(el,open,onClosed,immediate=false){
   }
   if(pending){if(immediate||!canAnimate())pending.finish();return}
   if(!isShown(el))return;
+  clearSurfaceLight(el);
   let timer;
   function cancel(){
     closing.delete(el);clearTimeout(timer);delete el.dataset.closing;
@@ -91,44 +92,52 @@ function glide(el,frames,ms=205){
 // Capture each visible box before changing layout. One spring advances
 // artwork, metadata and text together, including interrupted transitions.
 let sceneMotion;
-function layoutMotion(elements,before){
+function layoutMotion(elements,before,opacity){
+  const previous=sceneMotion?.spring.velocity||0;
   sceneMotion?.stop();
-  for(const el of elements)el.style.removeProperty('transform');
   if(!canAnimate()||!before.length)return;
+  const lyrics=$('verses'),end=Number(getComputedStyle(lyrics).opacity);
   const changes=elements.map((el,i)=>{
     const from=before[i],to=el.getBoundingClientRect();
     if(!from?.width||!to.width||!from.height||!to.height)return;
     return {el,x:from.left-to.left+(from.width-to.width)/2,y:from.top-to.top+(from.height-to.height)/2,
       sx:from.width/to.width-1,sy:from.height/to.height-1};
   }).filter(Boolean);
-  const previous=sceneMotion?.velocity||0;
-  sceneMotion=springMotion(0,1,value=>{
-    const k=1-value;
-    for(const {el,x,y,sx,sy} of changes)
-      el.style.transform='translate3d('+x*k+'px,'+y*k+'px,0) scale('+Math.max(.06,1+sx*k)+','+Math.max(.06,1+sy*k)+')';
-  },{omega:22,zeta:.82,velocity:-Math.min(1.5,previous),done:()=>{
+  const clear=()=>{
     for(const el of elements)el.style.removeProperty('transform');
+    lyrics.style.removeProperty('opacity');lyrics.style.removeProperty('visibility');lyrics.inert=false;
     sceneMotion=null;
-  }});
+  };
+  lyrics.style.visibility='visible';lyrics.inert=!end;
+  const spring=springMotion(0,1,value=>{
+    const k=1-value;
+    lyrics.style.opacity=end+(opacity-end)*k;
+    for(const {el,x,y,sx,sy} of changes){
+      const scale=el===lyrics?'':' scale('+Math.max(.06,1+sx*k)+','+Math.max(.06,1+sy*k)+')';
+      el.style.transform='translate3d('+x*k+'px,'+y*k+'px,0)'+scale;
+    }
+  },{omega:22,zeta:.82,velocity:-Math.min(1.5,previous),done:clear});
+  sceneMotion={spring,stop(){spring.stop();clear()}};
 }
-let selectionMotion;
+const selectionMotions=new Map();
 function moveIndicator(el,from){
   if(!el||!canAnimate()||!from?.width)return;
   const to=el.getBoundingClientRect();
   if(!to.width||Math.abs(to.x-from.x)+Math.abs(to.y-from.y)<1)return;
-  const prior=selectionMotion;
-  const priorBox=prior?.node.isConnected?prior.node.getBoundingClientRect():prior?.rect;
   const nav=el.classList.contains('navrow');
-  if(prior?.nav===nav&&priorBox?.width)from=priorBox;
+  const group=nav?'rail':el.closest('#browsePicker')?'picker':el.closest('.prefTabs')?'preferences':'browse';
+  const prior=selectionMotions.get(group);
+  const priorBox=prior?.node.isConnected?prior.node.getBoundingClientRect():prior?.rect;
+  if(priorBox?.width)from=priorBox;
   prior?.stop();
   const node=document.createElement('i');
   node.className='movingHighlight';node.setAttribute('aria-hidden','true');el.append(node);
-  const dx=from.x-to.x+(from.width-to.width)/2,dy=from.y-to.y+(from.height-to.height)/2;
-  const state={node,nav};
-  selectionMotion=state;
+  const dx=from.x-to.x+(from.width-to.width)/2,dy=nav?from.y-to.y+(from.height-to.height)/2:0;
+  const state={node};
+  selectionMotions.set(group,state);
   const done=()=>{
     trackLens(node,'travel',false);node.remove();
-    if(selectionMotion===state)selectionMotion=null;
+    if(selectionMotions.get(group)===state)selectionMotions.delete(group);
   };
   trackLens(node,'travel',true);
   const spring=springMotion(0,1,(pos,speed)=>{
@@ -140,7 +149,7 @@ function moveIndicator(el,from){
     node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+sx+','+sy+')';
     state.rect={width:to.width*sx,height:to.height*sy,x:to.x+x+to.width*(1-sx)/2,y:to.y+y+to.height*(1-sy)/2};
     state.vx=-dx*speed;state.vy=-dy*speed;
-  },{omega:16,zeta:.62,velocity:prior?.nav===nav?Math.max(-3,Math.min(3,-(dx*prior.vx+dy*prior.vy)/(dx*dx+dy*dy||1))):0,done});
+  },{omega:16,zeta:.62,velocity:prior?Math.max(-3,Math.min(3,-(dx*prior.vx+dy*prior.vy)/(dx*dx+dy*dy||1))):0,done});
   state.stop=()=>{spring.stop();done()};
 }
 function changeSlide(next){

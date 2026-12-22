@@ -11,7 +11,8 @@ const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwri
 const engine=process.env.ENGINE||'chromium',out=process.env.UI_SHOTS;
 const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
 const folder=await mkdtemp(join(tmpdir(),'dm-interaction-'));
-const app=buildServer({folder,password:randomUUID(),username:'demo',ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
+const password=randomUUID();
+const app=buildServer({folder,password,username:'demo',ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
 app.listen(0,'127.0.0.1');await once(app,'listening');
 const base='http://127.0.0.1:'+app.address().port;
 if(out)await mkdir(out,{recursive:true});
@@ -34,9 +35,24 @@ async function check(width,mode){
     HTMLCanvasElement.prototype.getContext=function(type,...args){return type==='webgl2'?null:get.call(this,type,...args)};
     Object.defineProperty(HTMLCanvasElement.prototype,'transferControlToOffscreen',{value:undefined});
   });
+  if(mode==='blocked')await page.route('**/lens.js',r=>r.abort());
   try{
     await page.goto(base,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForSelector('main .hero');
     if(mode==='full'&&width>=1100){
+      const play=page.locator('.mainPlay'),rect=await play.boundingBox();
+      await play.hover();
+      await page.waitForFunction(before=>{
+        const r=document.querySelector('.mainPlay').getBoundingClientRect();
+        return r.width>before.width+.4&&r.height>before.height+.4;
+      },rect);
+      const hover=await play.boundingBox();
+      assert(hover.width>rect.width+.4&&hover.height>rect.height+.4,'hover gently enlarges the main play button');
+      await page.mouse.down();
+      await page.waitForFunction(h=>document.querySelector('.mainPlay').getBoundingClientRect().height<h-.4,rect.height);
+      await page.waitForTimeout(180);
+      const pressed=await play.boundingBox();
+      assert(pressed.height>rect.height*.85&&pressed.width>rect.width*.9,'press response must not stack multiple compressions');
+      await page.mouse.move(1,1);await page.mouse.up();
       const first=page.locator('#nav [data-view=library]');
       await first.hover();
       assert.equal(await page.locator('#rail .rail-tracker').count(),1,'one hover lens');
@@ -45,6 +61,24 @@ async function check(width,mode){
       await wait(()=>document.querySelector('main .sub'));
       assert.equal(await page.locator('[aria-current=page][data-view=library]').count(),1);
       await page.mouse.move(1,1);await page.waitForSelector('.rail-tracker',{state:'hidden'});
+    }
+    if(['noGPU','blocked','lost'].includes(mode)){
+      const first=page.locator('#nav [data-view=library]');
+      await first.hover();
+      if(mode==='lost'){
+        await page.waitForSelector('#lensLayer:not([hidden])');
+        await page.locator('#lensLayer').evaluate(el=>el.dispatchEvent(new Event('webglcontextlost')));
+        await page.waitForSelector('#lensLayer',{state:'detached'});
+      }
+      await page.waitForSelector('.rail-tracker',{state:'hidden'});
+      assert(lens.length,'the renderer was requested before falling back');
+      await page.mouse.move(1,1);await first.hover();await page.mouse.down();
+      await page.evaluate(()=>new Promise(requestAnimationFrame));
+      assert.equal(await page.locator('.rail-tracker:visible,.control-light,.control-pulse').count(),0,'failed GL must turn off pointer effects');
+      await page.mouse.up();
+      if(mode!=='noGPU'){
+        assert.deepEqual(errors,[]);console.log(engine,width,mode,'static controls survived renderer failure');return;
+      }
     }
     await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
     assert.equal(await page.locator('.switchGlass .switchDrop').count(),2);
@@ -78,6 +112,13 @@ async function check(width,mode){
     await page.mouse.up();await page.mouse.move(1,1);await page.keyboard.press('Escape');
     await page.waitForSelector('#qualityMenu',{state:'hidden'});
     if(mode==='full'){
+      await click('.qualityBadge');
+      await page.locator('[data-do=autoTier]').hover();
+      await page.waitForSelector('.control-light');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#qualityMenu',{state:'hidden'});
+      await page.waitForTimeout(480);
+      assert.equal(await page.locator('.control-light').count(),0,'closing an overlay removes the stationary pointer highlight');
       await page.waitForSelector('#lensLayer',{state:'hidden'});
       await page.waitForTimeout(1000);
       const a=await page.evaluate(()=>window.framesRequested);
@@ -87,6 +128,7 @@ async function check(width,mode){
       await page.locator('[data-pref=motion]').fill('0');
       await wait(()=>!document.querySelector('#lensLayer'));
       await page.locator('[data-pref=motion]').fill('80');
+      await page.waitForSelector('#lensLayer',{state:'attached'});
       await page.emulateMedia({reducedMotion:'reduce'});
       await wait(()=>!document.querySelector('#lensLayer'));
     }else assert.equal(await page.locator('#lensLayer:visible').count(),0);
@@ -114,7 +156,23 @@ async function check(width,mode){
     assert(await page.locator('#login [aria-invalid=true]').count()>0);
     await page.locator('#login input[name=password]').fill('updated');
     assert.equal(await page.locator('#login [aria-invalid=true]').count(),0);
-    await page.keyboard.press('Escape');
+    if(mode==='reduce'){
+      await page.unroute('**/api/login?*');
+      await page.locator('#login [name=password]').fill(password);
+      await click('#login button');await page.waitForSelector('#browseHome');
+      assert(await page.locator('#notice:visible svg').count(),'sign-in confirms success after the account library has loaded');
+      await click('.profile');await click('dialog [data-do=upload]');
+      await page.setInputFiles('#upload [name=file]',join('starter','audio','evening.mp3'));
+      await click('#upload button');await page.waitForSelector('main [data-track^="l-"]');
+      await page.waitForSelector('#notice:has-text("已加入私人曲库") svg');
+      let checked=true;
+      await page.route('**/api/platform',r=>r.fulfill({json:{checked,platforms:{}}}));
+      await click('.profile');await click('dialog [data-do="tab:accounts"]');
+      const refresh=page.locator('[data-do=refreshAccounts]:enabled');
+      await refresh.click();await page.waitForSelector('[data-do=refreshAccounts]:enabled svg');
+      checked=false;await refresh.click();await page.waitForSelector('.prefError');
+      assert.equal(await refresh.locator('svg').count(),0,'partial result must not show a success mark');
+    }else await page.keyboard.press('Escape');
     await page.waitForSelector('dialog',{state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log(engine,width,mode,'controls, quality and accessibility passed',lens);
@@ -122,7 +180,20 @@ async function check(width,mode){
   finally{await page.close()}
 }
 try{
-  for(const mode of (process.env.MODES||'full,reduce,noGPU').split(','))await check(1440,mode);
+  for(const mode of (process.env.MODES||'full,reduce,noGPU,lost,blocked').split(','))await check(1440,mode);
+  if(!process.env.MODES||process.env.MODES==='reduce'){
+    const page=await browser.newPage({viewport:{width:390,height:675},reducedMotion:'reduce'});
+    await page.clock.install();
+    await page.goto(base,{waitUntil:'domcontentloaded',timeout:65000});
+    await page.locator('#account [data-do=preferences]').click();
+    await page.locator('#sleepSelect').click();await page.getByRole('option',{name:'15 分钟'}).click();
+    await page.clock.fastForward(901000);
+    const timer=page.locator('#sleepSelect');
+    assert.equal(await timer.getAttribute('value'),'off');
+    await timer.press('Enter');await page.keyboard.press('End');await page.keyboard.press('Enter');
+    assert((await page.locator('#sleepLabel').innerText()).startsWith('剩余 60:'),'an expired timer offers real choices only');
+    await page.close();console.log(engine,'expired timer can be restarted');
+  }
   if(!process.env.MODES)await check(390,'full');
 }finally{
   await browser.close();app.closeAllConnections();app.close();await rm(folder,{force:true,recursive:true});

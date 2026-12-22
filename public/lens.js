@@ -157,7 +157,10 @@ void main(){
   });
   let pointer,events,idle,renderer,busy=false,dirty=false,failed=false,frame=0,acceptPaint=false;
   const src=document.currentScript?.src;
-  function unavailable(){failed=true;destroy()}
+  function unavailable(){
+    failed=true;destroy();
+    window.dispatchEvent(new Event('dm:lens-unavailable'));
+  }
   function mount(){
     canvas=document.createElement('canvas');
     try{
@@ -188,7 +191,7 @@ void main(){
     window.addEventListener('blur',sleep,{signal});
     window.addEventListener('pagehide',destroy,{signal});
     reduce.addEventListener('change',event=>{if(event.matches)destroy()},{signal});
-    canvas.addEventListener('webglcontextlost',destroy,{signal});
+    canvas.addEventListener('webglcontextlost',unavailable,{signal});
     return true;
   }
   function sleep(){

@@ -103,26 +103,32 @@ rail.addEventListener('change',e=>{
 // geometry and palette colours. Controls stay usable if it never arrives.
 const lowGlass=matchMedia('(prefers-reduced-transparency:reduce),(forced-colors:active)');
 const finePointer=matchMedia('(hover:hover) and (pointer:fine)');
-const effectsAllowed=()=>canAnimate()&&!lowGlass.matches&&!navigator.connection?.saveData;
-let lensLoading=false,lensIdle=0,lightFrame=0;
+const effectsAllowed=()=>!lensFailed&&canAnimate()&&!lowGlass.matches&&!navigator.connection?.saveData;
+let lensFailed=false,lensLoading=false,lensIdle=0,lightFrame=0;
 const awaitingLens=new Map();
+function lensUnavailable(){
+  lensFailed=true;lensLoading=false;syncEffects();
+}
+window.addEventListener('dm:lens-unavailable',lensUnavailable,{once:true});
 function requestLens(){
   if(!effectsAllowed()||lensLoading||window.dmLens)return;
   const entry=document.querySelector('script[data-lens-src]');
-  if(!entry)return;
+  if(!entry)return lensUnavailable();
   const {lensSrc,lensIntegrity}=entry.dataset;
-  if(!/^\/v\/[0-9a-f]{64}\/lens\.js$/.test(lensSrc)||!/^sha256-[A-Za-z0-9+/]{43}=$/.test(lensIntegrity))return;
+  if(!/^\/v\/[0-9a-f]{64}\/lens\.js$/.test(lensSrc)||!/^sha256-[A-Za-z0-9+/]{43}=$/.test(lensIntegrity))return lensUnavailable();
   const script=document.createElement('script');
   lensLoading=true;script.async=true;script.src=lensSrc;script.integrity=lensIntegrity;
   script.fetchPriority='low';
   script.onload=()=>{
-    if(effectsAllowed()&&window.dmLens){
+    lensLoading=false;
+    if(!window.dmLens)return lensUnavailable();
+    if(effectsAllowed()){
       window.dmLens.warm();
       for(const [el,kind] of awaitingLens)if(el.isConnected)window.dmLens.track(el,kind,true);
     }
     awaitingLens.clear();
   };
-  script.onerror=()=>{awaitingLens.clear();script.remove()};
+  script.onerror=()=>{script.remove();lensUnavailable()};
   document.head.append(script);
 }
 function trackLens(el,kind,active){
@@ -144,8 +150,10 @@ function syncEffects(){
       if(window.cancelIdleCallback)cancelIdleCallback(lensIdle);else clearTimeout(lensIdle);
       lensIdle=0;
     }
-    clearLight();hideTracker();window.dmLens?.destroy();
-  }else if(!lensIdle&&document.readyState==='complete'){
+    releasePresses();
+    for(const pulse of document.querySelectorAll('.control-pulse')){for(const a of pulse.getAnimations())a.cancel();pulse.remove()}
+    window.dmLens?.destroy();
+  }else if(!lensLoading&&!lensIdle&&!$('lensLayer')&&document.readyState==='complete'){
     const idle=()=>{
       lensIdle=0;
       if(!effectsAllowed())return;
@@ -155,6 +163,7 @@ function syncEffects(){
   }
 }
 for(const query of [lowGlass,reduced])query.addEventListener('change',syncEffects);
+navigator.connection?.addEventListener?.('change',syncEffects);
 window.addEventListener('load',syncEffects,{once:true});
 window.addEventListener('pageshow',event=>{if(event.persisted)syncEffects()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncEffects()});
@@ -164,6 +173,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncEffect
 const rangeStates=new WeakMap();
 const rangeSize=new ResizeObserver(entries=>{
   for(const {target,contentRect} of entries){
+    if(!target.isConnected){rangeSize.unobserve(target);continue}
     const input=target.querySelector('input'),state=rangeStates.get(input);
     if(state&&contentRect.width){state.width=contentRect.width;state.draw()}
   }
@@ -223,20 +233,21 @@ const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDi
 const lightTarget=motionTarget+',.browseCompact .card,.prefBox,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,#search,dialog input';
 let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
+function hoverControl(button){
+  if(hoverButton===button)return;
+  const old=hoverButton;hoverButton=button;
+  if(old){trackLens(old,'press',false);pressControl(old,false)}
+  if(button){trackLens(button,'press',true);pressControl(button,false)}
+}
 function clearLight(){
   cancelAnimationFrame(lightFrame);lightFrame=0;
-  if(hoverButton)trackLens(hoverButton,'press',false);
-  hoverButton=null;lightTargetNode=null;
+  hoverControl(null);lightTargetNode=null;
   light?.remove();
 }
 function illuminate(x,y,el){
   if(!el||!finePointer.matches||!effectsAllowed())return clearLight();
   const button=el.matches('.mainPlay,.heroActs .pill,.qualityBadge')?el:null;
-  if(hoverButton!==button){
-    if(hoverButton)trackLens(hoverButton,'press',false);
-    hoverButton=button;
-    if(button)trackLens(button,'press',true);
-  }
+  hoverControl(button);
   lightTargetNode=el;lightX=x;lightY=y;
   if(lightFrame)return;
   lightFrame=requestAnimationFrame(()=>{
@@ -257,7 +268,7 @@ function illuminate(x,y,el){
 }
 function pressControl(el,active){
   if(!el)return;
-  if(!canAnimate()){
+  if(!effectsAllowed()||!el.isConnected){
     const state=pressure.get(el);
     state?.x.stop();state?.y.stop();pressure.delete(el);el.style.removeProperty('scale');return;
   }
@@ -271,8 +282,9 @@ function pressControl(el,active){
     };
     pressure.set(el,state);
   }
-  state.x.to(active ? .956 : 1,active?-.55:undefined);
-  state.y.to(active ? .92 : 1,active?-.85:undefined);
+  const hover=el===hoverButton;
+  state.x.to(active ? .956 : hover?1.038:1,active?-.55:undefined);
+  state.y.to(active ? .92 : hover?1.055:1,active?-.85:undefined);
 }
 function ripple(el,x,y){
   const b=el.getBoundingClientRect(),surface=el.closest('dialog')||document.body;
@@ -319,7 +331,11 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)releasePres
 document.addEventListener('pointermove',e=>{
   if(e.pointerType==='mouse'&&!e.buttons)illuminate(e.clientX,e.clientY,e.target.closest(lightTarget));
 },{passive:true});
-document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearLight()});
+document.addEventListener('pointerout',e=>{if(!e.relatedTarget||hoverButton&&!hoverButton.contains(e.relatedTarget))clearLight()});
+function clearSurfaceLight(surface){
+  if(lightTargetNode&&(!lightTargetNode.isConnected||surface.contains(lightTargetNode)))clearLight();
+}
+modal.addEventListener('close',()=>clearSurfaceLight(modal));
 document.addEventListener('scroll',clearLight,{capture:true,passive:true});
 
 // One hover tracker independent of the persistent selection. The anchored
@@ -372,6 +388,15 @@ function markPending(button,pending){
   button.disabled=pending;
   if(pending){button.setAttribute('aria-busy','true');return}
   button.removeAttribute('aria-busy');
+}
+function confirmAction(target,label){
+  if(!target)return;
+  const mark=document.createElement('i');
+  mark.className='taskDone';mark.innerHTML=icon('check',16);
+  if(label){mark.setAttribute('role','status');mark.setAttribute('aria-label',label);mark.title=label}
+  else mark.setAttribute('aria-hidden','true');
+  target.prepend(mark);
+  if(canAnimate())glide(mark,[{opacity:0,transform:'scale(.6)'},{opacity:1,transform:'scale(1.14)'},{transform:'none'}],260);
 }
 function formError(form,message,input){
   if(!form?.isConnected||!modal.open||!modal.contains(form))return;

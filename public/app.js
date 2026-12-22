@@ -50,9 +50,10 @@ let loop=0,random=false,verses=[],activeLine=-1,scrollUntil=0,noticeTimer,playKe
 let trail=[{view:'home',top:0}],at=0;
 function read(key,def){try{return JSON.parse(localStorage.getItem('dm.'+key))??def}catch{return def}}
 function save(key,value){try{localStorage.setItem('dm.'+key,JSON.stringify(value))}catch{}}
-function toast(text){
+function toast(text,confirmed=false){
   const notice=$('notice');
   notice.textContent=text;setSurface(notice,true);clearTimeout(noticeTimer);
+  if(confirmed)confirmAction(notice);
   noticeTimer=setTimeout(()=>setSurface(notice,false),3500);
 }
 // spring module
@@ -275,7 +276,9 @@ function syncPersonalRows(ids){
 function render(){
   if(discoveryRender())return;
   if(view==='settings'){
+    const inTabs=document.activeElement?.closest('.prefTabs');
     $('content').innerHTML=preferencePage();
+    if(inTabs)$('content').querySelector('.prefTabs [aria-pressed=true]')?.focus({preventScroll:true});
     $('content').querySelectorAll('input[type=range]').forEach(drawSlider);
     return;
   }
@@ -854,7 +857,7 @@ async function submit(e){
       }
       if(leaving)return;
       if(foreground&&!modal.open)go('library');
-      if(!lyrics?.size||await attachLyrics(t,lyrics))toast('已加入私人曲库');
+      if(!lyrics?.size||await attachLyrics(t,lyrics))toast('已加入私人曲库',true);
     }
   }finally{markPending(submit,false)}
 }
@@ -966,6 +969,7 @@ document.addEventListener('click',e=>{
   }
   if(isShown($('queue'))&&!$('queue').contains(e.target)&&b?.dataset.do!=='queue')setSurface($('queue'),false);
   if(!b)return;
+  if(b.closest('.prefTabs,.browseTabs'))b.focus({preventScroll:true});
   const d=b.dataset;
   if(d.view)go(d.view);
   else if(d.play)play(d.play,visible.map(t=>t.id));
@@ -983,6 +987,13 @@ document.addEventListener('keydown',e=>{
     else $('query').blur();
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.closest('.glassChoice'))return;
+  const tabs=e.target.closest('.prefTabs,.browseTabs,#browsePicker');
+  if(tabs&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+    e.preventDefault();
+    const steps=[...tabs.querySelectorAll('button')],i=steps.indexOf(e.target);
+    const step=e.key==='Home'?0:e.key==='End'?steps.length-1:(i+(e.key==='ArrowLeft'?-1:1)+steps.length)%steps.length;
+    steps[step]?.focus({preventScroll:true});return;
+  }
   if(e.key==='/'&&$('stage').hidden){e.preventDefault();$('query').focus()}
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
   if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1);

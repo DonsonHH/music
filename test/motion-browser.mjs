@@ -49,6 +49,19 @@ async function scenario(width){
    assert(modal);await page.waitForSelector('dialog',{state:'hidden'});
    await click('.profile');await page.keyboard.press('Escape');await page.waitForSelector('dialog',{state:'hidden'});
    await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
+   if(width>970){
+     await wait(()=>document.querySelector('#stage').style.scale==='');
+     if(process.env.UI_SHOTS){
+       const {mkdir}=await import('node:fs/promises');
+       await mkdir(process.env.UI_SHOTS,{recursive:true});
+       await page.screenshot({path:join(process.env.UI_SHOTS,engine+'-stage.png')});
+     }
+     assert(await page.locator('#stage').evaluate(stage=>{
+       const rail=document.querySelector('#rail');
+       return stage.contains(document.elementFromPoint(36,96))&&
+         (getComputedStyle(rail).visibility==='hidden'||Number(getComputedStyle(stage).zIndex)>Number(getComputedStyle(rail).zIndex));
+     }),'immersive stage covers the whole desktop rail');
+   }
    // A user can open the quality picker before the old view finishes leaving.
    await page.evaluate(()=>{
      document.querySelector('[data-do=collapse]').click();
@@ -64,6 +77,7 @@ async function scenario(width){
    await page.keyboard.press('Escape');
    await page.waitForSelector('#qualityMenu',{state:'hidden'});
    await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
+   await wait(()=>getComputedStyle(document.querySelector('#stage')).scale==='none');
    if(width===390){
      const flip=await page.evaluate(()=>{
        const meta=document.querySelector('.stageMeta'),before=meta.getBoundingClientRect();
@@ -77,7 +91,24 @@ async function scenario(width){
      await wait(()=>Math.abs(document.querySelector('.stageMeta').getBoundingClientRect().width-document.querySelector('.stageMeta').offsetWidth)<1);
      await click('[data-do=lyricView]');
    }
-   await click('[data-do=lyricView]');await wait(()=>document.querySelector('#stage').classList.contains('alternate'));
+   if(width>970){
+     const fold=await page.evaluate(()=>new Promise(resolve=>{
+       const lyrics=document.querySelector('#verses'),cover=document.querySelector('.jacket');
+       const start=cover.getBoundingClientRect().x;
+       document.querySelector('[data-do=lyricView]').click();
+       requestAnimationFrame(()=>requestAnimationFrame(()=>{
+         const progress=1-Number(getComputedStyle(lyrics).opacity);
+         const matrix=new DOMMatrix(getComputedStyle(lyrics).transform);
+         resolve({progress,scale:[matrix.a,matrix.d],withCover:cover.getBoundingClientRect().x>start,
+           shift:lyrics.getBoundingClientRect().left-lyrics.offsetLeft-lyrics.offsetParent.getBoundingClientRect().left});
+       }));
+     }));
+     assert(fold.progress>0&&fold.progress<1&&fold.withCover,'lyrics and cover move together');
+     assert(Math.abs(fold.shift-14*fold.progress)<1,'lyric fade and position must follow the same spring');
+     assert(fold.scale.every(v=>Math.abs(v-1)<.01),'lyrics never stretch');
+     await wait(()=>getComputedStyle(document.querySelector('#verses')).visibility==='hidden');
+   }else await click('[data-do=lyricView]');
+   await wait(()=>document.querySelector('#stage').classList.contains('alternate'));
    await settle('.jacket');await click('[data-do=lyricView]');await settle('.jacket');
    const pull=await page.locator('#grabber').boundingBox();
    await page.mouse.move(pull.x+15,pull.y+1);await page.mouse.down();
@@ -122,6 +153,26 @@ async function scenario(width){
    await click('#query');await page.waitForSelector('#browsePicker');await settle('#browsePicker');
    await page.fill('#query','月亮');await page.press('#query','Enter');await page.waitForSelector('main .browseFilter');
    await page.waitForSelector('#browsePicker',{state:'detached'});
+   await wait(()=>!document.querySelector('.browseWait'));
+   await page.locator('#query').focus();await settle('#browsePicker');
+   const travel=await page.evaluate(()=>new Promise((resolve,reject)=>{
+     const tabs=document.querySelector('.browseTabs');
+     const bounds=tabs.getBoundingClientRect();
+     document.querySelector('[data-browse-kind=album]').click();
+     const marker=document.querySelector('.browseTabs .movingHighlight');
+     const start=marker?.getBoundingClientRect();
+     const timeout=setTimeout(()=>{observe.disconnect();reject(Error('search results did not settle'))},8000);
+     const observe=new MutationObserver(()=>{
+       if(document.querySelector('.browseWait'))return;
+       clearTimeout(timeout);observe.disconnect();
+       resolve({inside:!!start&&start.x>=bounds.left-2&&start.right<=bounds.right+2&&Math.abs(start.y-bounds.y)<16,
+         connected:marker?.isConnected});
+     });
+     observe.observe(document.querySelector('main'),{childList:true,subtree:true});
+   }));
+   assert(travel.inside,'the inline selection starts in its own group, not the search popup');
+   assert(travel.connected,'a fast search response keeps the moving indicator attached');
+   await click('[data-do="browse:type:song"]');await page.waitForSelector('main .browseFilter');
    await click('.browseFilter');await page.waitForSelector('.browseChecks input');await settle('.filterTray');
    await click('.browseFilter');await page.waitForSelector('.browseChecks input',{state:'hidden'});
    await click('.browseFilter');await page.waitForSelector('.browseChecks input');

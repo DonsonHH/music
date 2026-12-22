@@ -16,12 +16,11 @@ function updateLyricButton(){
 function toggleLyrics(){
   if(!current)return;
   if(!isShown(stageUI)){stage(true,portrait());return}
-  const elements=[sleeve.querySelector('.jacket'),sleeve.querySelector('.stageMeta')];
-  if(portrait())elements.push($('verses'));
+  const lyrics=$('verses'),elements=[sleeve.querySelector('.jacket'),sleeve.querySelector('.stageMeta'),lyrics];
   const boxes=canAnimate()?elements.map(el=>el.getBoundingClientRect()):[];
+  const opacity=Number(getComputedStyle(lyrics).opacity);
   stageUI.classList.toggle('alternate');
-  layoutMotion(elements,boxes);
-  if(portrait())glide($('verses'),[{opacity:.28},{opacity:1}],210);
+  layoutMotion(elements,boxes,opacity);
   updateLyricButton();
   progress();syncLyrics(true);
 }
@@ -42,7 +41,7 @@ function stage(show,alternate=false,immediate=false){
     edgeDrag=null;pull=null;clearTimeout(resumeScroll);
     setSurface(stageUI,false,()=>{
       clearPull();
-      sceneMotion?.stop();sceneMotion=null;$('verses').style.removeProperty('transform');
+      sceneMotion?.stop();
       stageUI.style.removeProperty('--pull');
       stageUI.classList.remove('pulling','dismissing','alternate');
       $('shell').inert=false;document.body.classList.remove('immersive');
@@ -198,6 +197,7 @@ function cancelEdge(e){
   edgeDrag=null;sleeve.querySelector('.edgeTime').hidden=true;progress();
 }
 compactStage.addEventListener('change',()=>{
+  sceneMotion?.stop();
   stageUI.classList.remove('alternate');updateLyricButton();
 });
 const stageObserver=new ResizeObserver(()=>{if(!stageUI.hidden)syncLyrics(true)});

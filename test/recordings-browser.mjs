@@ -123,6 +123,20 @@ async function scenario(width){
     await click('.browseFilter');
     console.log(engine,width,'merged/flat search and cross-provider artwork passed');
     step='select';
+    if(width===390){
+      await page.setViewportSize({width,height:465});
+      const offset=await main.evaluate(button=>{
+        const pane=document.querySelector('#rightPane');
+        pane.scrollTop=11;button.click();
+        return pane.scrollTop;
+      });
+      assert(offset>0,'scrollable source fixture');
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert(await picker.isVisible(),'a scroll queued before opening must not close the source sheet');
+      await page.locator('#rightPane').evaluate(el=>el.scrollTop=0);
+      await picker.waitFor({state:'hidden'});
+      await page.setViewportSize({width,height:844});
+    }
     await main.click();await picker.waitFor();
     assert.equal(await picker.locator('[data-audio-source]').count(),4);
     assert.match(await picker.innerText(),/已连接/);
@@ -231,15 +245,20 @@ async function scenario(width){
     await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('#browseHome');
     await nav('library');await page.waitForSelector('main .sub');
     const saved=page.locator('main .track').filter({hasText:'网易云'}).first();
+    await page.route('**/api/explore?op=match*',r=>r.fulfill({status:502,json:{error:'未能连接音源'}}),{times:1});
     await saved.locator('[data-do^="more:"]').click();
     await click('dialog [data-source-mode=audio]');
+    await page.waitForSelector('#sourcePicker [data-do=rematch]');
+    assert.equal(await picker.locator('.matchNote').evaluate(el=>getComputedStyle(el,'::before').content),'none','a failed match stops spinning');
+    await click('#sourcePicker [data-do=rematch]');
     await page.waitForSelector('#sourcePicker [data-audio-source=qq]');
-    assert.equal(explores.filter(op=>op==='match').length,1);
+    assert.equal(explores.filter(op=>op==='match').length,2);
+    assert.equal(await picker.locator('.pickerHead svg').count(),2,'a successful retry confirms the match');
     await page.keyboard.press('Escape');
     const upload=page.locator('main [data-track="l-private"]');
     await upload.locator('[data-do^="more:"]').click();await click('dialog [data-source-mode=lyrics]');
     await page.waitForSelector('#sourcePicker [data-lyric-source=netease]');
-    assert.equal(explores.filter(op=>op==='match').length,2);
+    assert.equal(explores.filter(op=>op==='match').length,3);
     assert.equal(await audio.getAttribute('src'),null);
     await click('#sourcePicker [data-lyric-source=netease]');
     assert.equal(await audio.getAttribute('src'),null);

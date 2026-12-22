@@ -26,9 +26,15 @@ try{
   };
   const slider=panel.getByRole('slider');
   const wait=fn=>page.waitForFunction(fn);
+  const settlePanel=async()=>{
+    await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+    // The panel's spring outlasts its CSS entry transition. Sampling the
+    // stops before both settle would compare them in different coordinates.
+    await wait(()=>getComputedStyle(document.querySelector('#qualityMenu')).scale==='none');
+  };
   await page.goto('http://127.0.0.1:'+app.address().port,{waitUntil:'domcontentloaded',timeout:60000});
   await badge.click();await slider.waitFor();
-  await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  await settlePanel();
   const points=await panel.locator('.levelStops i').evaluateAll(stops=>stops.map(el=>{
     const r=el.getBoundingClientRect();return r.x+r.width/2;
   }));
@@ -103,19 +109,28 @@ try{
   assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
   await slider.press('Enter');
   assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质');
+  const adjust=direction=>slider.evaluate((el,direction)=>{
+    if(direction>0)el.stepUp();else el.stepDown();
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+  },direction);
+  await adjust(1);
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'无损','native increment adjusts one tier');
+  await adjust(-1);
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质','native decrement adjusts one tier');
   await slider.press('ArrowLeft');await slider.press('Escape');
   await panel.waitFor({state:'hidden'});
   assert(await badge.evaluate(el=>el===document.activeElement));
   await badge.click();await slider.waitFor();
   assert.equal(await slider.inputValue(),'200','Escape discards the unconfirmed choice');
-  await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  await settlePanel();
   await page.mouse.move(points[2],middle);await page.mouse.down();await page.mouse.move(points[0],middle);
   await page.keyboard.press('Enter');
   assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质','a second input method must not commit a pointer preview');
   await page.keyboard.press('Escape');await page.mouse.up();await panel.waitFor({state:'hidden'});
   await badge.click();await slider.waitFor();
   assert.equal(await slider.inputValue(),'200','aborted pointer work must not commit after dismissal');
-  await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  await settlePanel();
   const gap=await slider.evaluate(input=>{
     const x=()=>{const r=document.querySelector('.levelThumb').getBoundingClientRect();return r.x+r.width/2};
     const stop=document.querySelector('.levelStops i').getBoundingClientRect();

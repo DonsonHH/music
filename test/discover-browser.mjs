@@ -127,6 +127,15 @@ async function check(width){
     await search('重试');await main.getByText('暂时无法获取').waitFor();await act('retry');await tracks(2);
     await main.locator('[data-browse-source]').click();await page.getByRole('option',{name:'Spotify',exact:true}).click();
     await main.getByText('Spotify 匿名服务暂不可用').waitFor();assert(!/没有找到/.test(await main.innerText()));
+    const provider=main.locator('[data-browse-source]');
+    assert(await provider.evaluate(el=>el===document.activeElement),'platform retains focus through a network response');
+    await page.keyboard.press('Enter');await page.keyboard.press('Home');await page.keyboard.press('Enter');
+    await tracks(2);
+    assert(await provider.evaluate(el=>el===document.activeElement&&el.value==='all'),'keyboard selection stays on the refreshed platform');
+    await search('慢查询');await provider.press('Enter');await tracks(2);
+    assert(await provider.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-expanded')==='true'),
+      'an in-flight response keeps the active platform listbox usable');
+    await page.keyboard.press('Escape');
     await page.locator('#download').uncheck();await act('open:categories');
     await main.getByText('流行',{exact:true}).click();await main.getByText('流行精选').click();await tracks(2);
     assert.equal(await main.locator('[data-do="browse:batch:download"]').count(),0);

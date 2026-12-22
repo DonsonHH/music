@@ -94,6 +94,7 @@ function placeSource(){
   const el=sourcePicker,target=sourceSheet.anchor;
   if(!target?.isConnected)return closeSource();
   const rect=target.getBoundingClientRect(),gap=9;
+  sourceSheet.top=rect.top;
   const cx=rect.left+rect.width/2;
   const x=Math.max(10,Math.min(innerWidth-el.offsetWidth-10,cx-el.offsetWidth/2));
   const bottom=target.closest('#player')?$('player').getBoundingClientRect().top:rect.top;
@@ -122,7 +123,6 @@ function drawSourceSheet(message='',busy=false){
   sourcePicker.innerHTML='<div class="pickerHead"><strong>'+label+'</strong><span>'+esc(t.title)+'</span>'+btn('dismissSources','关闭','close',18)+'</div>'+
     '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
     (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">重试</button>')+'</div>':'');
-  if(busy)sourcePicker.querySelector('.matchNote').setAttribute('role','status');
   placeSource();
   if(focus){
     const previous=[...sourcePicker.querySelectorAll('button')].find(b=>
@@ -143,6 +143,7 @@ async function matchSources(state,retry=false){
       registerGroup(items);discovery.extendRecording(state.id,items);
     }
     drawSourceSheet(data.tracks.length?'':data.warnings?.[0]||'未找到其他匹配版本');
+    if(data.tracks.length)confirmAction(sourcePicker.querySelector('.pickerHead'),'已找到其他匹配版本');
   }catch(error){
     if(state===sourceSheet&&!task.signal.aborted)drawSourceSheet(error.message||'暂时无法匹配');
   }
@@ -161,7 +162,9 @@ function showSources(button){
   sourcePicker.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
 }
 window.addEventListener('resize',placeSource);
-$('rightPane').addEventListener('scroll',()=>{if(sourceSheet?.anchor?.closest('#rightPane'))closeSource()},{passive:true});
+$('rightPane').addEventListener('scroll',()=>{
+  if(sourceSheet&&anchorMoved(sourceSheet.anchor,sourceSheet.top))closeSource();
+},{passive:true});
 sourcePicker.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.stopPropagation();e.preventDefault();closeSource(true);return}
   const buttons=[...sourcePicker.querySelectorAll('button')],index=buttons.indexOf(e.target);

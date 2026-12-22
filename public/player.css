@@ -61,7 +61,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
 #controls :is([data-do=prev],[data-do=next],.mainPlay){color:var(--font)}
 #controls .mainPlay svg{width:28px;height:28px}
 #controls :is([data-do=prev],[data-do=next]) svg{width:25px;height:25px}
-#player .ic:active{transform:scale(.88)}
+#player .ic:active{transform:none}
 #player .volumeBox .ic{width:32px}
 #player #seek{height:22px;margin:0;touch-action:none}
 .timeline{gap:11px;font-variant-numeric:tabular-nums}

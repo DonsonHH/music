@@ -69,7 +69,11 @@ async function check(width){
     await page.keyboard.press('Escape');
     if(width<=970)await click('#arrows [data-do=menu]');
     const theme=page.locator('.quickTheme');
-    await theme.click();await page.waitForSelector('[role=listbox]',{timeout:2500});
+    await theme.click();
+    assert(await theme.evaluate(el=>{
+      const panel=document.getElementById(el.getAttribute('aria-controls'));
+      return el.getAttribute('aria-expanded')==='true'&&panel?.getAttribute('role')==='listbox'&&!!panel.getClientRects().length;
+    }),'theme click opens its own visible listbox');
     await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
     assert(await page.locator('body').evaluate(el=>el.classList.contains('light')));
     if(width<=970)await page.keyboard.press('Escape');
@@ -88,7 +92,31 @@ async function check(width){
       pane.scrollTop+=9;b.click();
     });
     await page.getByRole('option',{name:'本曲结束',exact:true}).click();
-    assert.equal(await page.locator('#sleepSelect').getAttribute('value'),'end');
+    const timer=page.locator('#sleepSelect');
+    assert.equal(await timer.getAttribute('value'),'end');
+    await timer.focus();
+    await page.keyboard.press('Enter');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+    assert.equal(await timer.getAttribute('value'),'running');
+    assert(await timer.evaluate(el=>el===document.activeElement),'timer keeps focus after keyboard selection');
+    await page.keyboard.press('ArrowRight');
+    assert(await page.locator('audio').evaluate(el=>el.paused),'changing the timer must not start playback');
+    await page.keyboard.press('Enter');await page.keyboard.press('Home');await page.keyboard.press('Enter');
+    assert.equal(await timer.getAttribute('value'),'off');
+    assert.equal(await page.locator('#sleepLabel').innerText(),'睡眠定时');
+    if(width===390){
+      await page.setViewportSize({width,height:675});
+      const jump=page.locator('[data-pref=quality]');
+      const shifted=await jump.evaluate(button=>{
+        const pane=document.querySelector('#rightPane');
+        pane.scrollTop=11;button.click();return pane.scrollTop;
+      });
+      assert(shifted>0,'scrollable settings fixture');
+      await page.waitForTimeout(420);
+      assert(await page.locator('#qualityMenu').isVisible(),'a queued scroll must not immediately dismiss the new menu');
+      await page.locator('#rightPane').evaluate(el=>el.scrollTop=0);
+      await page.waitForSelector('#qualityMenu',{state:'hidden'});
+      await page.setViewportSize({width,height});
+    }
     await click('[data-do="tab:appearance"]');
     assert.equal(await page.locator('[data-pref=theme]').getAttribute('value'),'light');
     assert.equal(await page.locator('select:visible').count(),0);
@@ -131,6 +159,29 @@ async function check(width){
     await click('.browseCompact .card');
     await page.waitForSelector('.browseTitle h1');
     assert.equal(await page.locator('.browseTitle h1').textContent(),'未命名歌单');
+    await page.locator('#query').fill('查找这首歌');
+    await page.waitForSelector('#browsePicker');
+    await page.locator('#browsePicker').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+    await shot('query');
+    assert(await page.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth),'signed-in header contains its search picker');
+    await page.keyboard.press('Escape');
+    await click('#account [data-do=preferences]');
+    await page.waitForSelector('.prefTabs [data-do="tab:profile"]');
+    await page.waitForSelector('#browsePicker',{state:'detached'});
+    await shot('account-tabs');
+    assert(await page.locator('.prefTabs').evaluate(tabs=>{
+      const box=tabs.getBoundingClientRect(),buttons=[...tabs.querySelectorAll('button')];
+      return buttons.length===4&&buttons.every(button=>{
+        const r=button.getBoundingClientRect();return r.left>=box.left&&r.right<=box.right&&r.width>=40;
+      });
+    }),'all signed-in settings tabs fit their glass track');
+    const profile=page.locator('.prefTabs [data-do="tab:profile"]');
+    await profile.press('Enter');
+    assert(await profile.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-pressed')==='true'),
+      'keyboard activation keeps focus on the new tab');
+    await page.keyboard.press('ArrowLeft');
+    assert(await page.locator('.prefTabs [data-do="tab:accounts"]').evaluate(el=>el===document.activeElement),
+      'arrow keys move between settings instead of changing tracks');
     assert.deepEqual(errors,[]);
     console.log(engine,width,'keyboard and heart passed');
   }catch(err){await shot('failure');throw err}

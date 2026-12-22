@@ -63,8 +63,8 @@ img[data-cover-url]:not([src]){opacity:.22}
 @media(min-width:760px),(min-width:520px) and (orientation:landscape){
   #stage .sleeve{grid-row:1;grid-column:1}
   #stage.alternate .sleeve{grid-column:1/-1}
-  #stage #verses{grid-row:1;grid-column:2;transition:opacity .21s var(--enter),transform .26s var(--morph)}
-  #stage.alternate #verses{visibility:hidden;pointer-events:none;opacity:0;transform:translateX(14px);transition:opacity .16s var(--exit),transform .18s var(--exit),visibility 0s .18s}
+  #stage #verses{grid-row:1;grid-column:2}
+  #stage.alternate #verses{visibility:hidden;pointer-events:none;opacity:0;translate:14px 0}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after,dialog::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}

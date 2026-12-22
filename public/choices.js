@@ -16,6 +16,9 @@ function reflectChoice(button,value){
   return true;
 }
 let openChoice;
+function anchorMoved(button,top){
+  return !button?.isConnected||$('rightPane').contains(button)&&Math.abs(button.getBoundingClientRect().top-top)>1;
+}
 function closeChoice(focus=false,immediate=false){
   if(!openChoice)return;
   const {anchor,panel,watch}=openChoice;openChoice=null;watch.disconnect();

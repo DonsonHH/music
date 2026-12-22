@@ -91,6 +91,7 @@ body:not(.immersive) #notice{left:calc(50% + var(--workspace)/2);max-width:calc(
 #rail,.railScroll{touch-action:pan-y pinch-zoom}
 body #rail.swiping{transform:translate3d(var(--swipe),0,0);transition:none}
 @media(min-width:971px){
+  #rail{z-index:5}
   .railChanging #rail{transition:width .32s var(--morph)}
   .railChanging #rightPane{transition:margin-left .32s var(--morph)}
   body.railChanging:not(.immersive) #player{transition:left .32s var(--morph)}
@@ -154,7 +155,7 @@ body #rail.swiping{transform:translate3d(var(--swipe),0,0);transition:none}
   #search{padding-inline:11px 8px;height:36px;gap:6px}
   #search.hasQuery{padding-right:37px}
   #clearSearch{width:28px;height:28px}
-  #browsePicker{min-width:min(236px,calc(100vw - 86px));max-width:calc(100vw - 86px)}
+  #browsePicker{min-width:min(236px,calc(100vw - 102px));max-width:calc(100vw - 102px)}
   main{padding:14px 15px calc(var(--bar) + 20px)}
   #browseHome .browseCompact{gap:10px;scroll-padding:9px;padding:9px;border-radius:19px}
   #browseHome .browseCompact .card{padding:0;border-radius:11px;background:none;box-shadow:none;flex-basis:39%;scroll-snap-align:start}

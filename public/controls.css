@@ -31,8 +31,8 @@ body.light{--well:linear-gradient(165deg,#53446f08,#fff8),#ffffff5e;--wellShadow
 @media(hover:hover){.choiceOption:hover{background:var(--tile-top)}}
 .destination{display:grid;gap:7px;font-size:14px;color:var(--muted);min-width:0}
 .destination .glassChoice{width:100%;min-width:0}
-:is(.prefTabs,.browseTabs,#browsePicker){gap:3px;border:1px solid var(--line);padding:4px;border-radius:17px;background:var(--well);box-shadow:var(--wellShadow);width:fit-content;max-width:100%;isolation:isolate}
-:is(.prefTabs,.browseTabs,#browsePicker) button{height:var(--control);padding:0 18px;font-size:14px;position:relative;border-radius:13px;color:var(--muted);letter-spacing:0;white-space:nowrap}
+.prefTabs,.browseTabs,#browsePicker{gap:3px;border:1px solid var(--line);padding:4px;border-radius:17px;background:var(--well);box-shadow:var(--wellShadow);width:fit-content;max-width:100%;isolation:isolate}
+.prefTabs button,.browseTabs button,#browsePicker button{height:var(--control);padding:0 18px;font-size:14px;position:relative;border-radius:13px;color:var(--muted);letter-spacing:0;white-space:nowrap}
 :is(.prefTabs,.browseTabs) button[aria-pressed=true]:after{display:none}
 :is(.prefTabs,.browseTabs,#browsePicker) button[aria-pressed=true]{color:var(--font);font-weight:620;box-shadow:var(--tile-rim),var(--edgeLight),0 2px 5px #09022114;background:var(--chip)}
 :is(.prefTabs,.browseTabs,#browsePicker) button:focus-visible{outline-offset:-2px}
@@ -131,12 +131,14 @@ body :is(#nav,#playlistNav,#sideFoot,.prefTabs,.browseTabs,#browsePicker) button
 body :is(.prefTabs,.browseTabs,#browsePicker) button{position:relative}
 body.light .movingHighlight{background:linear-gradient(135deg,#dfd5fb,#ece4ff)}
 button[aria-busy=true]{cursor:progress;opacity:1;gap:10px}
-button[aria-busy=true]::before,.matchNote[role=status]::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
+button[aria-busy=true]::before,[aria-busy=true] .matchNote::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
   border-color:currentColor color-mix(in srgb,currentColor 35%,transparent) transparent currentColor;animation:turn .68s linear infinite}
 button[aria-busy=true] svg{display:none}
+.taskDone{display:inline-flex;vertical-align:middle;flex:none;color:var(--accent)}
+#notice .taskDone,[data-do=refreshAccounts] .taskDone{margin-right:6px}
 dialog form input[aria-invalid=true]{border-color:#ff889e;box-shadow:0 0 0 3px #ff54751c}
 .light dialog p.error,.light .prefError{color:#a92e46}
 dialog form .error{margin:0}
 @media(prefers-reduced-motion:reduce){
-  button[aria-busy=true]::before,.matchNote[role=status]::before{border-color:currentColor transparent currentColor transparent}
+  button[aria-busy=true]::before,[aria-busy=true] .matchNote::before{border-color:currentColor transparent currentColor transparent}
 }

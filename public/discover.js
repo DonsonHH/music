@@ -393,7 +393,22 @@ const discovery=(()=>{
     $('content').dataset.browseView=view;
     syncSearch();
     cards=[];
+    const focused=document.activeElement;
+    const platform=focused?.matches('[data-browse-source]')?focused:null;
+    const tabs=$('content').querySelector('.browseTabs');
     $('content').innerHTML=`<div class="discovery" ${onHome?'id="browseHome"':''}>${onHome?homePage():page(e)}</div>`;
+    if(tabs&&e?.params.op==='search'&&tabs.querySelector('[aria-pressed=true]')?.dataset.do==='browse:type:'+e.params.type)
+      $('content').querySelector('.browseTabs')?.replaceWith(tabs);
+    if(tabs?.contains(focused))$('content').querySelector('.browseTabs [aria-pressed=true]')?.focus({preventScroll:true});
+    if(platform){
+      // A response may arrive while the listbox is open. Keep its live anchor
+      // only if the same choices and value still belong to this page.
+      const fresh=$('content').querySelector('[data-browse-source]');
+      if(fresh&&fresh.value===platform.value&&fresh.dataset.choices===platform.dataset.choices){
+        fresh.replaceWith(platform);platform.focus({preventScroll:true});
+        if(openChoice?.anchor===platform)placeChoice();
+      }
+    }
     if(e)selectRows(e);
     return true;
   }
