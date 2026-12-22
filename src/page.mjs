@@ -56,18 +56,22 @@ export function clientSource(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
   const template=read('index.html'),icons=read('icons.js'),app=read('app.js'),lens=read('lens.js');
   const css=['style','discover','personal','player','material','motion','shell','controls'].map(name=>read(name+'.css')).join('\n');
-  // Keep the initially hidden player in the static bundle. Only the fixed
+  // Keep the fixed player and its sheets in the static bundle. Only the fixed
   // source template is read here, well before a library is supplied.
-  const from=template.indexOf('<section id="stage"'),to=template.indexOf('<footer id="player"');
-  if(from===-1||to<=from)throw Error('Missing player template');
-  const stage=template.slice(from,to),html=template.slice(0,from)+template.slice(to);
+  const from=template.indexOf('<section id="stage"'),to=template.indexOf(entry);
+  if(from===-1||to<=from||!template.slice(from,to).includes('<footer id="player"'))throw Error('Missing player template');
+  const header=template.match(/<header>([\s\S]*?)<\/header>/)?.[1];
+  if(!header?.includes('id="search"'))throw Error('Missing search box');
+  const stage=template.slice(from,to),html=(template.slice(0,from)+template.slice(to)).replace(header,'');
   const dependency="import {icon} from './icons.js';";
   if(!app.startsWith(dependency)||!html.includes(sheet)||!html.includes(entry)||!icons.includes('export function icon')||
     !['spring','choices','interface'].every(name=>app.includes('// '+name+' module')))
     throw Error('Check the public page entry points');
   const rules=readFileSync(join(root,'src','music-rules.mjs'),'utf8').replace(/\r\n/g,'\n').replace(/^export /gm,'');
   const webp=Object.fromEntries(Object.entries(urls).filter(([path])=>!path.endsWith('.avif')));
-  const bootstrap="document.getElementById('player').insertAdjacentHTML('beforebegin',"+JSON.stringify(stage)+");\n";
+  const bootstrap="document.querySelector('header').innerHTML="+JSON.stringify(header)+";\n"+
+    "document.body.insertAdjacentHTML('beforeend',"+JSON.stringify(stage)+");\n"+
+    "document.getElementById('pendingClient').remove();\n";
   const script=bootstrap+'const artworkURLs='+JSON.stringify(webp)+';\n'+rules+'\n'+icons.replace('export function icon','function icon')+'\n'+read('delivery.js')+'\n'+app.slice(dependency.length)
     .replace('// spring module',()=>read('spring.js'))
     .replace('// motion module',()=>read('motion.js'))
@@ -112,7 +116,9 @@ export function buildPage(root,urls){
     asset('app.css',previous.css,'text/css');
     asset('lens.js',previous.lens,'text/javascript');
   }
-  const shell=source.html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,'').replace(entry,'');
+  const shell=source.html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,'')
+    .replace('<div id="shell">','<div id="shell" inert>')
+    .replace(entry,'<a id="pendingClient" href="/">重新加载音乐站</a>');
   // A module in <head> runs after parsing. Start it and its CSS in parallel
   // before guest artwork. Only a returning account needs an early API read.
   const head='<link rel="stylesheet" href="'+style.url+'" integrity="'+style.integrity+'">'+
@@ -127,19 +133,23 @@ export function buildPage(root,urls){
   ];
   const hero=banners.map(([key,name,media])=>'<link rel="preload" as="image" type="image/avif" data-banner="'+key+
     '" href="'+urls['/'+name+'.avif']+'" fetchpriority="high" media="'+media+'">').join('');
-  // Let <picture> pick a supported format before the CSS background is set.
-  // The AVIF source is the same ongoing transfer as its matching preload.
-  const formats='<picture hidden id="bannerFormat">'+banners.map(([,name,media])=>
-    '<source type="image/avif" media="'+media+'" srcset="'+urls['/'+name+'.avif']+'">').join('')+
-    '<img alt=""></picture>';
-  const render=(before,after)=>encode(shell.replace('<!-- initial resources -->',()=>before+head+after)
-    .replace('<body>',()=>'<body>'+(after?formats:'')));
+  // The no-fallback probe distinguishes a pending AVIF from an unsupported
+  // decoder. The second picture also starts WebP before the module arrives.
+  const sources=format=>banners.map(([,name,media])=>
+    '<source type="image/'+format+'" media="'+media+'" srcset="'+urls['/'+name+'.'+format]+'">').join('');
+  const avif=sources('avif');
+  const formats='<picture id="bannerFormat" hidden>'+avif+'<img alt=""></picture>'+
+    '<picture class="previewBanner">'+avif+sources('webp')+'<img alt=""></picture>';
+  const render=(before,after,tiles='')=>encode(shell.replace('<!-- initial resources -->',()=>before+head+after)
+    .replace('</main>',()=>after?'<div id="guestArt">'+formats+(tiles?
+      '<div class="heading"><h2>原创单曲</h2></div><div class="cards">'+tiles+'</div>':'')+'</div></main>':'</main>'));
   const privatePage=render('<script>'+opening+'</script>','');
   function covers(tracks){
     return tracks.filter(t=>t.source==='studio'&&Object.hasOwn(urls,'/small/'+t.id+'.avif')).map(({id})=>{
-      const set=[['small',144],['regular',192],['dense',336]].map(([size,w])=>urls['/'+size+'/'+id+'.avif']+' '+w+'w').join(',');
-      return '<link rel="preload" as="image" type="image/avif" data-tile="'+id+'" fetchpriority="high" '+
-        'imagesrcset="'+set+'" imagesizes="(max-width:480px) 144px,(min-width:761px) and (max-width:1500px) 192px,336px">';
+      const set=[['small',128],['regular',168],['dense',336]].map(([size,w])=>urls['/'+size+'/'+id+'.avif']+' '+w+'w').join(',');
+      return '<picture class="art" data-tile="'+id+'"><source type="image/avif" srcset="'+set+'" '+
+        'sizes="(max-width:440px) 128px,(max-width:560px) 168px,(min-width:761px) and (max-width:1500px) 168px,336px">'+
+        '<img alt="" fetchpriority="high" src="'+urls['/regular/'+id+'.webp']+'" srcset="'+urls['/dense/'+id+'.webp']+' 2x"></picture>';
     }).join('');
   }
   let cached;
@@ -151,7 +161,7 @@ export function buildPage(root,urls){
     if(cached?.payload===payload)page=cached.page;
     else if(payload&&payload.length<=32000){
       const seed='<template id="guest-library">'+payload+'</template>';
-      let guest=render('',hero+covers(library.tracks)+seed);
+      let guest=render('',hero+seed,covers(library.tracks));
       if(guest.gzip.length>3072)guest=render('',hero+seed);
       if(guest.gzip.length<=3072)page=guest;
     }

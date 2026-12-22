@@ -69,7 +69,9 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 若上一版已采用外置脚本，先核实旧发布包来源并验证其清单，再用 `python deploy/pack.py --minify --previous-release /path/to/extracted-release` 保留上一版的三份静态资源。构建时只从清单核验过的 `src/client.min.json` 读取该版公开内容。发布时仍要核对新旧 URL 可访问，尤其要在切换前打开网页、切换后首次使用光学控件。对提前回滚的场景也应预先准备保留新版资源的回滚包。旧网页直接内联客户端时无需此选项。
 
-使用 PowerShell 7 和支持 libwebp、libaom-av1 的 FFmpeg 执行 `./scripts/encode-delivery.ps1` 可从原画重建公开交付尺寸。访客首页的图片预载与显示共用尺寸选择，不支持 AVIF 或资源损坏时使用 WebP。沉浸播放器和高清屏保留大图。上游封面仅在当前浏览器页面短期复用，私有请求禁止共享缓存。
+使用 PowerShell 7 和支持 libwebp、libaom-av1 的 FFmpeg 执行 `./scripts/encode-delivery.ps1` 可从原画重建公开交付尺寸。访客首页在应用脚本到达前通过 `picture` 选择卡片和首张横幅。卡片有 128、168 和 336 像素三种 AVIF，不支持 AVIF 或资源损坏时使用 WebP。沉浸播放器和高清屏保留大图。上游封面仅在当前浏览器页面短期复用，私有请求禁止共享缓存。
+
+光学脚本使用同源带摘要的独立路径，支持时在 Worker 内绘制，空闲停止提交绘制。它只使用控件的形状、局部底色和刻度，不截取网页、歌词和封面。无 WebGL2、开启减少动态效果、减少透明度、强制色彩或关闭动态光影时使用基础样式。不要在代理层重写脚本内容或移除 SRI。
 
 ## 测试
 
@@ -80,7 +82,8 @@ node --expose-gc test/catalog-memory.mjs
 node --expose-gc test/upstream-abort.mjs
 node test/slow-playlists.mjs
 npm install
-npx playwright install chromium
+npx playwright install chromium firefox webkit
+node test/packed-client.mjs
 node test/browser.mjs
 node test/settings-browser.mjs
 node test/review-browser.mjs
@@ -95,6 +98,10 @@ node test/cover-pressure-browser.mjs
 node test/motion-browser.mjs
 node test/recordings-browser.mjs
 node test/recording-state-browser.mjs
+node test/shell-browser.mjs
+node test/quality-browser.mjs
+node test/interaction-browser.mjs
+node test/lens-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。

@@ -23,6 +23,7 @@ names+=['starter/audio/'+x+'.mp3' for x in art]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('art','thumb') for x in art+['sunset']]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('compact','dense') for x in art+['sunset','sunsetmobile']]
 names+=['public/'+kind+'/'+x+'.avif' for kind in ('small','regular','dense') for x in art]
+names+=['public/regular/'+x+'.webp' for x in art]
 names+=['public/'+kind+'/'+x+'.avif' for kind in ('compact','dense') for x in ('sunset','sunsetmobile')]
 files={n:root/n for n in names}
 files.update({'bin/music-dl':binary,'bin/LICENSE':binary.parent/'LICENSE'})

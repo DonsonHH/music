@@ -202,7 +202,7 @@ test('only exact, successful content-addressed images receive shared caching',as
  const script=await (await request(entrypoints(html)[0][1])).text();
  const paths=[...new Set((html+script).match(/\/v\/[0-9a-f]{20}\/(?:[a-z]+\/)?[a-z]+\.(?:webp|svg|avif)/g))];
  assert.equal(paths.filter(path=>path.endsWith('.avif')).length,22);
- assert.equal(paths.filter(path=>!path.endsWith('.avif')).length,31);
+ assert.equal(paths.filter(path=>!path.endsWith('.avif')).length,37);
  for(const path of paths){
   const r=await request(path,cookie);
   assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/^public, max-age=\d+, immutable$/);

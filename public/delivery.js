@@ -1,15 +1,14 @@
 // The anonymous shell alone declares its responsive artwork. The same size
 // list drives preload and display, including fractional device pixel ratios.
-const publicTiles=new Map([...document.querySelectorAll('link[data-tile]')].map(link=>[
-  '/compact/'+link.dataset.tile+'.webp',link
+const publicTiles=new Map([...document.querySelectorAll('#guestArt picture[data-tile]')].map(tile=>[
+  '/compact/'+tile.dataset.tile+'.webp',tile
 ]));
 function guestTile(path,cls){
-  const link=publicTiles.get(path);
-  if(!link)return;
-  return '<picture data-guest-art style="display:contents"><source type="image/avif" srcset="'+
-    esc(link.getAttribute('imagesrcset'))+'" sizes="'+esc(link.getAttribute('imagesizes'))+'">'+
-    '<img alt="" class="'+esc(cls)+'" src="'+artworkURLs[path]+'" srcset="'+
-    artworkURLs[path.replace('/compact/','/dense/')]+' 2x" decoding="async"></picture>';
+  const tile=publicTiles.get(path);
+  if(!tile)return;
+  const img=tile.querySelector('img');
+  img.className=cls;img.decoding='async';
+  return '<picture data-guest-art style="display:contents">'+tile.innerHTML+'</picture>';
 }
 document.addEventListener('error',event=>{
   const img=event.target;
@@ -22,7 +21,7 @@ const formatProbe=document.querySelector('#bannerFormat img');
 // with no source. Chromium may not set currentSrc until bytes arrive.
 const useAVIF=formatProbe&&(!formatProbe.complete||formatProbe.currentSrc.endsWith('.avif'));
 const publicBanners=useAVIF?[...document.querySelectorAll('link[data-banner]')]:[];
-formatProbe?.parentElement.remove();
+document.querySelector('#guestArt')?.remove();
 const bannerFallbacks={desktop:'compact/sunset',phone:'compact/sunsetmobile',wide:'dense/sunset',small:'dense/sunsetmobile'};
 const bannerProps={desktop:'--wide',phone:'--small',wide:'--full',small:'--dense'};
 const failedBanners=new Set();

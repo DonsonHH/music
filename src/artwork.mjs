@@ -10,6 +10,7 @@ export function artwork(root){
   const names=['mark.svg','compact/sunsetmobile.webp','dense/sunsetmobile.webp'];
   for(const name of covers)for(const kind of ['art','thumb','compact','dense'])names.push(kind+'/'+name+'.webp');
   for(const name of covers)if(name!=='sunset'){
+    names.push('regular/'+name+'.webp');
     for(const kind of ['small','regular','dense'])names.push(kind+'/'+name+'.avif');
   }
   for(const kind of ['compact','dense'])names.push(kind+'/sunset.avif',kind+'/sunsetmobile.avif');

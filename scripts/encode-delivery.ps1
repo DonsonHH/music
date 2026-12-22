@@ -22,15 +22,16 @@ function Write-MusicAvifSize([string]$Name,[int]$Width,[string]$Destination,[str
 foreach($id in 'coast','morning','radio','tide','summit','evening'){
   Write-MusicWebpSize $id 224 78 $id
   Write-MusicWebpSize $id 336 76 $id $dense
-  Write-MusicAvifSize $id 144 $small
-  Write-MusicAvifSize $id 192 $regular
+  Write-MusicWebpSize $id 168 75 $id $regular
+  Write-MusicAvifSize $id 128 $small $id 29
+  Write-MusicAvifSize $id 168 $regular $id 29
   Write-MusicAvifSize $id 336 $dense
 }
 Write-MusicWebpSize 'sunset' 1344 78 'sunset'
 Write-MusicWebpSize 'sunset' 756 77 'sunsetmobile'
 Write-MusicWebpSize 'sunset' 1920 78 'sunset' $dense
 Write-MusicWebpSize 'sunset' 1008 77 'sunsetmobile' $dense
-Write-MusicAvifSize 'sunset' 1344 $compact 'sunset' 25
-Write-MusicAvifSize 'sunset' 756 $compact 'sunsetmobile'
+Write-MusicAvifSize 'sunset' 1120 $compact 'sunset' 31
+Write-MusicAvifSize 'sunset' 720 $compact 'sunsetmobile' 30
 Write-MusicAvifSize 'sunset' 1920 $dense 'sunset' 25
 Write-MusicAvifSize 'sunset' 1008 $dense 'sunsetmobile'

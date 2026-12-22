@@ -25,6 +25,38 @@ const base='http://127.0.0.1:'+site.address().port;
 const delivered=[];
 site.on('request',req=>{if(req.url.startsWith('/v/')&&/\.(?:css|js)$/.test(req.url))delivered.push(req.url)});
 try{
+ // Behind a slow application script even a browser without an AVIF decoder
+ // should already be able to transfer every visible cover and the banner.
+ {
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const page=await ctx.newPage(),started=new Set(),gate=Promise.withResolvers();
+  let firstCover;
+  page.on('request',r=>{
+    const path=new URL(r.url()).pathname;
+    if(/\/(coast|morning|radio|tide|summit|evening|sunsetmobile)\.(avif|webp)$/.test(path))started.add(path);
+  });
+  await page.route('**/app.js',async route=>{await gate.promise;await route.continue().catch(()=>{})});
+  try{
+    await page.goto(base,{waitUntil:'commit'});
+    await page.waitForFunction(()=>document.readyState!=='loading',null,{timeout:40000});
+    await page.waitForFunction(()=>[...document.querySelectorAll('picture[data-tile] img')].filter(i=>i.naturalWidth>0).length===6,null,{timeout:10000});
+    assert.equal(started.size,7,'exactly one supported format per visible image, before app.js');
+    assert.equal(await page.locator('.hero').count(),0);
+    assert(await page.locator('main #guestArt .previewBanner').isVisible(),'the public picture is visible during a slow transfer');
+    assert(await page.locator('#shell').evaluate(el=>el.inert),'unfinished controls must not receive clicks');
+    assert.equal(await page.locator('main [data-tile]:visible').count(),6);
+    assert.equal(await page.locator('audio').count(),0);
+    const art=page.locator('main [data-tile]').first();
+    await art.evaluate(img=>img.querySelector('img').decode());
+    firstCover=await art.boundingBox();
+  }finally{gate.resolve()}
+  await page.waitForSelector('.hero');
+  const first=await page.locator('main .card .art').first().boundingBox();
+  for(const field of ['x','y','width','height'])assert(Math.abs(first[field]-firstCover[field])<2,'no cover jump at '+field);
+  assert.equal(await page.locator('#guestArt,#pendingClient').count(),0);
+  assert(!await page.locator('#shell').evaluate(el=>el.inert));
+  await ctx.close();console.log(engine,'seven responsive images start before the application');
+ }
  for(const [width,scale] of [[1440,1],[390,1],[390,3],[1440,2],[320,2],[1800,1],[390,1.495],[1440,1.5]]){
   const ctx=await browser.newContext({viewport:{width,height:900},deviceScaleFactor:scale,reducedMotion:'reduce'});
   const page=await ctx.newPage(),requests=[],issues=[];
@@ -43,7 +75,7 @@ try{
     const images=[...document.querySelectorAll('.card .art img')];
     return {banner:new URL(url).pathname,card:new URL(document.querySelector('.card img').currentSrc).pathname,
       cards:images.map(i=>new URL(i.currentSrc).pathname),
-      preloads:document.querySelectorAll('link[as=image][imagesrcset]').length,
+      preloads:document.querySelectorAll('main .art picture[data-guest-art]').length,
       scheduled:scheduled.map(l=>new URL(l.href).pathname),
       fits:document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+1};
   });
@@ -60,10 +92,10 @@ try{
   // The hero, by contrast, must match exactly one explicit preload at every DPR.
   assert.equal(rendering.preloads,6);
   if(Number.isInteger(scale)){
-    const density=avif?(scale>=2||width>1500?'dense':width<481?'small':'regular'):(scale>=2?'dense':'compact');
+     const density=avif?(scale>=2||width>1500?'dense':width<481?'small':'regular'):(scale>=2?'dense':'regular');
     assert(rendering.card.includes('/'+density+'/'));
   }
-  assert.match(rendering.card,/^\/v\/[a-f0-9]{20}\/(?:(?:small|regular|dense)\/coast\.avif|(?:compact|dense)\/coast\.webp)$/);
+   assert.match(rendering.card,/^\/v\/[a-f0-9]{20}\/(?:(?:small|regular|dense)\/coast\.avif|(?:regular|dense)\/coast\.webp)$/);
   assert.equal(new Set(rendering.cards).size,6);
   for(const path of rendering.cards)assert.equal(requests.filter(p=>p===path).length,1);
   assert.equal(new Set(requests.filter(p=>/\/(?:coast|morning|summit|tide|evening|radio)\.(?:avif|webp)$/.test(p))).size,6,'preloads must match the selected card density');
@@ -136,6 +168,17 @@ try{
   await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
   assert.match(await page.locator('#sleeve img').getAttribute('src'),/\/art\/coast\.webp$/);
   await ctx.close();console.log(engine,'fallback images and full-size artwork passed');
+ }
+ if(engine==='chromium'){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const page=await ctx.newPage();
+  await page.route('**/app.js',route=>route.abort(),{times:1});
+  await page.goto(base);
+  await page.waitForSelector('#pendingClient:visible',{timeout:14000});
+  await page.click('#pendingClient');
+  await page.waitForSelector('main .hero .primary');
+  assert.equal(await page.locator('#pendingClient').count(),0);
+  await ctx.close();console.log(engine,'entry script failure still offers an accessible retry');
  }
  // A successfully committed registration must not show the signup form again
  // just because the initial private library is temporarily unavailable.
