@@ -138,7 +138,7 @@ const discovery=(()=>{
     const {op,type,source}=e.params;
     const choices=platforms[type||op];
     if(!choices)return '';
-    return `<label class="browseSource"><select aria-label="音乐平台" data-browse-source>${['all',...choices].map(x=>`<option value="${x}" ${x===source?'selected':''}>${name(x)}</option>`).join('')}</select>${icon('down',15)}</label>`;
+    return glassChoice('音乐平台',['all',...choices].map(value=>[value,name(value)]),source,'data-browse-source','browseSource');
   }
   function trackFilter(e){
     const n=e.result?.filtered;

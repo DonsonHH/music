@@ -43,11 +43,8 @@ function syncThemeColor(){
   if(meta.content!==color)meta.content=color;
 }
 systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
-function prefOptions(choices,selected){
-  return Object.entries(choices).map(([key,value])=>`<option value="${key}" ${key===selected?'selected':''}>${esc(value)}</option>`).join('');
-}
 function choice(label,key,choices,selected=prefs[key]){
-  return `<label class="prefRow"><span>${label}</span><select data-pref="${key}">${prefOptions(choices,selected)}</select></label>`;
+  return '<div class="prefRow"><span>'+esc(label)+'</span>'+glassChoice(label,choices,selected,'data-pref="'+key+'"')+'</div>';
 }
 function displayValue(k){
   return k==='offset'?(prefs[k]>0?'+':'')+prefs[k].toFixed(1)+' 秒':prefs[k]+'%';
@@ -75,7 +72,7 @@ function checkSleep(){
 }
 function updateSleep(){
   if($('sleepLabel'))$('sleepLabel').textContent=sleepText();
-  if(!timerEnd&&$('sleepSelect'))$('sleepSelect').value='off';
+  if(!timerEnd&&$('sleepSelect'))reflectChoice($('sleepSelect'),'off');
 }
 document.addEventListener('visibilitychange',checkSleep);
 function bitrate(){
@@ -239,13 +236,13 @@ function preferencePage(){
       <label class="prefRow"><span>播放失败时自动换源</span><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}></label>
       ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}></label>
       <label class="prefRow"><span>隐藏不足 60 秒的试听</span><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}></label>`:''}
-      <label class="prefRow"><span id="sleepLabel">${sleepText()}</span><select aria-label="睡眠定时" id="sleepSelect" data-pref="sleep">
-        ${prefOptions({off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},timerEnd===-1?'end':timerEnd?'running':'off')}
-      </select></label></section>
+      <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
+        {off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},
+        timerEnd===-1?'end':timerEnd?'running':'off','id="sleepSelect" data-pref="sleep"')}</div></section>
       <p class="prefHint">优先音源用于搜索排序和自动换源。实际音质取决于曲目与账号。</p>`;
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
-       ${choice('主题','theme',{system:'跟随系统',dark:'深色',light:'浅色'})}
+       ${choice('主题','theme',themeItems)}
        <label class="prefRow"><span>封面边缘进度</span><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}></label>
        <label class="prefRow"><span>底栏同步歌词</span><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}></label>
        ${slider('歌词大小','font',80,140,5)}
@@ -276,7 +273,7 @@ function changePref(target){
     const out=document.querySelector('[data-value="'+k+'"]');if(out)out.textContent=displayValue(k);
     drawSlider(target);
   }
-  if(k==='theme')shell();
+  if(k==='theme')syncThemeControls();
   if(k==='dockLyrics')updateDockLyrics();
   if(k==='priority'||k==='fallback')toast('下次点播时生效');
 }
