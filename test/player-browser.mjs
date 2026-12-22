@@ -183,12 +183,12 @@ async function scenario(width){
     }
     if(width===390&&engine==='chromium'){
       const client=await context.newCDPSession(page);
-      async function drag(sel,dx){
+      async function drag(sel,dx,cancel=false){
         const r=await page.locator(sel).boundingBox(),x=r.x+r.width/2,y=r.y+r.height/2;
-        const send=(type,offset)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+offset,y}]});
+        const send=(type,offset)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x:x+offset,y}]});
         await send('touchStart',0);
         for(let i=1;i<=6;i++)await send('touchMove',i*dx/6);
-        await send('touchEnd',dx);
+        await send(cancel?'touchCancel':'touchEnd',dx);
       }
       await drag('#now .open',-64);
       await wait(()=>document.querySelector('audio').src.endsWith('/evening')&&document.querySelector('audio').currentTime>.4);
@@ -196,7 +196,11 @@ async function scenario(width){
       await page.tap('#now .mini img');await page.waitForSelector('.bigCover');
       await drag('.bigCover',78);
       await wait(()=>document.querySelector('audio').src.endsWith('/morning')&&!document.querySelector('audio').paused);
-      await page.tap('.qualityBadge');await page.waitForSelector('#qualityLevel');await drag('#qualityLevel',112);
+      await page.tap('.qualityBadge');await page.waitForSelector('#qualityLevel');
+      const original=await page.locator('#qualityLevel').inputValue();
+      await drag('#qualityLevel',112,true);
+      assert.equal(await page.locator('#qualityLevel').inputValue(),original,'cancelled touch restores the prior tier');
+      await drag('#qualityLevel',112);
       assert(await page.locator('#qualityMenu').isVisible(),'touch release keeps the selected tier in view');
       assert.equal(await page.locator('#qualityLevel').inputValue(),'400');
       await page.tap('.qualityBadge');await wait(()=>document.querySelector('#qualityMenu').hidden);

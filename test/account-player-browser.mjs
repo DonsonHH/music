@@ -98,10 +98,18 @@ try{
   await click('.qualityBadge');assert(await page.locator('#qualityMenu').isHidden());
   await click('.qualityBadge');await page.waitForSelector('#qualityLevel');
   assert.equal(await page.locator('#qualityTitle').textContent(),'无损');
+  // While a request is pending, the listener may start previewing a second
+  // tier. Recovery must update the committed choice without moving their hand.
+  const dial=page.locator('#qualityLevel'),box=await dial.boundingBox();
+  await page.mouse.move(box.x+box.width*.75,box.y+box.height/2);
+  await page.mouse.down();await page.mouse.move(box.x+box.width*.98,box.y+box.height/2);
+  assert.equal(await dial.getAttribute('aria-valuetext'),'Hi-Res');
   release();holdLossless=null;
   await restored();
   assert(await page.locator('#qualityMenu').isVisible(),'the reopened picker follows the recovery in place');
   assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').textContent(),'标准');
+  assert.equal(await dial.getAttribute('aria-valuetext'),'Hi-Res','recovery does not override the live pointer');
+  await page.mouse.move(box.x+box.width*.25,box.y+box.height/2);await page.mouse.up();
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
   assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
   await page.keyboard.press('Escape');await click('.qualityBadge');

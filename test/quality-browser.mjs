@@ -113,6 +113,23 @@ try{
   await page.keyboard.press('Escape');await page.mouse.up();await panel.waitFor({state:'hidden'});
   await badge.click();await slider.waitFor();
   assert.equal(await slider.inputValue(),'200','aborted pointer work must not commit after dismissal');
+  await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
+  const gap=await slider.evaluate(input=>{
+    const x=()=>{const r=document.querySelector('.levelThumb').getBoundingClientRect();return r.x+r.width/2};
+    const stop=document.querySelector('.levelStops i').getBoundingClientRect();
+    const before=x();
+    input.addEventListener('pointerdown',()=>window.dialContact=x(),{once:true});
+    return {before,x:stop.x+stop.width/2,y:stop.y+stop.height/2};
+  });
+  await page.mouse.click(gap.x,gap.y);
+  assert(Math.abs((await page.evaluate(()=>window.dialContact))-gap.before)<1,'tap-to-jump starts from the current lens position');
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'自动');
+  await panel.locator('[data-do="tier:lossless"]').focus();
+  await page.keyboard.press('ArrowRight');
+  assert(await slider.evaluate(el=>el===document.activeElement),'arrows on tier buttons move focus to the slider');
+  assert.equal(await slider.getAttribute('aria-valuetext'),'Hi-Res');
+  await page.keyboard.press('Enter');
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
   await badge.click();await panel.waitFor({state:'hidden'});
   await page.emulateMedia({reducedMotion:'reduce'});
   await badge.click();await slider.waitFor();

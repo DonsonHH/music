@@ -161,11 +161,13 @@ function qualityKey(e){
     if(e.target===(e.shiftKey?buttons[0]:buttons[buttons.length-1]))hideQuality(true);
     return true;
   }
-  if(e.target.id==='qualityLevel'&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
+  if(e.target.matches?.('#qualityLevel,.tiers button')&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
     e.preventDefault();
-    const input=e.target;
+    const input=$('qualityLevel');
+    const index=input===e.target?Math.round(input.value/100):tiers.indexOf(e.target.dataset.do.split(':')[1]);
+    if(input!==e.target)input.focus({preventScroll:true});
     input.value=e.key==='Home'?input.min:e.key==='End'?input.max:
-      100*(Math.round(input.value/100)+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-1:1));
+      100*(index+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-1:1));
     input.dispatchEvent(new Event('input'));
     return true;
   }
@@ -226,14 +228,24 @@ function qualityDial(panel,selection){
   }
   function commit(id,velocity){
     const index=tiers.indexOf(id);
-    slider.value=index*100;
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(tiers[i]===id)));
+    if(pointer)return; // A response may arrive during the next preview.
+    slider.value=index*100;
     preview(index);animate('position',index/4,velocity);
   }
   function move(e){
     if(pointer?.id!==e.pointerId)return;
     const {start,span,offset}=pointer;
     const raw=(e.clientX-start-offset)/span;
+    slider.value=Math.round(unit(raw)*400);
+    preview(Math.round(slider.value/100));
+    if(pointer.tap!==undefined){
+      if(Math.abs(e.clientX-pointer.tap)<3){
+        if(e.type==='pointerdown')animate('position',unit(raw));
+        return;
+      }
+      pointer.tap=undefined;
+    }
     const delta=raw-unit(raw);
     const pos=unit(raw)+6*Math.tanh(delta*span/25)/span;
     const dt=Math.max(4,e.timeStamp-pointer.time)/1000;
@@ -247,13 +259,11 @@ function qualityDial(panel,selection){
       springs.position.stop();delete springs.position;moving.delete('position');
     }
     state.position=pos;paint();
-    slider.value=Math.round(unit(raw)*400);
-    preview(Math.round(slider.value/100));
   }
   function release(e,cancel=false){
     if(pointer?.id!==e.pointerId)return;
     if(!cancel)move(e);
-    const velocity=e.timeStamp-pointer.time>80?0:pointer.velocity;
+    const velocity=pointer.tap!==undefined?undefined:e.timeStamp-pointer.time>80?0:pointer.velocity;
     pointer=null;
     animate('width',0);animate('height',0);
     if(cancel)commit(selectedTier(),0);
@@ -266,7 +276,8 @@ function qualityDial(panel,selection){
     const r=slider.getBoundingClientRect(),scale=r.width/width;
     const span=(width-44)*scale,start=r.left+22*scale;
     const dx=e.clientX-start-state.position*span;
-    pointer={id:e.pointerId,time:e.timeStamp,start,span,offset:Math.abs(dx)<14*scale?dx:0,velocity:0};
+    const onBead=Math.abs(dx)<14*scale;
+    pointer={id:e.pointerId,time:e.timeStamp,start,span,offset:onBead?dx:0,tap:onBead?undefined:e.clientX,velocity:0};
     animate('width',1);animate('height',1);
     move(e);
   };
