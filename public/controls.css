@@ -50,7 +50,8 @@ dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{back
 #player:not(.idle) .qualityBadge{box-shadow:var(--tile-rim)}
 #tools .qualityBadge small{font-variant-numeric:tabular-nums}
 #search #clearSearch{transition:transform .22s var(--spring),opacity .16s var(--enter)}
-@starting-style{#search #clearSearch{transform:translateX(5px) scale(.42);opacity:0}}
+#search:not(.hasQuery) #clearSearch{pointer-events:none;opacity:0;transform:translateX(6px) scale(.74)}
+@starting-style{#search #clearSearch{transform:translateX(5px) scale(.72);opacity:0}}
 @media(max-width:760px){
   .glassChoice,.prefLevel{min-width:122px;padding-inline:10px;font-size:13px}
   .glassChoice.browseSource{min-width:113px}
@@ -74,4 +75,54 @@ dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{back
   .browseFilter,.browseActions .pill{height:36px}
   .heroActs{gap:8px}
   .browseCopy .heroActs{gap:5px}
+}
+/* Optical controls. All extra layers are inert and never take focus or taps. */
+.control-light,.control-pulse{position:fixed;pointer-events:none;z-index:29;display:block;contain:strict}
+.control-light{inset:0 auto auto 0;mix-blend-mode:screen;box-shadow:inset 0 1px #ffffff14}
+.light .control-light{mix-blend-mode:normal;box-shadow:inset 0 0 0 1px #9a6bed26}
+.control-pulse{border-radius:50%;border:1px solid #fefaffaa;box-shadow:inset 0 0 10px #ffffff45}
+.light .control-pulse{border-color:#754bc7a1;box-shadow:inset 0 0 10px #8655d432}
+.rail-tracker{position:absolute;top:0;pointer-events:none;z-index:1;border-radius:16px;border:1px solid var(--glint);
+  background:linear-gradient(126deg,#ffffff0c,#b998ff10 62%,transparent);box-shadow:inset 0 1px #fff2}
+.railTip{position:fixed;z-index:42;pointer-events:none;translate:0 -50%;border-radius:12px;max-width:min(80vw,270px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--font);font-size:13px;padding:7px 12px;background:var(--side);box-shadow:var(--edgeLight),var(--depth)}
+.switchGlass{flex:none;position:relative;display:inline-block;width:48px;height:28px;border-radius:16px;vertical-align:middle}
+.prefRow .switchGlass input[role=switch]{margin:0;position:absolute;inset:0;width:100%;height:100%;border:0;
+  background:linear-gradient(135deg,#aaa8be55,#aaa8be38);box-shadow:inset 0 1px 3px #05011232,inset 0 -1px #ffffff36}
+.prefRow .switchGlass input[role=switch]:checked{background:linear-gradient(130deg,#9069d3,#8965db 50%,#bc9af4)}
+.prefRow .switchGlass input[role=switch]:after{display:none}
+.switchGlass input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.switchGlass input:before{content:"";position:absolute;inset:-6px 0}
+.switchDrop,.rangeOrb{display:block;position:absolute;pointer-events:none;border-radius:var(--r-pill);
+  box-shadow:inset 0 0 0 1px #ffffffb0,inset 0 2px 2px #ffffffbe,inset 0 -1px 2px #fff5,0 1px 3px #120d3159,0 3px 8px #12072927;
+  background:linear-gradient(164deg,#fff,#fdfaffcf 50%,#ece5f3ba)}
+.switchDrop{top:3px;left:3px;width:22px;height:22px}
+.switchGlass input:checked+.switchDrop{transform:translate3d(20px,0,0)}
+.switchGlass:active .switchDrop{background:linear-gradient(156deg,#fff9,#ded1ff73)}
+.liquidRange{display:flex;align-items:center;position:relative;min-width:0;flex:1;isolation:isolate}
+.liquidRange input[type=range]{margin:0;border-radius:6px;touch-action:none}
+.liquidRange input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.liquidRange input[type=range]::-webkit-slider-thumb{width:1px!important;height:1px!important;opacity:0!important}
+.liquidRange input[type=range]::-moz-range-thumb{width:1px!important;height:1px!important;opacity:0!important;border:0}
+.rangeOrb{top:50%;left:-7px;width:14px;height:14px}
+.adjust .liquidRange input{height:36px}
+.volumeBox .liquidRange{flex:0 0 auto}
+.volumeBox .rangeOrb,.timeline .rangeOrb{width:11px;height:11px;left:-5.5px;opacity:0;transition:opacity 130ms var(--enter)}
+.timeline .liquidRange{overflow:visible}
+.immersive .timeline .rangeOrb,.liquidRange:focus-within .rangeOrb,.liquidRange:active .rangeOrb{opacity:1}
+@media(hover:hover) and (pointer:fine){.liquidRange:hover .rangeOrb{opacity:1}}
+.immersive .timeline .rangeOrb{width:14px;height:14px;left:-7px}
+.immersive #player .liquidRange #seek{--track:linear-gradient(to right,#fff var(--pct),#ffffff47 var(--pct)) center/100% 6px no-repeat}
+@media(max-width:759px){body:not(.immersive) #player .liquidRange #seek{--track:linear-gradient(to right,var(--accent) var(--pct),#9893ac42 var(--pct)) center/100% 4px no-repeat}}
+@media(max-width:759px) and (orientation:portrait),(max-width:519px){
+  .immersive .timeline .liquidRange{grid-column:1/-1;grid-row:1}
+}
+@media(forced-colors:active){
+  .rangeOrb,.switchDrop{background:Highlight;border:1px solid CanvasText}
+  .prefRow .switchGlass input[role=switch]{border:1px solid CanvasText}
+  .glassChoice,.choiceOption[aria-selected=true]{border:1px solid ButtonText}
+}
+body.still :is(.control-light,.control-pulse,.rail-tracker),[inert] .rail-tracker{display:none}
+@media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
+  .control-light,.control-pulse,.rail-tracker{display:none}
 }

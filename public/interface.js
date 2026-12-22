@@ -8,6 +8,7 @@ function railTools(){
     '<button data-do="foldRail" aria-controls="rail">'+icon('collapseRail',18)+'<span></span></button></div>';
 }
 function updateRail(){
+  hideTracker();clearLight();
   const collapsed=!mobileNav.matches&&read(prefName()+'.compact',compactRail.matches)===true;
   document.body.classList.toggle('compactRail',collapsed);
   const fold=rail.querySelector('[data-do=foldRail]');
@@ -71,7 +72,13 @@ const queryBox=$('query'),clearQuery=$('clearSearch');
 function syncSearch(){
   const hasText=!!queryBox.value;
   $('search').classList.toggle('hasQuery',hasText);
-  clearQuery.hidden=!hasText;
+  clearQuery.inert=!hasText;
+  if(hasText)clearQuery.hidden=false;
+  else if(!canAnimate())clearQuery.hidden=true;
+  else if(!clearQuery.hidden){
+    const motions=clearQuery.getAnimations();
+    Promise.allSettled(motions.map(m=>m.finished)).then(()=>{if(!queryBox.value)clearQuery.hidden=true});
+  }
 }
 queryBox.addEventListener('input',syncSearch);
 clearQuery.addEventListener('mousedown',e=>e.preventDefault());
@@ -92,3 +99,270 @@ rail.addEventListener('change',e=>{
   if(!e.target.hasAttribute('data-rail-theme'))return;
   prefs.theme=e.target.value;save(prefName(),prefs);applyAppearance();syncThemeControls();
 });
+// The optional renderer is a static same-origin script. It sees only screen
+// geometry and palette colours. Controls stay usable if it never arrives.
+const lowGlass=matchMedia('(prefers-reduced-transparency:reduce),(forced-colors:active)');
+const finePointer=matchMedia('(hover:hover) and (pointer:fine)');
+const effectsAllowed=()=>canAnimate()&&!lowGlass.matches&&!navigator.connection?.saveData;
+let lensLoading=false,lensIdle=0,lightFrame=0;
+const awaitingLens=new Map();
+function requestLens(){
+  if(!effectsAllowed()||lensLoading||window.dmLens)return;
+  const entry=document.querySelector('script[data-lens-src]');
+  if(!entry)return;
+  const {lensSrc,lensIntegrity}=entry.dataset;
+  if(!/^\/v\/[0-9a-f]{64}\/lens\.js$/.test(lensSrc)||!/^sha256-[A-Za-z0-9+/]{43}=$/.test(lensIntegrity))return;
+  const script=document.createElement('script');
+  lensLoading=true;script.async=true;script.src=lensSrc;script.integrity=lensIntegrity;
+  script.fetchPriority='low';
+  script.onload=()=>{
+    if(effectsAllowed()&&window.dmLens){
+      window.dmLens.warm();
+      for(const [el,kind] of awaitingLens)if(el.isConnected)window.dmLens.track(el,kind,true);
+    }
+    awaitingLens.clear();
+  };
+  script.onerror=()=>{awaitingLens.clear();script.remove()};
+  document.head.append(script);
+}
+function trackLens(el,kind,active){
+  if(!el)return;
+  if(!active){
+    awaitingLens.delete(el);
+    window.dmLens?.track(el,kind,false);
+    return;
+  }
+  if(!effectsAllowed()||!el.isConnected||el.closest('dialog'))return;
+  if(window.dmLens)return window.dmLens.track(el,kind,true);
+  if(awaitingLens.size>=6)awaitingLens.delete(awaitingLens.keys().next().value);
+  awaitingLens.set(el,kind);requestLens();
+}
+function syncEffects(){
+  if(!effectsAllowed()){
+    awaitingLens.clear();
+    if(lensIdle){
+      if(window.cancelIdleCallback)cancelIdleCallback(lensIdle);else clearTimeout(lensIdle);
+      lensIdle=0;
+    }
+    clearLight();hideTracker();window.dmLens?.destroy();
+  }else if(!lensIdle&&document.readyState==='complete'){
+    const idle=()=>{
+      lensIdle=0;
+      if(!effectsAllowed())return;
+      if(window.dmLens)window.dmLens.warm();else requestLens();
+    };
+    lensIdle=window.requestIdleCallback?requestIdleCallback(idle,{timeout:2200}):setTimeout(idle,280);
+  }
+}
+for(const query of [lowGlass,reduced])query.addEventListener('change',syncEffects);
+window.addEventListener('load',syncEffects,{once:true});
+window.addEventListener('pageshow',event=>{if(event.persisted)syncEffects()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncEffects()});
+
+// Every range remains a native input for assistive devices and keyboard use.
+// Only its visual thumb moves. A programmatic playhead update never wakes GL.
+const rangeStates=new WeakMap();
+const rangeSize=new ResizeObserver(entries=>{
+  for(const {target,contentRect} of entries){
+    const input=target.querySelector('input'),state=rangeStates.get(input);
+    if(state&&contentRect.width){state.width=contentRect.width;state.draw()}
+  }
+});
+function paintRange(input,ratio){
+  const parent=input.parentElement;
+  if(!parent.classList.contains('liquidRange'))return;
+  let state=rangeStates.get(input);
+  if(!state){
+    const orb=input.nextElementSibling;
+    state={width:parent.clientWidth,ratio:0,held:false,scale:0};
+    state.draw=()=>{
+      const x=state.width*state.ratio;
+      const s=state.scale;
+      orb.style.transform='translate3d('+x+'px,-50%,0) scale('+(1+.76*s)+','+(1+.28*s)+')';
+    };
+    state.resize=held=>{
+      state.held=held;
+      if(held)trackLens(orb,'range',true);
+      if(state.ease)state.ease.to(Number(held));
+      else state.ease=springMotion(0,Number(held),v=>{
+        state.scale=v;state.draw();
+      },{omega:22,zeta:.68,done:()=>{if(!state.held)trackLens(orb,'range',false)}});
+    };
+    rangeStates.set(input,state);rangeSize.observe(parent);
+  }
+  state.ratio=Math.min(1,Math.max(0,ratio));
+  input.style.setProperty('--pct',100*state.ratio+'%');state.draw();
+}
+const switches=new WeakMap();
+function setDrop(input,press){
+  const drop=input.nextElementSibling;
+  if(!drop?.classList.contains('switchDrop'))return;
+  let controller=switches.get(input);
+  if(!controller){
+    const side=input.checked?1:0;
+    let position=press===undefined?1-side:side,held=0,dx=0;
+    const draw=()=>{
+      const speed=Math.min(.38,Math.abs(dx)*.032);
+      const stretch=1+speed+held*.22;
+      drop.style.transform='translate3d('+(position*20)+'px,0,0) scale('+stretch+','+(1-.32*speed+held*.06)+')';
+    };
+    const done=()=>{if(!input.matches(':active')&&held===0&&Math.abs(position-Number(input.checked))<.0005)trackLens(drop,'switch',false)};
+    const move=springMotion(position,position,(v,speed)=>{position=v;dx=speed;draw()},{omega:22,zeta:.68,done});
+    const grip=springMotion(0,0,v=>{held=v;draw()},{omega:18,zeta:.48,done});
+    controller={move,grip};switches.set(input,controller);
+  }
+  trackLens(drop,'switch',true);
+  if(press===undefined)controller.move.to(input.checked?1:0);
+  else controller.grip.to(press?1:0);
+}
+document.addEventListener('change',e=>{
+  if(e.target.matches('.switchGlass input'))setDrop(e.target);
+},true);
+
+const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card),.choiceOption,.glassChoice';
+const lightTarget=motionTarget+',.browseCompact .card,.prefBox,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,#search,dialog input';
+let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
+const pressTargets=new Map(),pressure=new WeakMap();
+function clearLight(){
+  cancelAnimationFrame(lightFrame);lightFrame=0;
+  if(hoverButton)trackLens(hoverButton,'press',false);
+  hoverButton=null;lightTargetNode=null;
+  light?.remove();
+}
+function illuminate(x,y,el){
+  if(!el||!finePointer.matches||!effectsAllowed())return clearLight();
+  const button=el.matches('.mainPlay,.heroActs .pill,.qualityBadge')?el:null;
+  if(hoverButton!==button){
+    if(hoverButton)trackLens(hoverButton,'press',false);
+    hoverButton=button;
+    if(button)trackLens(button,'press',true);
+  }
+  lightTargetNode=el;lightX=x;lightY=y;
+  if(lightFrame)return;
+  lightFrame=requestAnimationFrame(()=>{
+    lightFrame=0;
+    const target=lightTargetNode;
+    if(!target?.isConnected)return clearLight();
+    const r=target.getBoundingClientRect();
+    if(!light){
+      light=document.createElement('i');light.className='control-light';light.setAttribute('aria-hidden','true');
+    }
+    const host=target.closest('dialog')||document.body;
+    if(light.parentNode!==host)host.append(light);
+    const origin=host===modal?host.getBoundingClientRect():null;
+    Object.assign(light.style,{width:r.width+'px',height:r.height+'px',borderRadius:getComputedStyle(target).borderRadius,
+      transform:'translate3d('+(r.x-(origin?.x||0))+'px,'+(r.y-(origin?.y||0))+'px,0)',
+      background:'radial-gradient(ellipse 105px 72px at '+(lightX-r.x)+'px '+(lightY-r.y)+'px,#ffffff21,transparent 95%)'});
+  });
+}
+function pressControl(el,active){
+  if(!el)return;
+  if(!canAnimate()){
+    const state=pressure.get(el);
+    state?.x.stop();state?.y.stop();pressure.delete(el);el.style.removeProperty('scale');return;
+  }
+  let state=pressure.get(el);
+  if(!state){
+    let x=1,y=1;
+    const draw=()=>{el.style.scale=x+' '+y};
+    state={
+      x:springMotion(1,1,v=>{x=v;draw()},{omega:18,zeta:.48}),
+      y:springMotion(1,1,v=>{y=v;draw()},{omega:13,zeta:.40})
+    };
+    pressure.set(el,state);
+  }
+  state.x.to(active ? .956 : 1,active?-.55:undefined);
+  state.y.to(active ? .92 : 1,active?-.85:undefined);
+}
+function ripple(el,x,y){
+  const b=el.getBoundingClientRect(),surface=el.closest('dialog')||document.body;
+  const origin=surface===modal?surface.getBoundingClientRect():null;
+  const wave=document.createElement('i');
+  wave.className='control-pulse';wave.setAttribute('aria-hidden','true');
+  const size=Math.min(132,Math.max(40,b.width*.82));
+  Object.assign(wave.style,{left:(x-size/2-(origin?.x||0))+'px',top:(y-size/2-(origin?.y||0))+'px',
+    width:size+'px',height:size+'px',clipPath:'inset('+(b.top-y+size/2)+'px '+(x-b.right+size/2)+'px '+(y-b.bottom+size/2)+'px '+(b.left-x+size/2)+'px round '+getComputedStyle(el).borderRadius+')'});
+  surface.append(wave);
+  const pulse=wave.animate([{transform:'scale(.2)',opacity:.56},{transform:'scale(1)',opacity:0}],{duration:420,easing:'cubic-bezier(.15,.82,.31,1)'});
+  pulse.finished.then(()=>wave.remove(),()=>wave.remove());
+}
+function pressEnd(event){
+  const state=pressTargets.get(event.pointerId);
+  if(!state)return;
+  pressTargets.delete(event.pointerId);
+  if(state.range)return state.range.resize(false);
+  if(state.toggle)return setDrop(state.toggle,false);
+  pressControl(state.el,false);
+  if(state.el!==hoverButton)trackLens(state.el,'press',false);
+}
+document.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!e.isPrimary)return;
+  const range=rangeStates.get(e.target);
+  if(range){pressTargets.set(e.pointerId,{range});range.resize(true);return}
+  const toggle=e.target.closest('.switchGlass')?.querySelector('input');
+  if(toggle){pressTargets.set(e.pointerId,{toggle});setDrop(toggle,true);return}
+  const el=e.target.closest(motionTarget);
+  if(!el||!effectsAllowed())return;
+  pressTargets.set(e.pointerId,{el});
+  pressControl(el,true);
+  if(el.matches('.mainPlay,.heroActs .pill,.qualityBadge'))trackLens(el,'press',true);
+  ripple(el,e.clientX,e.clientY);
+},true);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pressEnd,true);
+function releasePresses(){
+  for(const pointerId of pressTargets.keys())pressEnd({pointerId});
+  clearLight();hideTracker();
+}
+window.addEventListener('blur',releasePresses);
+window.addEventListener('pagehide',releasePresses);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releasePresses()});
+document.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse'&&!e.buttons)illuminate(e.clientX,e.clientY,e.target.closest(lightTarget));
+},{passive:true});
+document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearLight()});
+document.addEventListener('scroll',clearLight,{capture:true,passive:true});
+
+// One hover tracker independent of the persistent selection. The anchored
+// tooltip lives outside the scrolling drawer so clipped labels remain legible.
+const tracker=document.createElement('i'),railTip=document.createElement('div');
+tracker.className='rail-tracker';tracker.hidden=true;tracker.setAttribute('aria-hidden','true');rail.append(tracker);
+railTip.className='railTip';railTip.setAttribute('role','tooltip');railTip.hidden=true;document.body.append(railTip);
+let hoverRail=null,trackerY,tipTimer;
+function hideTracker(){
+  clearTimeout(tipTimer);railTip.hidden=true;hoverRail=null;
+  trackerY?.stop();tracker.hidden=true;
+  trackLens(tracker,'travel',false);
+}
+function followRail(button){
+  if(!button||mobileNav.matches||!finePointer.matches)return hideTracker();
+  if(hoverRail===button)return;
+  hoverRail=button;
+  const r=button.getBoundingClientRect(),base=rail.getBoundingClientRect();
+  if(document.body.classList.contains('compactRail')){
+    clearTimeout(tipTimer);
+    const show=()=>{
+      if(!button.isConnected||hoverRail!==button)return;
+      railTip.textContent=button.getAttribute('aria-label')||button.title;
+      railTip.style.left=(base.right+8)+'px';railTip.style.top=(r.top+r.height/2)+'px';railTip.hidden=false;
+    };
+    if(railTip.hidden)tipTimer=setTimeout(show,270);else show();
+  }
+  if(!effectsAllowed())return;
+  const y=r.top-base.top-1;
+  tracker.style.width=r.width+'px';tracker.style.height=r.height+'px';tracker.style.left=r.left-base.left-1+'px';
+  const draw=(v,speed)=>{tracker.style.transform='translate3d(0,'+v+'px,0) scaleY('+(1+Math.min(.13,Math.abs(speed)/6000))+')'};
+  if(tracker.hidden||!trackerY){
+    trackerY?.stop();trackerY=springMotion(y,y,draw,{omega:16,zeta:.62});
+    tracker.hidden=false;trackLens(tracker,'travel',true);
+  }else{trackerY.to(y);trackLens(tracker,'travel',true)}
+}
+rail.addEventListener('pointerover',e=>{
+  if(e.pointerType==='mouse')followRail(e.target.closest('.navrow,.railTools button'));
+});
+rail.addEventListener('focusin',e=>{
+  if(e.target.matches(':focus-visible'))followRail(e.target.closest('.navrow,.railTools button'));
+});
+rail.addEventListener('focusout',hideTracker);
+rail.addEventListener('pointerleave',hideTracker);
+rail.addEventListener('scroll',hideTracker,true);
+window.addEventListener('resize',()=>{hideTracker();clearLight()});
