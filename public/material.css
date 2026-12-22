@@ -75,7 +75,7 @@ header{border-bottom:1px solid var(--line)}
   .sourceChip{min-width:0;min-height:32px;padding:0 9px;gap:4px;max-width:102px;font-size:11px}
   .track:has(.sourceChip) time{display:none}
   .sourceChip svg{display:none}
-  .track:has(.sourceChip) .rowPlay{gap:8px}
+  .browseRows:has(.sourceChip) .rowPlay{gap:8px}
 }
 @media(max-width:520px){
   .stageActions{gap:2px}

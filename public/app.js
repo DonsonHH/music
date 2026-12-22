@@ -181,6 +181,7 @@ function go(target,index){
   afterLogin='';
   const changed=target!==view,prior=canAnimate()&&$('rail').querySelector('.selected')?.getBoundingClientRect();
   const activeTab=canAnimate()&&document.querySelector('.prefTabs [aria-pressed=true]')?.getBoundingClientRect();
+  const priorType=canAnimate()&&document.querySelector('.browseTabs [aria-pressed=true]')?.getBoundingClientRect();
   closePanels();
   trail[at].top=$('rightPane').scrollTop;
   if(index!==undefined)at=index;
@@ -195,6 +196,7 @@ function go(target,index){
   shell();render();$('rightPane').scrollTop=index===undefined?0:trail[at].top;
   if(changed){
     glide($('content'),[{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],180);
+    if(priorType)moveIndicator(document.querySelector('.browseTabs [aria-pressed=true]'),priorType);
     if(!mobileNav.matches)moveIndicator($('rail').querySelector('.selected'),prior);
   }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-pressed=true]'),activeTab);
 }
@@ -321,7 +323,7 @@ function player(){
   tintPlayer(t);controlButtons();
   $('tools').innerHTML='<button class="qualityBadge" data-do="quality">'+shortQuality()+'</button>'+
     '<div class="volumeBox">'+btn('mute',audio.muted||!audio.volume?'取消静音':'静音',audio.muted||!audio.volume?'mute':'volume',19)+
-    `<input type="range" id="volume" aria-label="音量" min="0" max="100" value="${audio.muted?0:Math.round(audio.volume*100)}"></div>`+
+    `<span class="liquidRange"><input type="range" id="volume" aria-label="音量" min="0" max="100" value="${audio.muted?0:Math.round(audio.volume*100)}"><i class="rangeOrb" aria-hidden="true"></i></span></div>`+
     btn('lyricView','沉浸歌词','lyrics',21)+btn('queue','播放队列','songs',22);
   updateLyricButton();
   paint($('volume')); progress();updateStream();
@@ -344,7 +346,7 @@ function controlButtons(){
   repeat.className='ic'+(loop?' accent mode'+loop:'');
   repeat.title=['顺序播放','列表循环','单曲循环'][loop];repeat.setAttribute('aria-label',repeat.title);
 }
-function paint(el){el.style.setProperty('--pct',100*el.value/el.max+'%')}
+function paint(el){drawSlider(el)}
 function progress(){
   const duration=Number.isFinite(audio.duration)&&audio.src?audio.duration:current?.duration||0;
   const position=playbackPosition();

@@ -32,6 +32,7 @@ function applyAppearance(){
   document.body.style.setProperty('--glow',prefs.motion/100);
   document.body.classList.toggle('still',prefs.motion===0);
   if(!prefs.motion)completeExits();
+  syncEffects();
   document.body.classList.toggle('noEdge',!prefs.coverProgress);
   syncThemeColor();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
@@ -50,7 +51,7 @@ function displayValue(k){
   return k==='offset'?(prefs[k]>0?'+':'')+prefs[k].toFixed(1)+' 秒':prefs[k]+'%';
 }
 function slider(label,key,min,max,step){
-  return `<label class="prefRow"><span>${label}</span><span class="adjust"><input aria-label="${label}" data-pref="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${prefs[key]}"><output data-value="${key}">${displayValue(key)}</output></span></label>`;
+  return `<label class="prefRow"><span>${label}</span><span class="adjust"><span class="liquidRange"><input aria-label="${label}" data-pref="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${prefs[key]}"><i class="rangeOrb" aria-hidden="true"></i></span><output data-value="${key}">${displayValue(key)}</output></span></label>`;
 }
 function sleepText(){
   if(timerEnd===-1)return '本曲结束后暂停';
@@ -345,9 +346,9 @@ function preferencePage(){
       <section class="prefBox">
       <div class="prefRow"><span>默认在线音质</span><button class="prefLevel" data-pref="quality" data-do="quality" value="${prefs.quality}">${icon('wave',17)}<span>${qualityLabels[prefs.quality]}</span>${icon('down',14)}</button></div>
       ${choice('优先音源','priority',{auto:'自动',...platformNames})}
-      <label class="prefRow"><span>播放失败时自动换源</span><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}></label>
-      ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}></label>
-      <label class="prefRow"><span>隐藏不足 60 秒的试听</span><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}></label>`:''}
+      <label class="prefRow"><span>播放失败时自动换源</span><span class="switchGlass"><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+      ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+      <label class="prefRow"><span>隐藏不足 60 秒的试听</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>`:''}
       <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
         {off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},
         timerEnd===-1?'end':timerEnd?'running':'off','id="sleepSelect" data-pref="sleep"')}</div></section>
@@ -355,8 +356,8 @@ function preferencePage(){
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
        ${choice('主题','theme',themeItems)}
-       <label class="prefRow"><span>封面边缘进度</span><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}></label>
-       <label class="prefRow"><span>底栏同步歌词</span><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}></label>
+       <label class="prefRow"><span>封面边缘进度</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+       <label class="prefRow"><span>底栏同步歌词</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
        ${slider('歌词大小','font',80,140,5)}
        ${slider('歌词提前量','offset',-5,5,.1)}
        ${slider('动态光影','motion',0,100,5)}</section>
@@ -390,7 +391,9 @@ function changePref(target){
   if(k==='priority'||k==='fallback')toast('下次点播时生效');
 }
 function drawSlider(input){
-  input.style.setProperty('--pct',(input.value-input.min)/(input.max-input.min)*100+'%');
+  const size=Number(input.max)-Number(input.min);
+  const ratio=size?(Number(input.value)-Number(input.min))/size:0;
+  paintRange(input,ratio);
 }
 $('content').addEventListener('input',e=>{if(e.target.type==='range')changePref(e.target)});
 $('content').addEventListener('change',e=>{if(e.target.type!=='range')changePref(e.target)});

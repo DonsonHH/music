@@ -49,8 +49,10 @@ const discovery=(()=>{
     pickedType='';
   }
   function pickType(type){
+    const from=$('browsePicker').querySelector('[aria-pressed=true]')?.getBoundingClientRect();
     pickedType=type;
     for(const b of $('browsePicker').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.browseKind===type));
+    moveIndicator($('browsePicker').querySelector('[aria-pressed=true]'),from);
   }
   $('query').addEventListener('focus',()=>{
     if(!owner||leaving)return;
