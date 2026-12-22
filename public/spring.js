@@ -7,7 +7,7 @@ function advanceSprings(now){
   if(springSteps.size&&!springFrame)springFrame=requestAnimationFrame(advanceSprings);
 }
 function springMotion(from,target,update,{omega=22,zeta=.68,velocity=0,done}={}){
-  let value=from,previous=performance.now();
+  let value=from,previous=performance.now(),frames=0;
   const drag=omega*zeta,freq=omega*Math.sqrt(Math.abs(1-zeta*zeta));
   const settled=()=>Math.abs(value-target)<.0005&&Math.abs(velocity)<.005;
   function stop(){
@@ -18,8 +18,11 @@ function springMotion(from,target,update,{omega=22,zeta=.68,velocity=0,done}={})
     stop();value=target;velocity=0;update(value,velocity);done?.();
   }
   function step(now){
-    const t=Math.max(0,now-previous)/1000;
-    if(!canAnimate()||t>1)return finish();
+    if(!canAnimate())return finish();
+    // Keep the first few paints continuous even under load. Then allow
+    // delayed frames to catch up, so a throttled tab never crawls for seconds.
+    if(now<=previous)return;
+    const t=Math.min(frames++<3?1/30:1,(now-previous)/1000);
     previous=Math.max(now,previous);
     // Closed-form damped oscillator. A missed frame changes time, not stiffness.
     const d=value-target,decay=Math.exp(-drag*t),phase=freq*t;
@@ -31,6 +34,7 @@ function springMotion(from,target,update,{omega=22,zeta=.68,velocity=0,done}={})
     update(value,velocity);
   }
   function to(next,initial=velocity){
+    if(target!==next||!springSteps.has(step))frames=0;
     target=next;velocity=initial;
     if(!canAnimate()||settled())return finish();
     if(!springSteps.has(step)){

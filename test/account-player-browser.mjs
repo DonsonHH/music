@@ -70,6 +70,9 @@ try{
   await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.currentTime>26&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('kbps')});
   await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent==='Second',null,{timeout:3000});
   assert(await paused());assert(await page.locator('#now .dockLine').isVisible());
+  assert(await page.locator('#qualityMenu').isVisible());
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
+  await page.keyboard.press('Escape');
   await page.locator('[data-pref=offset]').fill('5');assert.equal(await line(),'Third');
   await page.locator('[data-pref=offset]').fill('0');assert.equal(await line(),'Second');
   assert(await paused());
@@ -91,14 +94,18 @@ try{
   let release;
   holdLossless=new Promise(resolve=>{release=resolve});
   await switchTier('lossless');
+  assert(await page.locator('#qualityMenu').isVisible());
+  await click('.qualityBadge');assert(await page.locator('#qualityMenu').isHidden());
   await click('.qualityBadge');await page.waitForSelector('#qualityLevel');
   assert.equal(await page.locator('#qualityTitle').textContent(),'无损');
   release();holdLossless=null;
   await restored();
-  assert(await page.locator('#qualityMenu').isHidden(),'the reopened picker must not show the failed tier after recovery');
-  await click('.qualityBadge');
+  assert(await page.locator('#qualityMenu').isVisible(),'the reopened picker follows the recovery in place');
+  assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').textContent(),'标准');
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
-  assert.equal(await page.locator('#qualityLevel').inputValue(),'1');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
+  await page.keyboard.press('Escape');await click('.qualityBadge');
+  assert.equal(await page.locator('#qualityLevel').getAttribute('aria-valuetext'),'标准');
   await page.keyboard.press('Escape');
   assert(await paused());assert.equal(await line(),'Second');
   assert(Math.abs(await page.locator('audio').evaluate(a=>a.currentTime)-27.3)<.6);
@@ -106,6 +113,8 @@ try{
   await click('.mainPlay');await wait(()=>!document.querySelector('audio').paused);
   await switchTier('hires');
   await wait(()=>window.tierChanges.length>=4);await restored();
+  assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
   assert(!await paused());assert(await page.locator('audio').evaluate(a=>a.currentTime>=26.7));
   assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard','hires','standard']);
   await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
@@ -117,6 +126,7 @@ try{
   await switchTier('lossless');
   await wait(()=>window.tierChanges.length>=6&&document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
   assert.deepEqual(await page.evaluate(()=>window.tierChanges.slice(4)),['lossless','standard']);
+  assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
   failAll=false;
   assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
   await page.reload({waitUntil:'domcontentloaded',timeout:60000});

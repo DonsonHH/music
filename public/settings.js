@@ -142,7 +142,7 @@ function hideQuality(focus=false,immediate=false){
   if(focus&&qualityAnchor?.isConnected)qualityAnchor.focus({preventScroll:true});
 }
 function selectQuality(id,velocity){
-  if(!isShown($('qualityMenu'))||!tiers.includes(id))return;
+  if(!qualityControl||qualityControl.dragging||!isShown($('qualityMenu'))||!tiers.includes(id))return;
   const changed=qualityFor()!==id,track=trackQuality();
   if(!track){
     temporaryQuality='';prefs.quality=id;save(prefName(),prefs);
@@ -155,21 +155,22 @@ function selectQuality(id,velocity){
 }
 function qualityKey(e){
   if(e.key==='Escape'){e.preventDefault();hideQuality(true);return true}
+  if(qualityControl?.dragging){e.preventDefault();return true}
   if(e.key==='Tab'){
     const buttons=$('qualityMenu').querySelectorAll('button');
     if(e.target===(e.shiftKey?buttons[0]:buttons[buttons.length-1]))hideQuality(true);
     return true;
   }
-  if(e.target.id==='qualityLevel'&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End'].includes(e.key)){
+  if(e.target.id==='qualityLevel'&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
     e.preventDefault();
     const input=e.target;
     input.value=e.key==='Home'?input.min:e.key==='End'?input.max:
-      Number(input.value)+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1);
+      100*(Math.round(input.value/100)+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-1:1));
     input.dispatchEvent(new Event('input'));
     return true;
   }
   if(e.target.id==='qualityLevel'&&['Enter',' '].includes(e.key)){
-    e.preventDefault();selectQuality(tiers[e.target.value]);return true;
+    e.preventDefault();selectQuality(tiers[Math.round(e.target.value/100)]);return true;
   }
   return $('qualityMenu').contains(e.target);
 }
@@ -187,38 +188,111 @@ function positionQuality(){
 }
 function qualityDial(panel,selection){
   const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
-  const buttons=[...panel.querySelectorAll('.tiers button')];
-  const width=slider.clientWidth,span=width-44;
-  let position=tiers.indexOf(selection)/4;
-  function paint(x){
-    position=x;
-    const center=22+span*x;
-    thumb.style.transform='translate3d('+(center-14)+'px,0,0)';
+  const lane=panel.querySelector('.levelLane'),buttons=[...panel.querySelectorAll('.tiers button')];
+  const state={position:tiers.indexOf(selection)/4,width:0,height:0},springs={},moving=new Set();
+  let width=slider.clientWidth,pointer,tracking=false,highlight=-1;
+  const unit=x=>Math.max(0,Math.min(1,x));
+  function paint(){
+    const span=width-44,x=unit(state.position),center=22+span*x;
+    const stretch=Math.max(-6,Math.min(6,(state.position-x)*span));
+    lane.style.transform='translate3d('+stretch+'px,0,0)';
+    thumb.style.transform='translate3d('+(center-14)+'px,0,0) scale('+(1+24/28*state.width)+','+(1+6/28*state.height)+')';
     fill.style.transform='scaleX('+(center/width)+')';
   }
-  function track(active){
+  function syncLens(){
+    const active=!!(pointer||moving.size)&&canAnimate();
+    if(active===tracking)return;
+    tracking=active;
     if(typeof trackLens==='function')trackLens(thumb,'quality',active);
     else window.dmLens?.track(thumb,'quality',active);
   }
-  const travel=springMotion(position,position,paint,{done:()=>track(false)});
-  function preview(){
-    const index=Number(slider.value),label=qualityLabels[tiers[index]];
+  function animate(axis,to,velocity){
+    if(state[axis]===to&&!moving.has(axis)&&!velocity){paint();return}
+    moving.add(axis);syncLens();
+    if(springs[axis])return springs[axis].to(to,velocity);
+    const render=v=>{state[axis]=v;paint()};
+    springs[axis]=springMotion(state[axis],to,render,{
+      omega:axis==='height'?18:22,zeta:axis==='width'?.58:.68,velocity,
+      done:()=>{moving.delete(axis);syncLens()}
+    });
+  }
+  function preview(index){
+    if(highlight===index)return;
+    const label=qualityLabels[tiers[index]];
+    highlight=index;
     $('qualityTitle').textContent=(trackQuality()?'':'在线默认 · ')+label;
     slider.setAttribute('aria-valuetext',label);
     buttons.forEach((b,i)=>b.classList.toggle('preview',index===i));
-    if(canAnimate())track(true);
-    travel.to(index/4);
   }
-  function commit(id){
-    slider.value=tiers.indexOf(id);
+  function commit(id,velocity){
+    const index=tiers.indexOf(id);
+    slider.value=index*100;
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(tiers[i]===id)));
-    preview();
+    preview(index);animate('position',index/4,velocity);
   }
-  slider.oninput=preview;
-  slider.onchange=()=>selectQuality(tiers[slider.value]);
-  slider.onpointercancel=()=>commit(selectedTier());
+  function move(e){
+    if(pointer?.id!==e.pointerId)return;
+    const {start,span,offset}=pointer;
+    const raw=(e.clientX-start-offset)/span;
+    const delta=raw-unit(raw);
+    const pos=unit(raw)+6*Math.tanh(delta*span/25)/span;
+    const dt=Math.max(4,e.timeStamp-pointer.time)/1000;
+    if(pos!==state.position){
+      const speed=(pos-state.position)/dt;
+      pointer.velocity=Math.max(-3,Math.min(3,speed));
+      pointer.time=e.timeStamp;
+      animate('width',1,Math.min(9,Math.abs(speed)*.8));
+    }
+    if(springs.position){
+      springs.position.stop();delete springs.position;moving.delete('position');
+    }
+    state.position=pos;paint();
+    slider.value=Math.round(unit(raw)*400);
+    preview(Math.round(slider.value/100));
+  }
+  function release(e,cancel=false){
+    if(pointer?.id!==e.pointerId)return;
+    if(!cancel)move(e);
+    const velocity=e.timeStamp-pointer.time>80?0:pointer.velocity;
+    pointer=null;
+    animate('width',0);animate('height',0);
+    if(cancel)commit(selectedTier(),0);
+    else selectQuality(tiers[Math.round(slider.value/100)],velocity);
+  }
+  slider.onpointerdown=e=>{
+    if(pointer||!e.isPrimary||e.button!==0)return;
+    e.preventDefault();slider.focus({preventScroll:true});
+    slider.setPointerCapture(e.pointerId);
+    const r=slider.getBoundingClientRect(),scale=r.width/width;
+    const span=(width-44)*scale,start=r.left+22*scale;
+    const dx=e.clientX-start-state.position*span;
+    pointer={id:e.pointerId,time:e.timeStamp,start,span,offset:Math.abs(dx)<14*scale?dx:0,velocity:0};
+    animate('width',1);animate('height',1);
+    move(e);
+  };
+  slider.onpointermove=move;
+  slider.onpointerup=e=>release(e);
+  slider.onpointercancel=slider.onlostpointercapture=e=>release(e,true);
+  // Preserve native input/change for assistive technology. Pointer motion
+  // only previews, and a release commits exactly one discrete rendition.
+  slider.oninput=()=>{
+    if(pointer)return;
+    preview(Math.round(slider.value/100));animate('position',slider.value/400);
+  };
+  slider.onchange=()=>{if(!pointer)selectQuality(tiers[Math.round(slider.value/100)])};
+  const resize=new ResizeObserver(()=>{
+    if(!isShown(panel)||!slider.isConnected)return;
+    width=slider.clientWidth;paint();positionQuality();
+  });
+  resize.observe(panel);resize.observe(qualityAnchor);
   commit(selection);
-  return {commit,dispose(){travel.stop();track(false)}};
+  return {commit,get dragging(){return !!pointer},dispose(){
+    resize.disconnect();
+    const active=pointer;pointer=null;
+    if(active&&slider.hasPointerCapture(active.id))slider.releasePointerCapture(active.id);
+    for(const spring of Object.values(springs))spring.stop();
+    moving.clear();syncLens();
+  }};
 }
 function qualityPopup(){
   if(isShown($('qualityMenu')))return hideQuality();
@@ -230,7 +304,7 @@ function qualityPopup(){
     <div><strong id="qualityTitle"></strong><small aria-live="polite">${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
     ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
     <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
-    <input id="qualityLevel" type="range" min="0" max="${tiers.length-1}" step="1" value="${index}" aria-label="${mode}"></div>
+    <input id="qualityLevel" type="range" min="0" max="400" step="1" value="${index*100}" aria-label="${mode}"></div>
     <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
       (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
   setSurface(panel,true);

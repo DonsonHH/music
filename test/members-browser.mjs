@@ -149,6 +149,9 @@ async function exercise(width,height){
     await p.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&a.currentTime>=26});
     await p.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
     assert.match(await p.locator('.qualityBadge').textContent(),/无损/);
+    assert(await p.locator('#qualityMenu').isVisible());
+    assert.match(await p.locator('#qualityMenu [data-stream-info]').textContent(),/MP3.*kbps/);
+    await p.keyboard.press('Escape');
     await fits();await shot('player');
     step='history';
     await p.reload({waitUntil:'domcontentloaded'});await p.waitForSelector('#browseHome');await nav('history');
