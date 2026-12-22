@@ -2,7 +2,9 @@
 // tracks intact so saves, downloads and playback continue to use real ids.
 const fold=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\u200b-\u200d\ufeff]/g,'');
 const compact=value=>value.replace(/[\s\p{P}\p{S}]+/gu,'');
-const separator=/[\/、&×]|(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.|\s+)/i;
+// NFKC folds the full-width comma. Keep names such as “Tyler, The Creator”
+// intact, including in mixed credits where another artist follows.
+const separator=/[\/、&×]|,(?!\s*the\s)|(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.|\s+)/i;
 const unknown=new Set(['','未知','未知歌手','未知艺术家','佚名','unknown','unknownartist','unknownsinger','variousartists','群星']);
 const tolerance=4;
 const edition=/(?<![a-z0-9])(?:live|dj|remix|demo|acoustic|instrumental|karaoke|cover|bootleg|rework|mashup|spee?d[\s‐‑–—-]*up|slowed|nightcore)(?![a-z0-9])|现场|演唱会|混音|伴奏|纯音乐|翻唱|试唱|清唱|加速版|降速版|慢速版/g;

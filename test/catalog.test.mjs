@@ -444,6 +444,17 @@ test('all-source song search groups performer sets, ranks variants and preserves
   const one=await f.explore({...params,source:'qq'});
   assert.equal(one.tracks.length,2);assert.ok(one.tracks.every(t=>!t.variants));
 });
+test('recording search understands credits separated by commas without breaking comma-bearing stage names',async()=>{
+  const names={netease:'周杰伦/温岚',qq:'温岚、周杰伦',kuwo:'周杰伦，温岚',kugou:'周杰伦, 温岚',migu:'周杰伦,温岚'};
+  const other={netease:'Tyler, The Creator',qq:'Tyler the Creator',kuwo:'The Creator / Tyler',kugou:'Tyler, The Creator &amp; Frank Ocean',migu:'Frank Ocean、Tyler The Creator'};
+  const f=fixture((_,p)=>{
+    const s=p.get('sources');
+    return names[s]?song(s,'1','屋顶',320,{},names[s])+song(s,'2','Test',230,{},other[s]):'没有找到';
+  });
+  const {tracks}=await f.explore({q:'屋顶'});
+  assert.deepEqual(tracks.filter(t=>t.title==='屋顶').map(t=>t.variants.length),[5]);
+  assert.deepEqual(tracks.filter(t=>t.title==='Test').map(t=>t.variants.length).sort(),[1,2,2]);
+});
 test('recording groups separate alternate edits, unknown performers and durations that only match a middle entry',async()=>{
   const versions=['天晴','天晴 (Live)','天晴（现场版）','天晴 DJ','天晴 - Remix','天晴 伴奏','天晴 纯音乐','天晴 Acoustic',
     '天晴 (翻唱)','天晴 Sped Up','天晴 Demo','天晴 (Live at Tokyo)','天晴 (Live at Wembley)'];
