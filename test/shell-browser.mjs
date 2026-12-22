@@ -83,6 +83,12 @@ async function check(width){
     await source.click();
     await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
     assert.equal(await source.getAttribute('value'),'qq');
+    await page.locator('#sleepSelect').evaluate(b=>{
+      const pane=document.querySelector('#rightPane');
+      pane.scrollTop+=9;b.click();
+    });
+    await page.getByRole('option',{name:'本曲结束',exact:true}).click();
+    assert.equal(await page.locator('#sleepSelect').getAttribute('value'),'end');
     await click('[data-do="tab:appearance"]');
     assert.equal(await page.locator('[data-pref=theme]').getAttribute('value'),'light');
     assert.equal(await page.locator('select:visible').count(),0);

@@ -33,7 +33,7 @@ body.light{--well:linear-gradient(165deg,#53446f08,#fff8),#ffffff5e;--wellShadow
 .destination .glassChoice{width:100%;min-width:0}
 :is(.prefTabs,.browseTabs,#browsePicker){gap:3px;border:1px solid var(--line);padding:4px;border-radius:17px;background:var(--well);box-shadow:var(--wellShadow);width:fit-content;max-width:100%;isolation:isolate}
 :is(.prefTabs,.browseTabs,#browsePicker) button{height:var(--control);padding:0 18px;font-size:14px;position:relative;border-radius:13px;color:var(--muted);letter-spacing:0;white-space:nowrap}
-:is(.prefTabs,.browseTabs) button:after{display:none}
+:is(.prefTabs,.browseTabs) button[aria-pressed=true]:after{display:none}
 :is(.prefTabs,.browseTabs,#browsePicker) button[aria-pressed=true]{color:var(--font);font-weight:620;box-shadow:var(--tile-rim),var(--edgeLight),0 2px 5px #09022114;background:var(--chip)}
 :is(.prefTabs,.browseTabs,#browsePicker) button:focus-visible{outline-offset:-2px}
 #browsePicker{width:100%;padding:6px;border-radius:20px;background:var(--light-edge),var(--modal);box-shadow:var(--edgeLight),var(--depth)}
@@ -61,7 +61,7 @@ dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{back
   .heroActs .round,.browseCopy .round{height:40px;width:40px}
 }
 @media(max-width:560px){
-  .prefTabs,.browseTabs{width:100%;gap:2px}
+  :is(.prefTabs,.browseTabs){width:100%;gap:2px}
   :is(.prefTabs,.browseTabs) button{padding:0 7px;flex:1 0 auto}
   .browseTabs button{font-size:14px}
   .prefTabs button{font-size:13px}

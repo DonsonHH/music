@@ -121,7 +121,7 @@ try{
   assert.equal((await (await page.request.get(base+'/api/lyrics/'+localTracks[0].id)).json()).lrc,'[00:00]New lyrics');
   console.log(engine,'lyrics retry after partial failure preserved the single upload');
   await click('#account [data-do=preferences]');
-  await page.locator('[data-pref=priority]').selectOption('qq');
+  await page.locator('[data-pref=priority]').click();await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
   await openRail();await click('#nav [data-do="browse:open:categories"]');
   await page.locator('.browseEmpty').waitFor();
   assert.equal(requests.at(-1).source,'qq');

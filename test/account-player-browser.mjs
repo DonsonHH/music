@@ -129,7 +129,7 @@ try{
   // Force a fresh media URL. Chromium can replay an identical rendition
   // from its media buffer without hitting the simulated offline source.
   await click('[data-do="tab:playback"]');
-  await page.locator('[data-pref=priority]').selectOption('netease');
+  await page.locator('[data-pref=priority]').click();await page.getByRole('option',{name:'网易云音乐',exact:true}).click();
   failAll=true;
   await switchTier('lossless');
   await wait(()=>window.tierChanges.length>=6&&document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
