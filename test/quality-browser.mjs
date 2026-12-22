@@ -76,10 +76,12 @@ try{
   assert(drag.every(r=>Math.abs(r.actual-r.x)<2),'lens follows the pointer continuously');
   assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
   assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
-  await page.mouse.move(points[0]-100,middle);
+  // Keep both edge gestures inside the viewport. Firefox drops mousemove
+  // when automation jumps beyond the window, even under pointer capture.
+  await page.mouse.move(points[0]-32,middle);
   const left=(await rail.boundingBox()).x-track.x;
   assert(left<-2&&left>=-6.1,'left edge resists overtravel');
-  await page.mouse.move(points[4]+100,middle);
+  await page.mouse.move(points[4]+32,middle);
   const right=(await rail.boundingBox()).x-track.x;
   assert(right>2&&right<=6.1,'right edge resists overtravel');
   await page.mouse.move(points[0]+.32*span,middle);
