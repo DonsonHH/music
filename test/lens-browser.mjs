@@ -131,6 +131,9 @@ async function run(){
    // Moving a bound control after track() follows the spring until it rests.
    const stopped=()=>page.evaluate(()=>({frames:counts.frames,draws:counts.draws}));
    const waitStill=async()=>{
+     // Drain the layout change and its one follow-up frame before timing
+     // the quiet window. Clocks can advance while a compositor is stalled.
+     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
      await page.waitForTimeout(160);
      const before=await stopped();
      await page.waitForTimeout(210);

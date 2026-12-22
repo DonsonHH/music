@@ -82,6 +82,19 @@ try{
   assert(drag.every(r=>Math.abs(r.actual-r.x)<2),'lens follows the pointer continuously');
   assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
   assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
+  // Reversing quickly must not inject fresh velocity into the width spring
+  // every frame. An extended grip must stay within 8 px of its held width.
+  await thumb.evaluate(el=>{
+    window.dragWidths=[];
+    const measure=()=>{if(!el.isConnected||window.endWidthStudy)return;
+      window.dragWidths.push(el.getBoundingClientRect().width);requestAnimationFrame(measure)};
+    measure();
+  });
+  for(const index of [4,0,3,1,4])await page.mouse.move(points[index],middle,{steps:24});
+  await wait(()=>Math.abs(document.querySelector('.levelThumb').getBoundingClientRect().width-52)<.5);
+  const peak=await page.evaluate(()=>{window.endWidthStudy=true;return Math.max(...window.dragWidths)});
+  console.log(engine,'120 rapid pointer moves, widest lens',peak);
+  assert(peak<=60,'a fast drag should stretch the lens only slightly');
   // Keep both edge gestures inside the viewport. Firefox drops mousemove
   // when automation jumps beyond the window, even under pointer capture.
   await page.mouse.move(points[0]-32,middle);
@@ -155,6 +168,26 @@ try{
   assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'自动');
   await page.locator('#query').click();assert(await panel.isHidden());
   console.log(engine,'keyboard, competing input, cancellation and reduced motion passed');
+  // Simulate a slow compositor for this menu only. A struggling browser
+  // should spend its budget on the thumb while the track stays interactive.
+  if(engine==='chromium'){
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await badge.click();await settlePanel();
+    await page.evaluate(()=>{
+      const native=requestAnimationFrame;
+      window.requestAnimationFrame=fn=>native(t=>setTimeout(()=>fn(performance.now()),31));
+    });
+    const p=await thumb.boundingBox();
+    await page.mouse.move(p.x+p.width/2,p.y+p.height/2);await page.mouse.down();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#qualityMenu')).backdropFilter==='none',
+      null,{timeout:2700});
+    await page.mouse.move(points[2],middle,{steps:15});await page.mouse.up();
+    assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
+    assert(await panel.isVisible());
+    await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+    assert.notEqual(await page.locator('#player').evaluate(el=>getComputedStyle(el).backdropFilter),'none');
+    console.log(engine,'slow-frame fallback keeps drag active and restores the dock');
+  }
   assert.equal(await page.locator('audio').getAttribute('src'),null);
   assert.deepEqual(errors,[]);
 }finally{

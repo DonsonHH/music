@@ -197,7 +197,7 @@ function qualityDial(panel,selection){
   const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
   const lane=panel.querySelector('.levelLane'),buttons=[...panel.querySelectorAll('.tiers button')];
   const state={position:tiers.indexOf(selection)/4,width:0,height:0},springs={},moving=new Set();
-  let width=slider.clientWidth,pointer,tracking=false,highlight=-1;
+  let width=slider.clientWidth,pointer,tracking=false,highlight=-1,lightweight=false;
   const unit=x=>Math.max(0,Math.min(1,x));
   function paint(){
     const span=width-44,x=unit(state.position),center=22+span*x;
@@ -217,7 +217,19 @@ function qualityDial(panel,selection){
     if(state[axis]===to&&!moving.has(axis)&&!velocity){paint();return}
     moving.add(axis);syncLens();
     if(springs[axis])return springs[axis].to(to,velocity);
-    const render=v=>{state[axis]=v;paint()};
+    const render=v=>{
+      if(pointer&&axis==='width'&&!lightweight&&canAnimate()){
+        // Sample the spring's existing frames. Two missed frame budgets
+        // warrant a cheaper backdrop for the rest of this interaction.
+        const now=performance.now(),gap=now-pointer.frameAt;
+        pointer.frameAt=now;
+        if(gap>20&&gap<250&&++pointer.slow===2){
+          lightweight=true;
+          document.body.classList.add('lightQuality');
+        }
+      }
+      state[axis]=v;paint();
+    };
     springs[axis]=springMotion(state[axis],to,render,{
       omega:axis==='height'?18:22,zeta:axis==='width'?.58:.68,velocity,
       done:()=>{moving.delete(axis);syncLens()}
@@ -258,7 +270,11 @@ function qualityDial(panel,selection){
       const speed=(pos-state.position)/dt;
       pointer.velocity=Math.max(-3,Math.min(3,speed));
       pointer.time=e.timeStamp;
-      animate('width',1,Math.min(9,Math.abs(speed)*.8));
+      // Speed sets a small extension, not an impulse on every pointer event.
+      // Preserve velocity as the target changes, then relax while still held.
+      animate('width',1+Math.min(.16,Math.abs(speed)*.034));
+      clearTimeout(pointer.rest);
+      pointer.rest=setTimeout(()=>animate('width',1),65);
     }
     if(springs.position){
       springs.position.stop();delete springs.position;moving.delete('position');
@@ -270,6 +286,7 @@ function qualityDial(panel,selection){
     if(!cancel)move(e);
     const velocity=pointer.tap!==undefined?undefined:e.timeStamp-pointer.time>80?0:pointer.velocity;
     const tier=tiers[Math.round(slider.value/100)];
+    clearTimeout(pointer.rest);
     pointer=null;slider.step=100;
     animate('width',0);animate('height',0);
     if(cancel)commit(selectedTier(),0);
@@ -286,7 +303,7 @@ function qualityDial(panel,selection){
     const span=(width-44)*scale,start=r.left+22*scale;
     const dx=e.clientX-start-state.position*span;
     const onBead=Math.abs(dx)<14*scale;
-    pointer={id:e.pointerId,time:e.timeStamp,start,span,offset:onBead?dx:0,tap:onBead?undefined:e.clientX,velocity:0};
+    pointer={id:e.pointerId,time:e.timeStamp,frameAt:performance.now(),slow:0,start,span,offset:onBead?dx:0,tap:onBead?undefined:e.clientX,velocity:0};
     animate('width',1);animate('height',1);
     move(e);
   };
@@ -309,6 +326,8 @@ function qualityDial(panel,selection){
   return {commit,get dragging(){return !!pointer},dispose(){
     resize.disconnect();
     const active=pointer;pointer=null;
+    clearTimeout(active?.rest);
+    if(lightweight)document.body.classList.remove('lightQuality');
     if(active&&slider.hasPointerCapture(active.id))slider.releasePointerCapture(active.id);
     for(const spring of Object.values(springs))spring.stop();
     moving.clear();syncLens();

@@ -82,6 +82,10 @@ dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{back
 .light .control-light{mix-blend-mode:normal;box-shadow:inset 0 0 0 1px #9a6bed26}
 .control-pulse{border-radius:50%;border:1px solid #fefaffaa;box-shadow:inset 0 0 10px #ffffff45}
 .light .control-pulse{border-color:#754bc7a1;box-shadow:inset 0 0 10px #8655d432}
+/* Keep the small live lens, relax only the two overlapping blur surfaces. */
+body.lightQuality #qualityMenu,body.lightQuality:not(.immersive) #player{
+  background:var(--light-edge),var(--modal);-webkit-backdrop-filter:none;backdrop-filter:none
+}
 .rail-tracker{position:absolute;top:0;pointer-events:none;z-index:1;border-radius:16px;border:1px solid var(--glint);
   background:linear-gradient(126deg,#ffffff0c,#b998ff10 62%,transparent);box-shadow:inset 0 1px #fff2}
 .railTip{position:fixed;z-index:42;pointer-events:none;translate:0 -50%;border-radius:12px;max-width:min(80vw,270px);
