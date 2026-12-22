@@ -37,7 +37,7 @@
 .heroFade{position:absolute;inset:0;background-position:inherit;background-size:inherit;pointer-events:none;z-index:-1}
 button,#controls .ic{transition:transform .21s var(--spring),background-color .16s,color .16s,opacity .16s}
 button:active,#controls .ic:active{transition-duration:85ms;transition-timing-function:var(--enter)}
-.prefRow input[role=switch]:after,.levelThumb{transition:transform .2s var(--spring),scale .17s var(--spring)}
+.prefRow input[role=switch]:after{transition:transform .2s var(--spring),scale .17s var(--spring)}
 #tools button:active{scale:.96}
 .ic[data-do^="like:"] svg{transition:transform .22s var(--spring)}
 .ic[data-do^="like:"]:active svg{transform:scale(.82);transition-duration:80ms}

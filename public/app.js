@@ -52,6 +52,7 @@ function toast(text){
   notice.textContent=text;setSurface(notice,true);clearTimeout(noticeTimer);
   noticeTimer=setTimeout(()=>setSurface(notice,false),3500);
 }
+// spring module
 // motion module
 // recordings module
 // settings module
@@ -60,6 +61,7 @@ function toast(text){
 let expiry,leaving=false,afterLogin='';
 // cover module
 // stage module
+// interface module
 function clearSession(){
   if(leaving)return;
   resetSources();
@@ -401,7 +403,7 @@ function restoreQuality(){
   const tier=previousQuality;
   previousQuality='';
   temporaryQuality=tier===prefs.quality?'':tier;
-  if(trackQuality())hideQuality($('qualityMenu').contains(document.activeElement));
+  if(trackQuality())syncOpenQuality();
   playParams=mediaQuery(current);delegated=false;failedOnce=false;
   toast('所选音质暂不可用，正在尝试'+qualityLabels[tier]);
   retryRendition('/api/audio/'+current.id+playParams);
@@ -448,7 +450,9 @@ function play(id,group,opts={}){
   wantPlayback=!opts.paused;
   if(opts.prepared)adoptRendition(opts.prepared.audio);
   else loadRendition('/api/audio/'+id+playParams);
-  player();syncTrackStates();
+  if(opts.qualityChange){controlButtons();progress();updateStream();paintDockLine()}
+  else player();
+  syncTrackStates();
   if(!$('stage').hidden)loadLyrics();
   if(opts.prepared){
     if(audio.paused)audio.onloadedmetadata();
