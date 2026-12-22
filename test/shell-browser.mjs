@@ -63,7 +63,37 @@ async function check(width){
       assert(!await page.locator('#rightPane').evaluate(el=>el.inert));
     }
     console.log(engine,width,'islands, dock alignment and rail navigation passed');
+    await page.locator('#query').fill('曲目');
+    await click('#clearSearch');assert.equal(await page.locator('#query').inputValue(),'');
+    assert(await page.locator('#query').evaluate(el=>el===document.activeElement));
+    await page.keyboard.press('Escape');
+    if(width<=970)await click('#arrows [data-do=menu]');
+    const theme=page.locator('.quickTheme');
+    await theme.click();await page.waitForSelector('[role=listbox]',{timeout:2500});
+    await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+    assert(await page.locator('body').evaluate(el=>el.classList.contains('light')));
+    if(width<=970)await page.keyboard.press('Escape');
+    await click('#account [data-do=preferences]');
+    const source=page.locator('[data-pref=priority]');
+    assert.equal(await source.getAttribute('role'),'combobox');
+    await source.click();
+    await page.keyboard.press('End');await page.keyboard.press('Escape');
+    assert.equal(await source.getAttribute('value'),'auto');
+    assert(await source.evaluate(el=>el===document.activeElement),'Esc returns to choice, without committing');
+    await source.click();
+    await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
+    assert.equal(await source.getAttribute('value'),'qq');
+    await click('[data-do="tab:appearance"]');
+    assert.equal(await page.locator('[data-pref=theme]').getAttribute('value'),'light');
+    assert.equal(await page.locator('select:visible').count(),0);
+    await click('[data-pref=theme]');await shot('choices');
+    await page.getByRole('option',{name:'深色',exact:true}).click();
+    assert(!await page.locator('body').evaluate(el=>el.classList.contains('light')));
+    await page.waitForSelector('[role=listbox]',{state:'hidden'});
+    console.log(engine,width,'clear, quick theme and custom dropdowns passed');
     if(width===1440){
+      await click('#nav [data-view=home]');
+      await page.waitForSelector('main .hero');
       await page.keyboard.press('/');await page.keyboard.type('abc');await page.keyboard.press('Escape');
       await page.locator('.profile').focus();
       const enter=await page.evaluate(()=>new Promise(resolve=>{

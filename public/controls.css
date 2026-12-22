@@ -1,0 +1,77 @@
+/* Shared controls. The chrome reserves optical blur for floating surfaces. */
+:root{--compact:32px;--control:40px;--action:48px}
+body{--well:linear-gradient(165deg,#08091333,#e8dfff08),#08081921;--wellShadow:inset 0 2px 4px #07041222,inset 0 -1px #ffffff16}
+body.light{--well:linear-gradient(165deg,#53446f08,#fff8),#ffffff5e;--wellShadow:inset 0 2px 5px #13033c0c,inset 0 -1px white}
+#search,dialog form input:not([type=hidden]){background:var(--well);box-shadow:var(--wellShadow);border:1px solid var(--glint);transition:box-shadow .2s var(--enter),border-color .18s}
+#search:focus-within,dialog form input:not([type=hidden]):focus{border-color:color-mix(in srgb,var(--accent) 67%,transparent);box-shadow:var(--wellShadow),0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent),0 6px 28px #9371e51b}
+#login input:focus{outline:none}
+.glassChoice,.prefLevel{min-width:154px;height:var(--control);justify-content:flex-start;gap:9px;
+  padding:0 12px;border-radius:13px;box-shadow:var(--tile-rim),inset 0 1px #ffffff12;background:var(--tile-top);
+  font-size:14px;white-space:nowrap;color:var(--font)}
+.glassChoice>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.glassChoice svg:last-child{margin-left:auto;color:var(--muted);transition:rotate .21s var(--morph)}
+.glassChoice[aria-expanded=true] svg:last-child{rotate:180deg}
+.glassChoice[aria-expanded=true],.glassChoice:hover,.prefLevel:hover{background:var(--chip);box-shadow:inset 0 0 0 1px #ac92ed5c,var(--edgeLight)}
+.glassChoice.browseSource{border-radius:var(--r-pill);min-width:130px;font-weight:500;max-width:100%}
+.browseSource.glassChoice svg{position:static;transform:none;top:auto;right:auto}
+.glassChoice.quickTheme{min-width:0}
+.glassOptions{position:fixed;inset:auto;z-index:40;max-width:calc(100vw - 20px);width:max-content;margin:0;padding:6px;
+  border:1px solid var(--glint);border-radius:19px;
+  background:var(--light-edge),var(--modal);box-shadow:var(--edgeLight),var(--depth);color:var(--font);
+  -webkit-backdrop-filter:var(--float-blur);backdrop-filter:var(--float-blur);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#9890ac60 transparent}
+.glassOptions:popover-open{position:fixed;inset:auto;margin:0}
+.choiceOption{display:flex;align-items:center;cursor:pointer;gap:14px;border-radius:12px;padding:0 11px;
+  min-height:var(--control);font-size:14px;user-select:none;max-width:min(320px,calc(100vw - 44px))}
+.choiceOption span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choiceOption svg{margin-left:auto;opacity:0}
+.choiceOption[aria-selected=true]{color:var(--accent);font-weight:600}
+.choiceOption[aria-selected=true] svg{opacity:1}
+.choiceOption.cursor{background:var(--chip)}
+@media(hover:hover){.choiceOption:hover{background:var(--tile-top)}}
+.destination{display:grid;gap:7px;font-size:14px;color:var(--muted);min-width:0}
+.destination .glassChoice{width:100%;min-width:0}
+:is(.prefTabs,.browseTabs,#browsePicker){gap:3px;border:1px solid var(--line);padding:4px;border-radius:17px;background:var(--well);box-shadow:var(--wellShadow);width:fit-content;max-width:100%;isolation:isolate}
+:is(.prefTabs,.browseTabs,#browsePicker) button{height:var(--control);padding:0 18px;font-size:14px;position:relative;border-radius:13px;color:var(--muted);letter-spacing:0;white-space:nowrap}
+:is(.prefTabs,.browseTabs) button:after{display:none}
+:is(.prefTabs,.browseTabs,#browsePicker) button[aria-pressed=true]{color:var(--font);font-weight:620;box-shadow:var(--tile-rim),var(--edgeLight),0 2px 5px #09022114;background:var(--chip)}
+:is(.prefTabs,.browseTabs,#browsePicker) button:focus-visible{outline-offset:-2px}
+#browsePicker{width:100%;padding:6px;border-radius:20px;background:var(--light-edge),var(--modal);box-shadow:var(--edgeLight),var(--depth)}
+#browsePicker button{padding-inline:6px}
+.browseFilter,.browseActions .pill,.connect{height:var(--control);padding-block:0}
+.browseTools{gap:10px;border:0;padding-bottom:0}
+.browseCompact .card:hover,.prefBox .identityRows:hover{background-color:var(--tile-top)}
+.sourceChip{min-height:var(--compact)}
+.heroActs .primary,.browseCopy .primary,dialog .pill.primary{height:var(--action);box-shadow:inset 0 1px 0 #ffffffc9,inset 0 -1px 0 #412b5b1c,0 6px 18px #160b4620}
+.heroActs .primary,.browseCopy .primary{color:#19162b;background:linear-gradient(135deg,#fff,#ede8ffed)}
+.heroActs .round,.browseCopy .round{height:var(--action);width:var(--action);box-shadow:var(--edgeLight);background:linear-gradient(175deg,#ffffff18,transparent),#ffffff15}
+dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{background:var(--tint);color:var(--tintInk)}
+:is(#queue,#qualityMenu,#sourcePicker,#modal){box-shadow:var(--edgeLight),var(--depth)}
+#player:not(.idle) .qualityBadge{box-shadow:var(--tile-rim)}
+#tools .qualityBadge small{font-variant-numeric:tabular-nums}
+#search #clearSearch{transition:transform .22s var(--spring),opacity .16s var(--enter)}
+@starting-style{#search #clearSearch{transform:translateX(5px) scale(.42);opacity:0}}
+@media(max-width:760px){
+  .glassChoice,.prefLevel{min-width:122px;padding-inline:10px;font-size:13px}
+  .glassChoice.browseSource{min-width:113px}
+  :is(.prefTabs,.browseTabs) button{padding:0 13px;font-size:13px}
+  .browseTools{gap:8px}
+  .browseActions .pill,.connect,.browseFilter{height:var(--control)}
+  .heroActs .primary,.browseCopy .primary{height:40px}
+  .heroActs .round,.browseCopy .round{height:40px;width:40px}
+}
+@media(max-width:560px){
+  .prefTabs,.browseTabs{width:100%;gap:2px}
+  :is(.prefTabs,.browseTabs) button{padding:0 7px;flex:1 0 auto}
+  .browseTabs button{font-size:14px}
+  .prefTabs button{font-size:13px}
+  .glassOptions{border-radius:19px}
+  .choiceOption{min-height:44px}
+}
+@media(max-width:380px){
+  .glassChoice,.prefLevel{min-width:106px;padding-inline:8px}
+  .prefTabs button{font-size:12px;padding-inline:4px}
+  .browseFilter,.browseActions .pill{height:36px}
+  .heroActs{gap:8px}
+  .browseCopy .heroActs{gap:5px}
+}

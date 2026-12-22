@@ -27,6 +27,9 @@ function picture(t,cls=''){
   const alternate=other.length?' data-cover-alternates="'+esc(other.slice(0,3).join(' '))+'"':'';
   if(cls!=='sleeve'&&/^\/api\/(?:explore-)?cover\//.test(url))
     return `<img class="${cls}" alt="" data-cover-url="${esc(url)}"${alternate} decoding="async">`;
+  if(!owner&&!big&&typeof guestTile==='function'){
+    const tile=guestTile(url,cls);if(tile)return tile;
+  }
   const hires=!big&&url.startsWith('/compact/')?artworkURLs[url.replace('/compact/','/dense/')]:null;
   return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${alternate}${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
@@ -54,6 +57,7 @@ function toast(text){
 }
 // spring module
 // motion module
+// choices module
 // recordings module
 // settings module
 // personal module
@@ -196,10 +200,11 @@ function go(target,index){
 }
 function hero(){
   const m=mixes[slide],sunset=m.art==='sunset';
-  const wide=artworkURL(sunset?'/dense/sunset.webp':'/art/'+m.art+'.webp');
-  const small=artworkURL(sunset?'/dense/sunsetmobile.webp':'/thumb/'+m.art+'.webp');
-  const desktop=sunset?artworkURL('/compact/sunset.webp'):wide;
-  const phone=sunset?artworkURL('/compact/sunsetmobile.webp'):small;
+  const banner=!owner&&sunset&&typeof guestBanner==='function'?guestBanner():null;
+  const wide=banner?.wide||artworkURL(sunset?'/dense/sunset.webp':'/art/'+m.art+'.webp');
+  const small=banner?.small||artworkURL(sunset?'/dense/sunsetmobile.webp':'/thumb/'+m.art+'.webp');
+  const desktop=banner?.desktop||(sunset?artworkURL('/compact/sunset.webp'):wide);
+  const phone=banner?.phone||(sunset?artworkURL('/compact/sunsetmobile.webp'):small);
   return `<section class="hero slide${slide}" style="--wide:url('${desktop}');--small:url('${phone}');--full:url('${wide}');--dense:url('${small}')">
     <div class="heroCopy"><div class="eyebrow">${icon('wave',18)}精选歌单</div><h1>${m.name}</h1><p>${m.desc}</p>
     <div class="heroActs">${pill('hero','播放全部','play','primary') }${btn('mix','查看歌单','queue',20,'round')}</div></div>
@@ -713,7 +718,7 @@ function removeFromQueue(id){
   if(!$('stage').hidden&&current)loadLyrics();
 }
 function closePanels(immediate=false){
-  closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);setSurface($('queue'),false,null,immediate);
+  closeChoice(false,immediate);closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);setSurface($('queue'),false,null,immediate);
 }
 function popup(title,content){
   closePanels(true);modal.innerHTML=`<div class="heading"><h2>${esc(title)}</h2>${btn('close','关闭','close')}</div>${content}`;setSurface(modal,true);
@@ -814,7 +819,7 @@ async function attachLyrics(track,file){
   }
 }
 async function submit(e){
-  e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));const submit=f.querySelector('button');submit.disabled=true;
+  e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));const submit=f.querySelector('button:not([type=button])');submit.disabled=true;
   try{
     if(['register','login','editAccount','grantSource','importList'].includes(f.id))return await submitPersonal(f,fields);
     if(f.id==='newList'){
@@ -972,7 +977,7 @@ document.addEventListener('keydown',e=>{
     else if(!$('stage').hidden)stage(false);
     else $('query').blur();
   }
-  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.closest('.glassChoice'))return;
   if(e.key==='/'&&$('stage').hidden){e.preventDefault();$('query').focus()}
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
   if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1);

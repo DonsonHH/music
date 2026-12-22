@@ -122,10 +122,12 @@ async function musicBatch(action,selected,title='我的歌单'){
   if(action==='import'){
     pendingBatch={ids};
     popup('导入 '+ids.length+' 首',`<form id="importList">
-      <label>导入到<select name="list" id="destination"><option value="">新建歌单</option>${lists.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></label>
+      <div class="destination"><span>导入到</span><input type="hidden" name="list" value="">
+        ${glassChoice('导入到',[['','新建歌单'],...lists.map(l=>[l.id,l.name])],'','id="destination"')}</div>
       <label id="importName">歌单名<input required maxlength="48" name="name" value="${esc([...title].slice(0,48).join(''))}"></label>
       <button class="pill primary">导入歌单</button></form>`);
     $('destination').onchange=e=>{
+      $('importList').elements.list.value=e.target.value;
       $('importName').hidden=!!e.target.value;
       $('importName').querySelector('input').required=!e.target.value;
     };
