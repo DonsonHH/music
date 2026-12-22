@@ -1,20 +1,12 @@
 // Native controls keep their focus and event handlers throughout the exit.
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-let keyboardAction=false;
 const closing=new Map();
-const canAnimate=()=>!keyboardAction&&prefs.motion>0&&!reduced.matches&&!document.hidden;
+const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
 
 function completeExits(){
   for(const {finish} of [...closing.values()])finish();
 }
-document.addEventListener('pointerdown',()=>{keyboardAction=false},true);
-document.addEventListener('keydown',event=>{
-  if(event.ctrlKey||event.metaKey||event.altKey)return;
-  keyboardAction=true;
-  // Closing via Escape must always be immediate, including during a drag.
-  if(event.key==='Escape')completeExits();
-},true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)completeExits()});
 reduced.addEventListener('change',()=>{if(reduced.matches)completeExits()});
 

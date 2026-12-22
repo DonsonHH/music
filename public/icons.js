@@ -1,4 +1,6 @@
 const paths={
+  collapseRail:'M11 5 4 12l7 7M20 5l-7 7 7 7',
+  screen:'M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M12 17v3m-5 0h10',
   flash:'M13 2 4 14h7l-1 8 10-13h-8z',
   restore:'M3 10a9 9 0 1 1 2 8M3 4v6h6',
   artwork:'M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3zM3 16l6-6 8 10m-3-4 3-3 4 4M16 7h.1',
