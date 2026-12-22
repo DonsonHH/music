@@ -126,3 +126,7 @@ body.still :is(.control-light,.control-pulse,.rail-tracker),[inert] .rail-tracke
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   .control-light,.control-pulse,.rail-tracker{display:none}
 }
+
+body :is(#nav,#playlistNav,#sideFoot,.prefTabs,.browseTabs,#browsePicker) button:has(.movingHighlight){isolation:isolate;background:none;box-shadow:none}
+body :is(.prefTabs,.browseTabs,#browsePicker) button{position:relative}
+body.light .movingHighlight{background:linear-gradient(135deg,#dfd5fb,#ece4ff)}

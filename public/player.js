@@ -17,10 +17,11 @@ function toggleLyrics(){
   if(!current)return;
   if(!isShown(stageUI)){stage(true,portrait());return}
   const elements=[sleeve.querySelector('.jacket'),sleeve.querySelector('.stageMeta')];
+  if(portrait())elements.push($('verses'));
   const boxes=canAnimate()?elements.map(el=>el.getBoundingClientRect()):[];
   stageUI.classList.toggle('alternate');
-  elements.forEach((el,i)=>layoutMotion(el,boxes[i]));
-  if(portrait())glide($('verses'),[{opacity:.2,transform:'translateY(8px)'},{opacity:1,transform:'none'}],230);
+  layoutMotion(elements,boxes);
+  if(portrait())glide($('verses'),[{opacity:.28},{opacity:1}],210);
   updateLyricButton();
   progress();syncLyrics(true);
 }
@@ -28,6 +29,7 @@ function stage(show,alternate=false,immediate=false){
   if(show&&!current)return;
   closePanels(immediate);
   if(show){
+    clearPull();
     stageUI.classList.remove('dismissing','pulling');
     stageUI.style.removeProperty('--pull');
     setSurface(stageUI,true);$('shell').inert=true;
@@ -39,6 +41,8 @@ function stage(show,alternate=false,immediate=false){
   }else{
     edgeDrag=null;pull=null;clearTimeout(resumeScroll);
     setSurface(stageUI,false,()=>{
+      clearPull();
+      sceneMotion?.stop();sceneMotion=null;$('verses').style.removeProperty('transform');
       stageUI.style.removeProperty('--pull');
       stageUI.classList.remove('pulling','dismissing','alternate');
       $('shell').inert=false;document.body.classList.remove('immersive');
@@ -200,9 +204,26 @@ const stageObserver=new ResizeObserver(()=>{if(!stageUI.hidden)syncLyrics(true)}
 stageObserver.observe($('verses'));
 // The top handle can be dragged without stealing touches from lyrics or controls.
 const stageTop=stageUI.querySelector('.stageTop');
+let pullSpring,pullDistance=0;
+const lights=stageUI.querySelector('.aurora');
+function drawPull(y){
+  pullDistance=y;
+  const depth=Math.min(.085,Math.max(0,y/innerHeight)*.34);
+  stageUI.style.setProperty('--pull',y+'px');
+  stageUI.style.setProperty('--pullScale',String(1-depth));
+  lights.style.opacity=String(1-depth*3.6);
+  const mist=Math.min(1,depth*10);
+  stageUI.style.setProperty('--mist',String(mist));
+}
+function clearPull(){
+  pullSpring?.stop();pullSpring=null;pullDistance=0;
+  for(const key of ['--pull','--pullScale','--mist'])stageUI.style.removeProperty(key);
+  lights.style.removeProperty('opacity');stageUI.classList.remove('recoiling');
+}
 stageTop.addEventListener('pointerdown',e=>{
-  if(!e.isPrimary||e.button!==0||e.target.closest('button'))return;
-  pull={y:e.clientY,pointer:e.pointerId,at:e.timeStamp,last:e.clientY,speed:0};
+  if(!e.isPrimary||e.button!==0||e.target.closest('button')||!isShown(stageUI))return;
+  pullSpring?.stop();
+  pull={y:e.clientY-pullDistance,pointer:e.pointerId,at:e.timeStamp,last:e.clientY,speed:0};
   stageTop.setPointerCapture(e.pointerId);
   stageUI.classList.add('pulling');
 });
@@ -211,15 +232,23 @@ stageTop.addEventListener('pointermove',e=>{
   const dy=Math.max(0,e.clientY-pull.y);
   pull.speed=(e.clientY-pull.last)/Math.max(1,e.timeStamp-pull.at);
   pull.at=e.timeStamp;pull.last=e.clientY;
-  stageUI.style.setProperty('--pull',(dy<160?dy:160+Math.sqrt(dy-160)*6)+'px');
+  drawPull(dy<160?dy:160+Math.sqrt(dy-160)*6);
 });
 function releaseStage(e){
   if(e.pointerId!==pull?.pointer)return;
   const dy=e.clientY-pull.y;
-  const close=e.type==='pointerup'&&(dy>65||dy>24&&pull.speed>.65&&e.timeStamp-pull.at<90);
+  const speed=e.timeStamp-pull.at<90?Math.max(-2,Math.min(2,pull.speed)):0;
+  const close=e.type==='pointerup'&&(dy>65||dy>24&&speed>.65);
   stageUI.classList.remove('pulling');pull=null;
-  if(close){stageUI.classList.add('dismissing');stage(false)}
-  else stageUI.style.removeProperty('--pull');
+  if(!canAnimate()){clearPull();if(close)stage(false);return}
+  stageUI.classList.add('recoiling');
+  if(close){
+    stageUI.classList.add('dismissing');
+    pullSpring=springMotion(pullDistance,innerHeight+32,drawPull,{omega:24,zeta:.95,velocity:Math.max(0,speed)*1000});
+    stage(false);
+  }else{
+    pullSpring=springMotion(pullDistance,0,drawPull,{omega:22,zeta:.75,velocity:speed*1000,done:clearPull});
+  }
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])stageTop.addEventListener(event,releaseStage);
 

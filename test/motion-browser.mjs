@@ -64,9 +64,32 @@ async function scenario(width){
    await page.keyboard.press('Escape');
    await page.waitForSelector('#qualityMenu',{state:'hidden'});
    await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
+   if(width===390){
+     const flip=await page.evaluate(()=>{
+       const meta=document.querySelector('.stageMeta'),before=meta.getBoundingClientRect();
+       const toggle=document.querySelector('[data-do=lyricView]');
+       toggle.click();
+       const start=meta.getBoundingClientRect();
+       return {before:before.width,start:start.width,end:meta.offsetWidth};
+     });
+     assert(Math.abs(flip.before-flip.end)>30,'metadata width changes with the layout');
+     assert(Math.abs(flip.before-flip.start)<3,'the metadata starts at its actual prior width');
+     await wait(()=>Math.abs(document.querySelector('.stageMeta').getBoundingClientRect().width-document.querySelector('.stageMeta').offsetWidth)<1);
+     await click('[data-do=lyricView]');
+   }
    await click('[data-do=lyricView]');await wait(()=>document.querySelector('#stage').classList.contains('alternate'));
    await settle('.jacket');await click('[data-do=lyricView]');await settle('.jacket');
    const pull=await page.locator('#grabber').boundingBox();
+   await page.mouse.move(pull.x+15,pull.y+1);await page.mouse.down();
+   await page.mouse.move(pull.x+15,pull.y+21,{steps:3});
+   const preview=await page.locator('#stage').evaluate(el=>({
+     y:el.getBoundingClientRect().top,width:el.getBoundingClientRect().width,
+     fog:getComputedStyle(el.querySelector('.aurora')).opacity,viewport:innerWidth
+   }));
+   assert(preview.y>10&&preview.width<preview.viewport&&Number(preview.fog)<1,'drag has depth before release');
+   await page.mouse.up();
+   await wait(()=>Math.abs(document.querySelector('#stage').getBoundingClientRect().top)<.8);
+   assert(await page.locator('#stage').isVisible(),'short pull springs back');
    await page.mouse.move(pull.x+15,pull.y+1);await page.mouse.down();
    await page.mouse.move(pull.x+15,pull.y+96,{steps:5});
    const drag=await page.locator('#stage').evaluate(s=>s.getBoundingClientRect().y);
