@@ -9,12 +9,16 @@ export function artwork(root){
   const urls={},entries=new Map();
   const names=['mark.svg','compact/sunsetmobile.webp','dense/sunsetmobile.webp'];
   for(const name of covers)for(const kind of ['art','thumb','compact','dense'])names.push(kind+'/'+name+'.webp');
+  for(const name of covers)if(name!=='sunset'){
+    for(const kind of ['small','regular','dense'])names.push(kind+'/'+name+'.avif');
+  }
+  for(const kind of ['compact','dense'])names.push(kind+'/sunset.avif',kind+'/sunsetmobile.avif');
   for(const name of names){
     const data=readFileSync(join(root,'public',name));
     const key=createHash('sha256').update(data).digest('hex').slice(0,20);
     const url='/v/'+key+'/'+name;
     urls['/'+name]=url;
-    entries.set(url,{data,type:name==='mark.svg'?'image/svg+xml':'image/webp'});
+    entries.set(url,{data,type:name==='mark.svg'?'image/svg+xml':name.endsWith('.avif')?'image/avif':'image/webp'});
   }
   function serve(req,res){
     const asset=entries.get(req.url);

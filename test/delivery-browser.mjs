@@ -22,10 +22,13 @@ provider.listen(0,'127.0.0.1');await once(provider,'listening');
 const site=buildServer({folder,username:'example-owner',password,ownerSocket:'',ownerUpstream:'http://127.0.0.1:'+provider.address().port+'/music',upstream:'http://127.0.0.1:1/music'});
 site.listen(0,'127.0.0.1');await once(site,'listening');
 const base='http://127.0.0.1:'+site.address().port;
+const delivered=[];
+site.on('request',req=>{if(req.url.startsWith('/v/')&&/\.(?:css|js)$/.test(req.url))delivered.push(req.url)});
 try{
  for(const [width,scale] of [[1440,1],[390,1],[390,3],[1440,2],[320,2],[1800,1],[390,1.495],[1440,1.5]]){
   const ctx=await browser.newContext({viewport:{width,height:900},deviceScaleFactor:scale,reducedMotion:'reduce'});
   const page=await ctx.newPage(),requests=[],issues=[];
+  delivered.length=0;
   page.setDefaultTimeout(42000);
   page.on('pageerror',e=>issues.push(e.name));
   page.on('request',r=>requests.push(new URL(r.url()).pathname));
@@ -34,37 +37,66 @@ try{
     [...document.querySelectorAll('.card .art img')].every(i=>i.complete&&i.naturalWidth>0));
   const rendering=await page.evaluate(async()=>{
     const hero=document.querySelector('.hero');
-    const url=getComputedStyle(hero).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)[1];
-    const image=new Image();image.src=url;await image.decode();
-    const scheduled=[...document.querySelectorAll('link[rel=preload]')].filter(l=>matchMedia(l.media).matches);
+    const selected=()=>getComputedStyle(hero).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)[1];
+    const hasAVIF=document.querySelector('.card img').currentSrc.endsWith('.avif');
+    if(!hasAVIF&&selected().endsWith('.avif'))await new Promise(done=>{
+      const observer=new MutationObserver(()=>{if(selected().endsWith('.webp')){observer.disconnect();done()}});
+      observer.observe(hero,{attributes:true});
+      setTimeout(()=>{observer.disconnect();done()},4000);
+    });
+    const url=selected(),image=new Image();image.src=url;await image.decode();
+    const scheduled=[...document.querySelectorAll('link[rel=preload][data-banner]')].filter(l=>matchMedia(l.media).matches);
+    const images=[...document.querySelectorAll('.card .art img')];
     return {banner:new URL(url).pathname,card:new URL(document.querySelector('.card img').currentSrc).pathname,
+      cards:images.map(i=>new URL(i.currentSrc).pathname),
+      preloads:document.querySelectorAll('link[as=image][imagesrcset]').length,
       scheduled:scheduled.map(l=>new URL(l.href).pathname),
       fits:document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+1};
   });
   assert(rendering.fits);
-  const target=width<761?(scale>=1.5?'dense/sunsetmobile.webp':'compact/sunsetmobile.webp'):
-    (scale>=1.5||width>=1700?'dense/sunset.webp':'compact/sunset.webp');
-  assert(rendering.banner.endsWith('/'+target),JSON.stringify(rendering));
-  assert.deepEqual(rendering.scheduled,[rendering.banner]);
+  const target=width<761?(scale>=1.5?'dense/sunsetmobile.avif':'compact/sunsetmobile.avif'):
+    (scale>=1.5||width>=1700?'dense/sunset.avif':'compact/sunset.avif');
+  const avif=rendering.card.endsWith('.avif');
+  assert(avif||engine==='webkit','use AVIF on engines with a decoder');
+  assert.equal(rendering.scheduled.length,1);
+  assert(rendering.scheduled[0].endsWith('/'+target));
+  assert(rendering.banner.endsWith('/'+(avif?target:target.replace('.avif','.webp'))),JSON.stringify(rendering));
+  if(avif)assert.deepEqual(rendering.scheduled,[rendering.banner]);
   // The browser is free to choose either srcset candidate at fractional DPR.
   // The hero, by contrast, must match exactly one explicit preload at every DPR.
-  if(Number.isInteger(scale))assert(rendering.card.includes(scale>=2?'/dense/':'/compact/'));
-  assert.match(rendering.card,/^\/v\/[a-f0-9]{20}\/(?:compact|dense)\/coast\.webp$/);
-  assert.equal(new Set(requests.filter(x=>x.includes('sunset'))).size,1,'responsive preloads must match CSS');
+  assert.equal(rendering.preloads,6);
+  if(Number.isInteger(scale)){
+    const density=avif?(scale>=2||width>1500?'dense':width<481?'small':'regular'):(scale>=2?'dense':'compact');
+    assert(rendering.card.includes('/'+density+'/'));
+  }
+  assert.match(rendering.card,/^\/v\/[a-f0-9]{20}\/(?:(?:small|regular|dense)\/coast\.avif|(?:compact|dense)\/coast\.webp)$/);
+  assert.equal(new Set(rendering.cards).size,6);
+  for(const path of rendering.cards)assert.equal(requests.filter(p=>p===path).length,1);
+  assert.equal(new Set(requests.filter(p=>/\/(?:coast|morning|summit|tide|evening|radio)\.(?:avif|webp)$/.test(p))).size,6,'preloads must match the selected card density');
+  const banners=requests.filter(x=>x.includes('sunset'));
+  assert.equal(new Set(banners.filter(x=>x.endsWith(avif?'.avif':'.webp'))).size,1,'responsive preloads must match CSS');
+  if(avif)assert(!banners.some(path=>path.endsWith('.webp')),'a browser that supports AVIF should not also download the fallback');
   assert(!requests.some(p=>p==='/api/library'||p.startsWith('/api/audio/')));
-  assert(!requests.some(p=>/\.woff|\.ttf|\.css$|\.js$/.test(p)));
+  assert(!requests.some(p=>/\.woff|\.ttf/.test(p)));
+  assert.deepEqual(delivered.map(path=>path.split('/').at(-1)).sort(),['app.css','app.js']);
+  assert(!requests.some(p=>p.endsWith('/lens.js')),'reduced motion must not start the optical layer');
   assert.equal(await page.locator('.card').count(),6);
   if(scale===1&&width<=1440){
     await page.click('.profile');await page.fill('#login [name=username]','example-owner');await page.fill('#login [name=password]',password);
     await page.click('#login button');await page.waitForSelector('#browseHome');
     assert.equal(requests.filter(x=>x==='/api/library').length,0);
     requests.length=0;
-    const response=await page.reload({waitUntil:'domcontentloaded'});
+    // Navigate again without a hard reload. Request events alone also count
+    // cache hits, so check actual arrivals at the server.
+    delivered.length=0;
+    await page.goto('about:blank');
+    const response=await page.goto(base,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#browseHome');
+    assert.deepEqual(delivered,[],'a returning account must reuse the application cached as a guest');
     const html=await response.text();
     assert(!html.includes('Fixture track')&&!html.includes('example-owner')&&!html.includes('id="guest-library"'));
     assert.equal(requests.filter(p=>p==='/api/library').length,1);
-    assert(!requests.some(p=>p.includes('/compact/coast.webp')||p.includes('/thumb/coast.webp')));
+    assert(!requests.some(p=>/\/coast\.(?:avif|webp)$/.test(p)));
     if(width<=970)await page.click('#arrows [data-do=menu]');
     await page.click('#nav [data-view=library]');await page.waitForSelector('.rowPlay:has-text("Fixture track")');
     await page.click('.profile');await page.click('[data-do=logout]');await page.waitForSelector('.hero');
@@ -72,6 +104,25 @@ try{
   }
   assert.deepEqual(issues,[]);
   await ctx.close();console.log(engine,width,scale,'passed');
+ }
+ // Old decoders, bad image bytes and network failures use the original WebP
+ // without requesting both formats on the healthy path.
+ {
+  const ctx=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,reducedMotion:'reduce'});
+  const page=await ctx.newPage();
+  await page.route('**/*.avif',route=>route.request().url().includes('sunset')?
+    route.fulfill({status:502}):route.fulfill({contentType:'image/avif',body:'invalid'}));
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>{
+    const images=[...document.querySelectorAll('.art img')],hero=document.querySelector('.hero');
+    return images.length===6&&images.every(i=>i.naturalWidth&&i.currentSrc.endsWith('.webp'))&&
+      getComputedStyle(hero).backgroundImage.includes('/compact/sunsetmobile.webp');
+  });
+  await page.locator('.card .art img').first().evaluate(img=>img.decode());
+  await page.locator('#now .open').click();await page.waitForSelector('#sleeve img');
+  await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
+  assert.match(await page.locator('#sleeve img').getAttribute('src'),/\/art\/coast\.webp$/);
+  await ctx.close();console.log(engine,'fallback images and full-size artwork passed');
  }
  // A successfully committed registration must not show the signup form again
  // just because the initial private library is temporarily unavailable.

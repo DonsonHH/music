@@ -1,6 +1,6 @@
 """Produce an explicit runtime allowlist. Never include local state, browser fixtures or credentials."""
 from pathlib import Path
-import argparse,hashlib,tarfile,io,os,datetime,subprocess
+import argparse,hashlib,tarfile,io,os,datetime,subprocess,json
 root=Path(__file__).resolve().parents[1]
 out=root/'.cache'/'build'
 out.mkdir(parents=True,exist_ok=True)
@@ -17,10 +17,13 @@ names=['server.mjs','src/upstream.mjs','src/files.mjs','src/media.mjs','src/sele
 names+=['src/'+name+'.mjs' for name in 'identity sessions library profiles uploads catalog variants downloads control music-rules'.split()]
 names+=['public/discover.js','public/discover.css','public/covers.js','public/personal.js','public/personal.css','public/player.css','public/player.js',
        'public/material.css','public/motion.css','public/motion.js','public/recordings.js',
+       'public/shell.css','public/controls.css','public/spring.js','public/choices.js','public/interface.js','public/lens.js','public/delivery.js',
        'deploy/members.py','deploy/control.py','deploy/donson-music-members.service']
 names+=['starter/audio/'+x+'.mp3' for x in art]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('art','thumb') for x in art+['sunset']]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('compact','dense') for x in art+['sunset','sunsetmobile']]
+names+=['public/'+kind+'/'+x+'.avif' for kind in ('small','regular','dense') for x in art]
+names+=['public/'+kind+'/'+x+'.avif' for kind in ('compact','dense') for x in ('sunset','sunsetmobile')]
 files={n:root/n for n in names}
 files.update({'bin/music-dl':binary,'bin/LICENSE':binary.parent/'LICENSE'})
 def pack(path,files):
@@ -37,10 +40,34 @@ def pack(path,files):
   manifest=('\n'.join(lines)+'\n').encode()
   ti=tarfile.TarInfo('SHA256SUMS');ti.mode=0o644;ti.size=len(manifest);tf.addfile(ti,io.BytesIO(manifest))
  return digest(manifest)
+def retain_client(release):
+ # Only accept a compiled release's whitelisted, manifest-verified client.
+ # An earlier retained bundle is deliberately never copied recursively.
+ release=release.resolve(strict=True)
+ source=release/'src/client.min.json'
+ manifest=release/'SHA256SUMS'
+ for path in (source,manifest):
+  if path.resolve()!=path or not path.is_file() or path.stat().st_size>2_097_152:
+   raise ValueError('Unexpected previous release path or size')
+ data=source.read_bytes()
+ entries=[line for line in manifest.read_text('utf8').splitlines() if line.endswith('  src/client.min.json')]
+ if entries!=[digest(data)+'  src/client.min.json']:
+  raise ValueError('Previous release integrity check failed')
+ record=json.loads(data)
+ fields=('input','script','css','lens')
+ if not isinstance(record,dict) or set(record)-{'br'}!=set(fields) or not all(isinstance(record[k],str) and record[k].strip() for k in fields):
+  raise ValueError('Expected a compiled client with an external optical layer')
+ target=out/'client.previous.json'
+ target.write_text(json.dumps({k:record[k] for k in fields},ensure_ascii=False,separators=(',',':')),'utf8')
+ return target
 if __name__=='__main__':
  parser=argparse.ArgumentParser()
  parser.add_argument('--minify',action='store_true',help='Compile the static client with the pinned development dependency')
- if parser.parse_args().minify:
+ parser.add_argument('--previous-release',type=Path,help='Retain hashed client assets from one verified, extracted release')
+ args=parser.parse_args()
+ if args.previous_release:
+  files['src/client.previous.json']=retain_client(args.previous_release)
+ if args.minify:
   bundle=out/'client.min.json'
   bundle.write_bytes(subprocess.check_output(['node','deploy/compile-client.mjs'],cwd=root))
   files['src/client.min.json']=bundle

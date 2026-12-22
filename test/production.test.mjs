@@ -29,8 +29,13 @@ test('production entry requires expected HTTPS host, protects sessions and separ
  assert.equal((await request('/api/login',{'x-forwarded-proto':'http'},{username:'test-owner',password})).code,403);
  assert.equal((await request('/api/login',{origin:'https://else.example'},{username:'test-owner',password})).code,403);
  const page=await request('/');assert.equal(page.code,200);assert.match(page.h['content-security-policy'],/media-src 'self' blob:/);
- const script=page.body.match(/<script type="module">([\s\S]+?)<\/script>/)[1];
- assert(page.h['content-security-policy'].includes("script-src 'sha256-"+createHash('sha256').update(script).digest('base64')+"'"));
+ const [,path,integrity]=page.body.match(/<script type="module" src="(\/v\/[a-f0-9]{64}\/app\.js)" integrity="([^"]+)"/);
+ const script=await request(path);assert.equal(script.code,200);
+ assert.equal(integrity,'sha256-'+createHash('sha256').update(script.body).digest('base64'));
+ const policy=page.h['content-security-policy'].split(';').find(v=>v.trim().startsWith('script-src'));
+ assert.match(policy,/script-src 'self'/);assert.doesNotMatch(policy,/unsafe-|data:|blob:/);
+ const blocked=await request(path,{'sec-fetch-site':'cross-site','sec-fetch-mode':'cors'});
+ assert.equal(blocked.code,403);assert.equal(blocked.h['cache-control'],'private, no-store');
  assert(!page.body.includes('src="/app.js"')&&!page.body.includes(password));
  assert.equal(page.body,(await request('/index.html')).body);
  for(let i=0;i<8;i++)assert.equal((await request('/api/login',{},{username:'test-owner',password:'qa-invalid'})).code,401);

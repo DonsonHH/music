@@ -55,7 +55,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   if(!/^[\p{L}\p{N}_.@-]{1,64}$/u.test(username))throw Error('请检查站主用户名');
   const pools=sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberBroker,memberSource});
   const assets=artwork(root);
-  const servePage=buildPage(root,assets.urls);
+  const {servePage,serveAsset}=buildPage(root,assets.urls);
   const sessions=sessionStore(sessionMs,(sid,id)=>{people.forget(sid,id,sessions.count(id)===0);files.forget(sid)});
   const identity=createIdentity({folder,ownerUsername:username,ownerPasswordDigest:secret,notify:id=>sessions.revoke(id)});
   const files=downloads(()=>identity.policy().downloadsEnabled);
@@ -95,7 +95,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       if(!write&&!['GET','HEAD'].includes(req.method))fail(405,'不支持的请求');
       if(write&&(req.headers.origin!==here||req.headers['x-donson']!=='1'))fail(403,'请在本站操作');
       if(!write&&path.startsWith('/v/')){
-        if(assets.serve(req,res))return;
+        if(assets.serve(req,res)||serveAsset(req,res))return;
         fail(404,'未找到');
       }
       const ip=peer(req),sid=sessions.identify(req,path,params,ip,!!origin);

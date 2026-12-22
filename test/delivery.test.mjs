@@ -7,11 +7,12 @@ import {randomUUID,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {buildServer} from '../server.mjs';
 
-async function app(t,options={}){
+async function app(t,options={},extra=[]){
  const folder=await mkdtemp(join(tmpdir(),'music-delivery-')),password=randomUUID();
  const published={id:'l-guest',source:'local',title:'</template><script>fixture()</script>&"回声',public:true,artist:'Artist',file:'not-public.mp3',lrc:'private lyrics'};
  const hidden={id:'l-personal',source:'local',title:'Private track record',public:false,artist:'Private artist',file:'hidden.mp3'};
- await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[hidden.id]:hidden,[published.id]:published},likes:[hidden.id],lists:[]}));
+ const tracks=Object.fromEntries([hidden,published,...extra].map(track=>[track.id,track]));
+ await writeFile(join(folder,'library.json'),JSON.stringify({tracks,likes:[hidden.id],lists:[]}));
  const server=buildServer({folder,password,username:'local-owner',origin:'',...options});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
@@ -23,12 +24,83 @@ async function app(t,options={}){
    assert.match(response.headers.get('cache-control'),/private, no-store/);
    return {cookie:response.headers.get('set-cookie').split(';')[0],result:await response.json()};
  };
- return {request,login,published,hidden,server};
+ return {request,login,published,hidden,server,origin};
 }
 const guestData=html=>{
  const found=html.match(/<template id="guest-library">([^<]*)<\/template>/);
  return found&&JSON.parse(found[1]);
 };
+function entrypoints(html){
+ const script=html.match(/<script type="module"[^>]*>/)?.[0]||'';
+ const style=html.match(/<link rel="stylesheet"[^>]*>/)?.[0]||'';
+ const attr=(tag,key)=>tag.match(new RegExp(' '+key+'="([^"]+)"'))?.[1];
+ return [
+  ['app.js',attr(script,'src'),attr(script,'integrity')],
+  ['app.css',attr(style,'href'),attr(style,'integrity')],
+  ['lens.js',attr(script,'data-lens-src'),attr(script,'data-lens-integrity')]
+ ];
+}
+test('guest and signed-in documents share only integrity-checked static client bytes',async t=>{
+ const {request,login,published,hidden}=await app(t),{cookie}=await login();
+ const documents=await Promise.all(['',cookie].map(async session=>{
+  const page=await request('/',session,undefined,{'accept-encoding':'gzip'});
+  assert.equal(page.status,200);
+  const bytes=Number(page.headers.get('content-length'));
+  assert(bytes>0&&bytes<=3072,'a returning visitor should not download a second copy of the application');
+  assert.equal(page.headers.get('cache-control'),'private, no-store');
+  const html=await page.text();
+  assert(!html.includes('<style>'));
+  assert(!html.includes('合并同曲多源'));
+  return entrypoints(html);
+ }));
+ assert.deepEqual(documents[0],documents[1]);
+ for(const [name,path,sri] of documents[0]){
+  assert.equal(path?.split('/').at(-1),name);
+  for(const session of ['',cookie]){
+   const r=await request(path,session);
+   assert.equal(r.status,200);
+   assert.equal(r.headers.get('cache-control'),'public, max-age=604800, immutable');
+   assert(!r.headers.has('set-cookie'));
+   assert.match(r.headers.get('content-type'),name.endsWith('.css')?/^text\/css/:/^text\/javascript/);
+   const body=Buffer.from(await r.arrayBuffer()),digest=createHash('sha256').update(body).digest();
+   assert.equal(path,'/v/'+digest.toString('hex')+'/'+name);
+   assert.equal(sri,'sha256-'+digest.toString('base64'));
+   for(const personal of [hidden.title,published.title,'local-owner',cookie,'not-public.mp3','private lyrics']){
+    assert(!body.includes(personal));
+   }
+   if(name==='app.js')assert(body.includes('合并同曲多源')&&body.includes('封面边缘进度'));
+  }
+ }
+});
+test('versioned script and style cache keys reject unrecognized names, query aliases, unsafe requests and impossible encodings',async t=>{
+ const {request,login,origin}=await app(t),{cookie}=await login();
+ const html=await (await request('/')).text();
+ for(const [name,path] of entrypoints(html)){
+  const ok=await request(path,cookie,undefined,{'accept-encoding':'identity'});
+  const text=await ok.text();
+  assert.equal(ok.headers.get('vary'),'Accept-Encoding');
+  const head=await fetch(origin+path,{method:'HEAD',headers:{cookie,'accept-encoding':'identity'}});
+  assert.equal(head.status,200);
+  assert.equal(head.headers.get('content-length'),String(Buffer.byteLength(text)));
+  assert.equal((await head.arrayBuffer()).byteLength,0);
+  for(const encoding of ['br','gzip']){
+   const encoded=await request(path,'',undefined,{'accept-encoding':encoding});
+   assert.equal(encoded.status,200);
+   assert.equal(encoded.headers.get('content-encoding'),encoding);
+   assert.equal(await encoded.text(),text);
+  }
+  for(const invalid of [path+'?v=old',path+'?profile=test',path.replace('/v/','/v/0000000000'),path.replace(name,'icons.js'),path.replace(name,'library.json')]){
+   const miss=await request(invalid,cookie);
+   assert.equal(miss.status,404);
+   assert.equal(miss.headers.get('cache-control'),'private, no-store');
+   assert.notEqual(await miss.text(),text);
+  }
+  const blocked=await request(path,cookie,undefined,{'accept-encoding':'identity;q=0,*;q=0'});
+  assert.equal(blocked.status,406);assert.equal(blocked.headers.get('cache-control'),'private, no-store');
+  const write=await request(path,'',{});
+  assert.equal(write.status,401);assert.equal(write.headers.get('cache-control'),'private, no-store');
+ }
+});
 test('the first guest document includes only the current published library with inert, escaped text',async t=>{
  const {request,login,published,hidden}=await app(t);
  const first=await request('/');
@@ -43,6 +115,18 @@ test('the first guest document includes only the current published library with 
  const refreshed=guestData(await (await request('/')).text());
  assert(!refreshed.tracks.find(track=>track.id===published.id));
  assert.deepEqual(refreshed,await (await request('/api/library')).json());
+});
+test('long public selections keep the lightweight shell and fetch the complete library separately',async t=>{
+ const extra=Array.from({length:28},(_,i)=>({id:'l-'+i,title:randomUUID(),artist:randomUUID(),file:i+'.mp3',public:true,source:'local'}));
+ const {request}=await app(t,{},extra);
+ const response=await request('/','',undefined,{'accept-encoding':'gzip'});
+ const html=await response.text();
+ assert(Number(response.headers.get('content-length'))<=3072);
+ assert(!guestData(html));
+ assert.match(html,/window\.dmOpening=fetch\('\/api\/library'/);
+ const data=await (await request('/api/library')).json();
+ assert.equal(data.tracks.length,35);
+ assert(data.tracks.some(t=>t.title===extra[27].title));
 });
 test('login can return the private view without a second round trip and the document never contains it',async t=>{
  const {request,login,hidden}=await app(t);
@@ -115,11 +199,14 @@ test('HTML representation honors relative weights and explicit exclusions',async
 test('only exact, successful content-addressed images receive shared caching',async t=>{
  const {request,login}=await app(t),{cookie}=await login();
  const html=await (await request('/')).text();
- const paths=[...new Set(html.match(/\/v\/[0-9a-f]{20}\/(?:[a-z]+\/)?[a-z]+\.(?:webp|svg)/g))];
- assert(paths.length>=19);
+ const script=await (await request(entrypoints(html)[0][1])).text();
+ const paths=[...new Set((html+script).match(/\/v\/[0-9a-f]{20}\/(?:[a-z]+\/)?[a-z]+\.(?:webp|svg|avif)/g))];
+ assert.equal(paths.filter(path=>path.endsWith('.avif')).length,22);
+ assert.equal(paths.filter(path=>!path.endsWith('.avif')).length,31);
  for(const path of paths){
   const r=await request(path,cookie);
   assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/^public, max-age=\d+, immutable$/);
+  if(path.endsWith('.avif'))assert.equal(r.headers.get('content-type'),'image/avif');
   assert(!r.headers.has('set-cookie'));
   const body=Buffer.from(await r.arrayBuffer());
   assert.equal(createHash('sha256').update(body).digest('hex').slice(0,20),path.split('/')[2]);

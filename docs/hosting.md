@@ -34,7 +34,7 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 参考 `deploy/` 的四个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
 
 1. 准备互不共用的系统用户 `dmusic`、`dmusic-src`、`dmusic-owner`，分别拥有 `/var/lib/donson-music`、`/var/lib/donson-music-source` 和 `/var/lib/donson-music-owner`，目录权限 0700。两个音源目录都要预建 `data/downloads`。
-2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在 `.cache/release/1.1.11/`，或设置 `MUSIC_DL_BIN` 指向包含对应 LICENSE 的目录下的二进制。发布机安装开发依赖后运行 `node test/packed-client.mjs` 和 `python deploy/pack.py --minify`。打包工具仅在构建时使用固定版本的 esbuild，服务端无需安装编译器。无开发工具时可运行 `python deploy/pack.py` 打包未精简源码。请使用全新发布目录，避免旧的 `src/client.min.json` 残留。运行时会核对输入指纹，并按实际内联脚本生成 CSP。校验清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
+2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在 `.cache/release/1.1.11/`，或设置 `MUSIC_DL_BIN` 指向包含对应 LICENSE 的目录下的二进制。发布机安装开发依赖后运行 `node test/packed-client.mjs` 和 `python deploy/pack.py --minify`。打包工具仅在构建时使用固定版本的 esbuild，服务端无需安装编译器。无开发工具时可运行 `python deploy/pack.py` 打包未精简源码。请使用全新发布目录，避免旧的编译文件残留。运行时核对输入指纹和预压缩字节。校验清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
 3. 在 root 专属的 `/etc/donson-music-owner.env` 设置 `RESOLVER_USER` 为站主解析器 UID 和网站 GID 组成的数字对，形如 `1003:1001`。将 `RESOLVER_IMAGE` 设为经过核验的本机 Python 镜像 ID。确保镜像有 CA 根证书。启动后检查套接字属于该用户和组，权限为 0660。
 4. 成员音源单独使用无登录权限的 `dmusic-member` 系统用户和同名主组。管理进程使用宿主机 Docker 启动固定镜像，每个实例仅挂载自己的目录和套接字。禁止把 Docker 套接字授予网站进程或其他网站。请按[桌面配对指南](desktop.md)建立独立的 `dmusic-control` 用户和组，再启动网站。
 5. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
@@ -63,7 +63,13 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 匿名首页可以在不可共享缓存的 HTML 中携带当次公开精选。若浏览器带有登录态、从其他站点进入或公开列表过大，先请求本站曲库接口，私人数据始终不进入 HTML。支持的新版登录客户端会随登录成功响应取得自己的曲库，旧版仍能按原方式读取。不得对网页或 API 设置全站缓存规则。
 
-`/v/<内容摘要>/…` 仅包含应用内白名单中的公开插画和图标。摘要与文件内容对应，只有完整匹配并成功返回的资源才声明 7 天共享缓存。原路径仍可用，但不再新发共享缓存策略。更新原始插图时，可用 PowerShell 7 和 FFmpeg 执行 `./scripts/encode-delivery.ps1` 重建紧凑尺寸。高清屏和歌词播放器仍保留高分辨率版本。上游封面仅在当前浏览器页面短期复用，私有请求禁止共享缓存。
+仅公开资源白名单中的插画、图标、`app.css`、`app.js` 和 `lens.js` 使用 `/v/<内容摘要>/…`。脚本和样式以解压后的 SHA-256 命名并带 SRI，图片沿用前 20 位十六进制摘要。只有匹配完整路径并成功返回的 GET 和 HEAD 才声明 7 天共享缓存。旧路径、错误和带额外查询参数的请求都不共享缓存。反向代理应保留路径和编码协商，勿重写脚本、样式字节或启用自动注入。
+
+首屏 CSS 和模块脚本在页面头部并行加载。光学脚本独立按需加载。登录预取只允许固定的同源接口，页面 CSP 仅为这段预取代码声明内联脚本摘要。访客的公开引导和预载按压缩后的实际字节数控制。超过 3 KiB 时先去掉卡片预载，仍超限则改由曲库接口读取完整列表。
+
+若上一版已采用外置脚本，先核实旧发布包来源并验证其清单，再用 `python deploy/pack.py --minify --previous-release /path/to/extracted-release` 保留上一版的三份静态资源。构建时只从清单核验过的 `src/client.min.json` 读取该版公开内容。发布时仍要核对新旧 URL 可访问，尤其要在切换前打开网页、切换后首次使用光学控件。对提前回滚的场景也应预先准备保留新版资源的回滚包。旧网页直接内联客户端时无需此选项。
+
+使用 PowerShell 7 和支持 libwebp、libaom-av1 的 FFmpeg 执行 `./scripts/encode-delivery.ps1` 可从原画重建公开交付尺寸。访客首页的图片预载与显示共用尺寸选择，不支持 AVIF 或资源损坏时使用 WebP。沉浸播放器和高清屏保留大图。上游封面仅在当前浏览器页面短期复用，私有请求禁止共享缓存。
 
 ## 测试
 
