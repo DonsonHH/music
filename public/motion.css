@@ -1,6 +1,6 @@
 /* All exits preserve their live content until opacity settles. */
 :root{--enter:cubic-bezier(.16,1,.3,1);--exit:cubic-bezier(.35,.08,.66,.34);--spring:cubic-bezier(.22,1.16,.36,1);--morph:cubic-bezier(.32,.72,0,1)}
-:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray){
+:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.glassOptions,.filterTray){
   --from:translateY(9px) scale(.95);--away:translateY(7px) scale(.95);
   --in:230ms;--out:155ms;--curve:var(--enter);--target:none;
   opacity:1;transform:var(--target);transition:opacity var(--in) var(--enter),transform var(--in) var(--curve)
@@ -8,32 +8,33 @@
 #modal{--in:260ms;--out:175ms;--from:translateY(14px) scale(.93)}
 #modal::backdrop{opacity:1;transition:opacity .24s var(--enter)}
 #modal[data-closing]::backdrop{opacity:0;transition:opacity .16s var(--exit)}
-#qualityMenu,#sourcePicker{--curve:var(--spring);--from:scale(.91);--away:scale(.94)}
+#qualityMenu,#sourcePicker{--curve:var(--spring);--from:scale(.96);--away:scale(.965)}
 #queue{transform-origin:bottom right;--from:translateY(12px) scale(.95);--out:165ms}
 #browsePicker{transform-origin:top center;--from:translateY(-5px) scale(.96);--away:translateY(-5px) scale(.96);--in:180ms;--out:130ms}
 #stage{--target:translateY(var(--pull,0px));--in:290ms;--out:205ms;--from:translateY(28px) scale(.98);--away:translateY(38px) scale(.985);--curve:var(--morph)}
 #stage.dismissing{--away:translateY(101%);--exit:cubic-bezier(.23,.63,.38,1);--out:240ms}
-#stage.pulling{transition:none}
+#stage.pulling,#stage.recoiling{transform:translateY(var(--pull,0px)) scale(var(--pullScale,1));transform-origin:50% 0;transition:none}
+#stage.dismissing[data-closing]{transform:translateY(var(--pull,0px)) scale(var(--pullScale,1));transition:opacity .24s var(--enter)}
+#stage:is(.pulling,.recoiling) .aurora:before{content:"";position:absolute;inset:0;z-index:1;
+  background:linear-gradient(#b4a9fb20,#eeeaff17);opacity:var(--mist,0);pointer-events:none}
 #notice{--target:translateX(-50%);--from:translate(-50%,10px) scale(.96);--away:translate(-50%,6px) scale(.96);--curve:var(--spring)}
 .filterTray{display:grid;grid-template-rows:1fr;--in:215ms;--out:155ms;--curve:var(--morph);--from:translateY(-4px);--away:translateY(-4px)}
 .filterTray .browseChecks{min-height:0;overflow:hidden;margin:0;padding:0 4px}
 .filterTray .browseChecks label{padding:5px 0 13px}
-:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray)[data-closing]{
+:is(#modal,#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.glassOptions,.filterTray)[data-closing]{
   pointer-events:none;opacity:0;transform:var(--away);transition:opacity var(--out) var(--exit),transform var(--out) var(--exit)
 }
 .filterTray[data-closing]{grid-template-rows:0fr}
 #content .filterTray{transition:opacity var(--in) var(--enter),transform var(--in) var(--morph),grid-template-rows var(--in) var(--morph)}
 #content .filterTray[data-closing]{transition-duration:var(--out)}
 @starting-style{
-  :is(#modal[open],#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.filterTray){opacity:0;transform:var(--from)}
+  :is(#modal[open],#stage,#queue,#qualityMenu,#sourcePicker,#notice,#browsePicker,.glassOptions,.filterTray){opacity:0;transform:var(--from)}
   #modal[open]::backdrop{opacity:0}
   .filterTray{grid-template-rows:0fr}
 }
 .instant,.instant::backdrop{transition:none!important}
-.navrow:has(.movingHighlight){position:relative;isolation:isolate;background:none;box-shadow:none}
-.movingHighlight{pointer-events:none;position:absolute;inset:0;z-index:-1;border-radius:inherit;background:linear-gradient(108deg,#ad84ff24,#9b75ec12),var(--tile);box-shadow:var(--tile-rim)}
-.prefTabs button:has(.movingHighlight):after{opacity:0}
-.prefTabs .movingHighlight{top:auto;bottom:-1px;height:3px;background:var(--accent);border-radius:var(--r-pill);transform-origin:left;z-index:0}
+.movingHighlight{pointer-events:none;position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  background:linear-gradient(115deg,#ba99ff2d,#bda4ff16),var(--tile);box-shadow:var(--tile-rim),inset 0 1px #fff3}
 .heroFade{position:absolute;inset:0;background-position:inherit;background-size:inherit;pointer-events:none;z-index:-1}
 button,#controls .ic{transition:transform .21s var(--spring),background-color .16s,color .16s,opacity .16s}
 button:active,#controls .ic:active{transition-duration:85ms;transition-timing-function:var(--enter)}

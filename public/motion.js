@@ -1,6 +1,6 @@
 // Native controls keep their focus and event handlers throughout the exit.
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const closing=new Map();
+const closing=new Map(),surfaceSprings=new WeakMap();
 const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
 
@@ -10,15 +10,30 @@ function completeExits(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)completeExits()});
 reduced.addEventListener('change',()=>{if(reduced.matches)completeExits()});
 
+function surfaceScale(el,open){
+  const prior=surfaceSprings.get(el);
+  prior?.stop();
+  if(!canAnimate()||el.classList.contains('filterTray')||el.classList.contains('dismissing')){
+    el.style.removeProperty('scale');surfaceSprings.delete(el);return;
+  }
+  const from=prior?.value??(open ? .955 : 1);
+  const spring=springMotion(from,open?1:.965,v=>{el.style.scale=String(v)},{
+    omega:open?15:24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
+    done:()=>{el.style.removeProperty('scale');surfaceSprings.delete(el)}
+  });
+  surfaceSprings.set(el,spring);
+}
 function setSurface(el,open,onClosed,immediate=false){
   if(!el)return;
   const pending=closing.get(el);
   if(open){
+    const enter=!isShown(el);
     pending?.cancel();
     el.inert=false;
     el.classList.toggle('instant',!canAnimate());
     if(el===modal){if(!el.open)el.showModal()}
     else el.hidden=false;
+    if(enter&&!immediate)surfaceScale(el,true);
     return;
   }
   if(pending){if(immediate||!canAnimate())pending.finish();return}
@@ -29,6 +44,7 @@ function setSurface(el,open,onClosed,immediate=false){
   }
   function finish(){
     if(closing.get(el)?.finish!==finish)return;
+    surfaceSprings.get(el)?.stop();surfaceSprings.delete(el);el.style.removeProperty('scale');
     if(el===modal)el.close();else el.hidden=true;
     cancel();el.inert=false;
     onClosed?.();
@@ -37,6 +53,7 @@ function setSurface(el,open,onClosed,immediate=false){
   if(immediate||!canAnimate()||!el.isConnected)return finish();
   el.classList.remove('instant');
   el.dataset.closing='';el.inert=true;
+  surfaceScale(el,false);
   const exits=el.getAnimations().filter(a=>a.transitionProperty==='opacity');
   if(!exits.length)return finish();
   timer=setTimeout(finish,350);
@@ -71,26 +88,60 @@ function glide(el,frames,ms=205){
   if(!canAnimate()||!el?.animate)return;
   return el.animate(frames,{duration:ms,easing:'cubic-bezier(.16,1,.3,1)'});
 }
-function layoutMotion(el,from){
-  if(!from?.width||!canAnimate()||!el)return;
-  el.getAnimations().forEach(a=>a.cancel());
-  const to=el.getBoundingClientRect();
-  if(!to.width||!to.height)return;
-  const x=from.x-to.x+(from.width-to.width)/2,y=from.y-to.y+(from.height-to.height)/2;
-  const scale=el.classList.contains('jacket')?from.width/to.width:1;
-  if(Math.abs(x)+Math.abs(y)<1&&scale===1)return;
-  glide(el,[{transform:'translate('+x+'px,'+y+'px) scale('+scale+')'},{transform:'none'}],275);
+// Capture each visible box before changing layout. One spring advances
+// artwork, metadata and text together, including interrupted transitions.
+let sceneMotion;
+function layoutMotion(elements,before){
+  sceneMotion?.stop();
+  for(const el of elements)el.style.removeProperty('transform');
+  if(!canAnimate()||!before.length)return;
+  const changes=elements.map((el,i)=>{
+    const from=before[i],to=el.getBoundingClientRect();
+    if(!from?.width||!to.width||!from.height||!to.height)return;
+    return {el,x:from.left-to.left+(from.width-to.width)/2,y:from.top-to.top+(from.height-to.height)/2,
+      sx:from.width/to.width-1,sy:from.height/to.height-1};
+  }).filter(Boolean);
+  const previous=sceneMotion?.velocity||0;
+  sceneMotion=springMotion(0,1,value=>{
+    const k=1-value;
+    for(const {el,x,y,sx,sy} of changes)
+      el.style.transform='translate3d('+x*k+'px,'+y*k+'px,0) scale('+Math.max(.06,1+sx*k)+','+Math.max(.06,1+sy*k)+')';
+  },{omega:22,zeta:.82,velocity:-Math.min(1.5,previous),done:()=>{
+    for(const el of elements)el.style.removeProperty('transform');
+    sceneMotion=null;
+  }});
 }
+let selectionMotion;
 function moveIndicator(el,from){
-  if(!canAnimate()||!el||!from?.width)return;
+  if(!el||!canAnimate()||!from?.width)return;
   const to=el.getBoundingClientRect();
-  if(!to.width||to.x===from.x&&to.y===from.y)return;
-  const bar=document.createElement('i');
-  bar.className='movingHighlight';bar.setAttribute('aria-hidden','true');el.append(bar);
+  if(!to.width||Math.abs(to.x-from.x)+Math.abs(to.y-from.y)<1)return;
+  const prior=selectionMotion;
+  const priorBox=prior?.node.isConnected?prior.node.getBoundingClientRect():prior?.rect;
   const nav=el.classList.contains('navrow');
-  const motion=glide(bar,[{transform:nav?'translateY('+(from.y-to.y)+'px)':
-    'translateX('+(from.x-to.x)+'px) scaleX('+(from.width/to.width)+')'},{transform:'none'}],205);
-  if(motion)motion.finished.finally(()=>bar.remove()).catch(()=>{});else bar.remove();
+  if(prior?.nav===nav&&priorBox?.width)from=priorBox;
+  prior?.stop();
+  const node=document.createElement('i');
+  node.className='movingHighlight';node.setAttribute('aria-hidden','true');el.append(node);
+  const dx=from.x-to.x+(from.width-to.width)/2,dy=from.y-to.y+(from.height-to.height)/2;
+  const state={node,nav};
+  selectionMotion=state;
+  const done=()=>{
+    trackLens(node,'travel',false);node.remove();
+    if(selectionMotion===state)selectionMotion=null;
+  };
+  trackLens(node,'travel',true);
+  const spring=springMotion(0,1,(pos,speed)=>{
+    const k=1-pos;
+    const stretch=Math.min(.18,Math.abs(speed)*.014);
+    const sx=1+(from.width/to.width-1)*k+(nav?0:stretch);
+    const sy=1+(from.height/to.height-1)*k+(nav?stretch:0);
+    const x=dx*k,y=dy*k;
+    node.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+sx+','+sy+')';
+    state.rect={width:to.width*sx,height:to.height*sy,x:to.x+x+to.width*(1-sx)/2,y:to.y+y+to.height*(1-sy)/2};
+    state.vx=-dx*speed;state.vy=-dy*speed;
+  },{omega:16,zeta:.62,velocity:prior?.nav===nav?Math.max(-3,Math.min(3,-(dx*prior.vx+dy*prior.vy)/(dx*dx+dy*dy||1))):0,done});
+  state.stop=()=>{spring.stop();done()};
 }
 function changeSlide(next){
   if(slide===next)return;
