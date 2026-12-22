@@ -764,6 +764,7 @@ async function like(id){
   for(const el of document.querySelectorAll('[data-do="like:'+CSS.escape(id)+'"]')){
     el.classList.toggle('liked',yes);el.title=label;el.setAttribute('aria-label',label);
     el.innerHTML=icon('heart',20,yes);
+    el.classList.toggle('celebrate',yes&&canAnimate());
   }
   if(view==='likes')syncPersonalRows(likes);
   toast(yes?'已添加到我喜欢的':'已取消喜欢');
