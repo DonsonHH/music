@@ -118,16 +118,23 @@ export function buildPage(root,urls){
   const head='<link rel="stylesheet" href="'+style.url+'" integrity="'+style.integrity+'">'+
     '<script type="module" src="'+app.url+'" integrity="'+app.integrity+'" fetchpriority="high" '+
     'data-lens-src="'+lens.url+'" data-lens-integrity="'+lens.integrity+'"></script>';
-  const render=(before,after)=>encode(shell.replace('<!-- initial resources -->',()=>before+head+after));
-  const privatePage=render('<script>'+opening+'</script>','');
   const policy="; script-src 'self' 'sha256-"+hash(opening).toString('base64')+"'";
-  const hero=[
+  const banners=[
     ['phone','compact/sunsetmobile',phone+' and (resolution < 1.5dppx)'],
     ['small','dense/sunsetmobile',highPhone],
     ['desktop','compact/sunset',wide+' and (width < 1700px) and (resolution < 1.5dppx)'],
     ['wide','dense/sunset',highDesktop]
-  ].map(([key,name,media])=>'<link rel="preload" as="image" type="image/avif" data-banner="'+key+
+  ];
+  const hero=banners.map(([key,name,media])=>'<link rel="preload" as="image" type="image/avif" data-banner="'+key+
     '" href="'+urls['/'+name+'.avif']+'" fetchpriority="high" media="'+media+'">').join('');
+  // Let <picture> pick a supported format before the CSS background is set.
+  // The AVIF source is the same ongoing transfer as its matching preload.
+  const formats='<picture hidden id="bannerFormat">'+banners.map(([,name,media])=>
+    '<source type="image/avif" media="'+media+'" srcset="'+urls['/'+name+'.avif']+'">').join('')+
+    '<img alt=""></picture>';
+  const render=(before,after)=>encode(shell.replace('<!-- initial resources -->',()=>before+head+after)
+    .replace('<body>',()=>'<body>'+(after?formats:'')));
+  const privatePage=render('<script>'+opening+'</script>','');
   function covers(tracks){
     return tracks.filter(t=>t.source==='studio'&&Object.hasOwn(urls,'/small/'+t.id+'.avif')).map(({id})=>{
       const set=[['small',144],['regular',192],['dense',336]].map(([size,w])=>urls['/'+size+'/'+id+'.avif']+' '+w+'w').join(',');

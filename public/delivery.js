@@ -17,7 +17,12 @@ document.addEventListener('error',event=>{
   img.closest('picture[data-guest-art]')?.querySelector('source')?.remove();
 },true);
 
-const publicBanners=[...document.querySelectorAll('link[data-banner]')];
+const formatProbe=document.querySelector('#bannerFormat img');
+// No fallback URL on this probe: an unsupported type leaves it complete
+// with no source. Chromium may not set currentSrc until bytes arrive.
+const useAVIF=formatProbe&&(!formatProbe.complete||formatProbe.currentSrc.endsWith('.avif'));
+const publicBanners=useAVIF?[...document.querySelectorAll('link[data-banner]')]:[];
+formatProbe?.parentElement.remove();
 const bannerFallbacks={desktop:'compact/sunset',phone:'compact/sunsetmobile',wide:'dense/sunset',small:'dense/sunsetmobile'};
 const bannerProps={desktop:'--wide',phone:'--small',wide:'--full',small:'--dense'};
 const failedBanners=new Set();

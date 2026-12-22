@@ -38,12 +38,6 @@ try{
   const rendering=await page.evaluate(async()=>{
     const hero=document.querySelector('.hero');
     const selected=()=>getComputedStyle(hero).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/)[1];
-    const hasAVIF=document.querySelector('.card img').currentSrc.endsWith('.avif');
-    if(!hasAVIF&&selected().endsWith('.avif'))await new Promise(done=>{
-      const observer=new MutationObserver(()=>{if(selected().endsWith('.webp')){observer.disconnect();done()}});
-      observer.observe(hero,{attributes:true});
-      setTimeout(()=>{observer.disconnect();done()},4000);
-    });
     const url=selected(),image=new Image();image.src=url;await image.decode();
     const scheduled=[...document.querySelectorAll('link[rel=preload][data-banner]')].filter(l=>matchMedia(l.media).matches);
     const images=[...document.querySelectorAll('.card .art img')];
@@ -75,7 +69,7 @@ try{
   assert.equal(new Set(requests.filter(p=>/\/(?:coast|morning|summit|tide|evening|radio)\.(?:avif|webp)$/.test(p))).size,6,'preloads must match the selected card density');
   const banners=requests.filter(x=>x.includes('sunset'));
   assert.equal(new Set(banners.filter(x=>x.endsWith(avif?'.avif':'.webp'))).size,1,'responsive preloads must match CSS');
-  if(avif)assert(!banners.some(path=>path.endsWith('.webp')),'a browser that supports AVIF should not also download the fallback');
+  assert.equal(new Set(banners).size,1,'do not fetch both image formats on a healthy connection');
   assert(!requests.some(p=>p==='/api/library'||p.startsWith('/api/audio/')));
   assert(!requests.some(p=>/\.woff|\.ttf/.test(p)));
   assert.deepEqual(delivered.map(path=>path.split('/').at(-1)).sort(),['app.css','app.js']);
@@ -104,6 +98,25 @@ try{
   }
   assert.deepEqual(issues,[]);
   await ctx.close();console.log(engine,width,scale,'passed');
+ }
+ // A slow AVIF may not have currentSrc populated at module evaluation.
+ // Keep the one initial transfer, with no webp request racing its decoder.
+ if(engine==='chromium'){
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const page=await ctx.newPage(),release=Promise.withResolvers(),banners=[];
+  page.on('request',r=>{if(r.url().includes('sunset'))banners.push(r.url())});
+  await page.route('**/*sunset*.avif',async route=>{
+    await release.promise;
+    await route.continue().catch(()=>{});
+  });
+  try{
+    await page.goto(base,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('main .hero');
+    assert(await page.locator('.hero').evaluate(h=>getComputedStyle(h).backgroundImage.includes('.avif')));
+  }finally{release.resolve()}
+  await page.waitForLoadState('load');
+  assert(banners.length>0&&banners.every(url=>url.endsWith('.avif')));
+  await ctx.close();console.log(engine,'delayed banner remains a single format');
  }
  // Old decoders, bad image bytes and network failures use the original WebP
  // without requesting both formats on the healthy path.
