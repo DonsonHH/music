@@ -41,7 +41,7 @@ const discovery=(()=>{
   function nav(){
     if(!owner)return '';
     const currentSection=routes.get(view)?.section;
-    return Object.entries(navIcons).map(([key,ico])=>`<button class="navrow ${currentSection===key?'selected':''}" data-do="browse:open:${key}">${icon(ico,21)}${sections[key]}</button>`).join('');
+    return Object.entries(navIcons).map(([key,ico])=>`<button class="navrow ${currentSection===key?'selected':''}" data-do="browse:open:${key}">${icon(ico,21)}<span>${sections[key]}</span></button>`).join('');
   }
   function hidePicker(){
     const picker=$('browsePicker');
@@ -389,6 +389,7 @@ const discovery=(()=>{
     }
     if($('content').dataset.browseView!==view&&document.activeElement!==$('query'))$('query').value=e?.params.op==='search'?e.params.q:'';
     $('content').dataset.browseView=view;
+    syncSearch();
     cards=[];
     $('content').innerHTML=`<div class="discovery" ${onHome?'id="browseHome"':''}>${onHome?homePage():page(e)}</div>`;
     if(e)selectRows(e);

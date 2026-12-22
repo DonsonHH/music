@@ -153,7 +153,7 @@ async function refresh(initial){
   shell();render();player();
 }
 function shell(){
-  $('nav').innerHTML=nav.map(([id,label,ico])=>`<button data-view="${id}" class="navrow ${id===view?'selected':''}">${icon(ico,21)}${label}</button>`).join('');
+  $('nav').innerHTML=nav.map(([id,label,ico])=>`<button data-view="${id}" class="navrow ${id===view?'selected':''}">${icon(ico,21)}<span>${label}</span></button>`).join('');
   $('nav').innerHTML+=discoveryNav();
   $('query').maxLength=owner?2000:100;
   updatePlaceholder();
@@ -161,7 +161,9 @@ function shell(){
   $('playlistNav').innerHTML=`<div class="sectionLabel">歌单${btn('create','新建歌单','plus',17)}</div>`+
     [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('')+
     (owner&&!lists.length?'<button class="firstList" data-do="create">创建第一张歌单</button>':'');
-  $('sideFoot').innerHTML=`<button class="navrow ${view==='settings'?'selected':''}" data-do="preferences">${icon('settings')}设置</button>`+(owner?`<button class="navrow" data-do="upload">${icon('upload')}本地补录</button>`:'');
+  $('sideFoot').innerHTML=`<button class="navrow ${view==='settings'?'selected':''}" data-do="preferences">${icon('settings')}<span>设置</span></button>`+(owner?`<button class="navrow" data-do="upload">${icon('upload')}<span>本地补录</span></button>`:'')+railTools();
+  updateRail();
+  syncSearch();
   $('arrows').innerHTML=btn('menu','菜单','menu',23,'mobile')+btn('back','后退','left',22,'desk')+btn('forward','前进','right',22,'desk');
   $('arrows').children[1].disabled=at===0;$('arrows').children[2].disabled=at>=trail.length-1;
   $('account').innerHTML=btn('preferences','设置','settings',21)+
@@ -173,7 +175,7 @@ function updatePlaceholder(){
 window.addEventListener('resize',updatePlaceholder);
 function go(target,index){
   afterLogin='';
-  const changed=target!==view,prior=canAnimate()&&$('nav').querySelector('.selected')?.getBoundingClientRect();
+  const changed=target!==view,prior=canAnimate()&&$('rail').querySelector('.selected')?.getBoundingClientRect();
   const activeTab=canAnimate()&&document.querySelector('.prefTabs [aria-pressed=true]')?.getBoundingClientRect();
   closePanels();
   trail[at].top=$('rightPane').scrollTop;
@@ -189,7 +191,7 @@ function go(target,index){
   shell();render();$('rightPane').scrollTop=index===undefined?0:trail[at].top;
   if(changed){
     glide($('content'),[{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],180);
-    if(innerWidth>970)moveIndicator($('nav').querySelector('.selected'),prior);
+    if(!mobileNav.matches)moveIndicator($('rail').querySelector('.selected'),prior);
   }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-pressed=true]'),activeTab);
 }
 function hero(){
@@ -854,6 +856,7 @@ async function action(code){
   case 'back':if(at>0)go(trail[at-1].view,at-1);break;
   case 'forward':if(at<trail.length-1)go(trail[at+1].view,at+1);break;
   case 'menu':setMenu(true);break;
+  case 'foldRail':foldRail();break;
   case 'preferences':showPreferences();break;
   case 'tab':showPreferences(id);break;
   case 'resetPrefs':resetPreferences();break;
