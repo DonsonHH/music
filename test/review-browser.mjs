@@ -50,8 +50,10 @@ const page=await browser.newPage({viewport:{width:1280,height:780},reducedMotion
 const errors=[];page.on('pageerror',e=>errors.push(e.name));page.setDefaultTimeout(14000);
 const click=q=>page.locator(q).first().click();
 const change=async q=>{
- await click('[data-pref=quality]');
+  if(await page.locator('#qualityMenu').isHidden())await click('[data-pref=quality]');
  await click('[data-do="tier:'+q+'"]');
+  assert(await page.locator('#qualityMenu').isVisible());
+  assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').getAttribute('data-do'),'tier:'+q);
 };
 const state=()=>page.locator('audio').evaluate(a=>({paused:a.paused,time:a.currentTime,tier:new URL(a.src).searchParams.get('quality')}));
 try{

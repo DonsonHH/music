@@ -1,28 +1,33 @@
-/* The real range control supplies native keyboard, touch and pointer behavior. */
+/* The transparent native range retains focus and accessibility semantics. */
 #qualityMenu{--title:var(--accent);position:fixed;z-index:20;width:min(344px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;color:var(--font);border:1px solid var(--glint);border-radius:var(--r-lg);padding:11px 15px 8px}
 .qualityHead,.levelStops,.tiers{display:flex;align-items:center;justify-content:space-between}
 .qualityHead{text-align:center;gap:4px;margin:0 -6px}
 .qualityHead>div{min-width:0}
-.qualityHead .ic{color:inherit;opacity:.68;width:38px;height:38px}
+.qualityHead .ic{color:inherit;opacity:.8;width:40px;height:40px;flex:none}
 .qualityHead .ic:hover,.tiers button:hover{opacity:1;background:#9898a329}
 .qualityHead strong{font-size:17px;color:var(--title);font-weight:650}
-.qualityHead small{display:block;color:inherit;opacity:.69;line-height:1.45;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.levelRail{position:relative;height:46px;margin:9px 0 0;--x:calc(19px + (100% - 38px) * var(--level))}
-.levelRail:before,.levelFill,.levelThumb,.levelStops{position:absolute;pointer-events:none}
-.levelRail:before,.levelFill{content:'';inset:7px 0;border-radius:var(--r-pill);background:#90909942;box-shadow:inset 0 0 0 1px #8881}
-.levelFill{width:var(--x);border-radius:var(--r-pill) 0 0 var(--r-pill);background:linear-gradient(100deg,#8261d7,#b391ff)}
-.levelStops{inset:0 16.5px;color:inherit}
-.levelStops i{width:5px;height:5px;border-radius:var(--r-pill);background:currentColor;opacity:.35}
-.levelThumb{width:38px;height:38px;top:4px;left:var(--x);transform:translateX(-50%);border-radius:var(--r-pill);background:white;box-shadow:0 1px 5px #14193229,0 4px 14px #1419321c;transition:scale .16s ease-out}
+.qualityHead small{display:block;color:inherit;opacity:.8;line-height:1.45;font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.levelRail{position:relative;height:48px;margin:6px 0 0;user-select:none;-webkit-user-select:none}
+.levelLane,.levelTrack,.levelFill,.levelThumb,.levelStops{position:absolute;pointer-events:none}
+.levelLane,.levelFill{inset:0}
+.levelTrack{inset:12px 0;overflow:hidden;border-radius:var(--r-pill);background:#90909942;box-shadow:inset 0 1px 3px #16122933,inset 0 -1px #ffffff30}
+.levelFill{transform-origin:left;background:linear-gradient(100deg,#8261d7,#b391ff)}
+.levelStops{inset:0 19.5px;color:inherit}
+.levelStops i{width:5px;height:5px;border-radius:var(--r-pill);background:currentColor;opacity:.6}
+.levelRail .levelThumb{width:28px;height:28px;top:10px;left:0;border-radius:50%;transition:none;
+  background:radial-gradient(ellipse at 32% 0,#fff9,transparent 48%),linear-gradient(160deg,#ffffff66,#e8dfff30 49%,#ffffff51);
+  box-shadow:inset 0 0 0 1px #ffffffaa,inset 0 1px 1px #fff,inset 0 -2px 3px #ffffff70,0 1px 3px #1e113864,0 4px 10px #261b4b2c}
+.light .levelRail .levelThumb{box-shadow:inset 0 0 0 1px #ffffffdb,inset 0 1px 1px #fff,inset 0 -2px 3px #fff8,0 1px 3px #1e113861,0 4px 9px #261b4b47}
 #qualityLevel{position:absolute;inset:0;opacity:0;cursor:grab;height:100%;width:100%;margin:0;touch-action:none}
-#qualityLevel::-webkit-slider-thumb{width:38px;height:38px}
-#qualityLevel::-moz-range-thumb{width:38px;height:38px;border:0}
+#qualityLevel::-webkit-slider-thumb{width:44px;height:44px}
+#qualityLevel::-moz-range-thumb{width:44px;height:44px;border:0}
 .levelRail:has(:focus-visible){outline:2px solid var(--title);outline-offset:2px;border-radius:var(--r-pill)}
-.levelRail:active .levelThumb{scale:1.05}
 .levelRail:active #qualityLevel{cursor:grabbing}
-.tiers{margin:0 -9px;gap:1px}
-.tiers button{height:32px;min-width:44px;padding-inline:5px;border-radius:var(--r-sm);font-size:12px;color:inherit;opacity:.64}
+.tiers{margin:0 -3px;gap:1px}
+.tiers button{height:32px;min-width:50px;padding-inline:5px;border-radius:var(--r-sm);font-size:12px;color:inherit;opacity:.8}
+.tiers button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 14%,transparent);opacity:1}
 .tiers button.preview{color:var(--title);opacity:1;font-weight:600}
+@media(forced-colors:active){.levelTrack,.levelThumb{border:1px solid CanvasText}.levelFill{background:Highlight;forced-color-adjust:none}.tiers button[aria-pressed=true]{outline:1px solid Highlight}}
 .qualityBadge{white-space:nowrap;line-height:1.2;display:inline-flex;flex-direction:column;gap:2px;align-items:center;min-width:64px;min-height:38px;padding:4px 9px;border-radius:var(--r-md);font-size:12px;color:var(--font);background:var(--hover);font-variant-numeric:tabular-nums}
 .qualityBadge b{display:inline-flex;align-items:center;gap:4px}.qualityBadge small{font-size:10px}
 .qualityBadge[aria-expanded=true],.qualityBadge:hover{color:var(--accent);background:var(--active)}

@@ -168,7 +168,8 @@ async function scenario(width){
     await click('.qualityBadge');await click('[data-do="tier:standard"]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5&&a.src.includes('quality=standard')&&a.readyState>=2});
     await wait(()=>document.querySelector('#verses .active')?.textContent==='星光落入车窗');
-    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+    assert(await page.locator('#qualityMenu').isVisible());
+    await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=kuwo]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.error&&!a.seeking&&a.readyState>=2&&a.src.includes('quality=standard')&&Math.abs(a.currentTime-27)<.5&&document.querySelector('.qualityBadge').title.includes('网易云')});
     assert(media.includes('kuwo'));assert.match(await page.locator('#lyricSource').innerText(),/酷狗/);

@@ -43,11 +43,8 @@ function syncThemeColor(){
   if(meta.content!==color)meta.content=color;
 }
 systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
-function prefOptions(choices,selected){
-  return Object.entries(choices).map(([key,value])=>`<option value="${key}" ${key===selected?'selected':''}>${esc(value)}</option>`).join('');
-}
 function choice(label,key,choices,selected=prefs[key]){
-  return `<label class="prefRow"><span>${label}</span><select data-pref="${key}">${prefOptions(choices,selected)}</select></label>`;
+  return '<div class="prefRow"><span>'+esc(label)+'</span>'+glassChoice(label,choices,selected,'data-pref="'+key+'"')+'</div>';
 }
 function displayValue(k){
   return k==='offset'?(prefs[k]>0?'+':'')+prefs[k].toFixed(1)+' 秒':prefs[k]+'%';
@@ -75,7 +72,7 @@ function checkSleep(){
 }
 function updateSleep(){
   if($('sleepLabel'))$('sleepLabel').textContent=sleepText();
-  if(!timerEnd&&$('sleepSelect'))$('sleepSelect').value='off';
+  if(!timerEnd&&$('sleepSelect'))reflectChoice($('sleepSelect'),'off');
 }
 document.addEventListener('visibilitychange',checkSleep);
 function bitrate(){
@@ -126,48 +123,53 @@ function updateStream(){
     }
   }
 }
-let qualityAnchor=null;
+let qualityAnchor=null,qualityControl;
 const tiers=Object.keys(qualityLabels);
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
+const selectedTier=()=>trackQuality()?qualityFor():prefs.quality;
+function syncOpenQuality(velocity){
+  if(isShown($('qualityMenu')))qualityControl?.commit(selectedTier(),velocity);
+}
 function hideQuality(focus=false,immediate=false){
   const panel=$('qualityMenu');
   if(panel.hidden)return;
+  qualityControl?.dispose();qualityControl=null;
   setSurface(panel,false,null,immediate);
   document.querySelectorAll('[data-do="quality"]').forEach(el=>el.setAttribute('aria-expanded','false'));
   if(focus&&qualityAnchor?.isConnected)qualityAnchor.focus({preventScroll:true});
 }
-function selectQuality(id){
-  const changed=qualityFor()!==id,track=trackQuality(),previous=prefs.quality;
-  const anchor=qualityAnchor;
-  const keyboard=document.activeElement?.matches(':focus-visible');
-  hideQuality();
+function selectQuality(id,velocity){
+  if(!qualityControl||qualityControl.dragging||!isShown($('qualityMenu'))||!tiers.includes(id))return;
+  const changed=qualityFor()!==id,track=trackQuality();
   if(!track){
     temporaryQuality='';prefs.quality=id;save(prefName(),prefs);
     const pref=document.querySelector('[data-pref=quality]');
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
   }else temporaryQuality=id===prefs.quality?'':id;
+  syncOpenQuality(velocity);
   if(changed)changeStream();
   updateStream();
-  if(keyboard)(anchor?.isConnected?anchor:document.querySelector('.qualityBadge'))?.focus({preventScroll:true});
-  if(previous!==id&&!track)toast('在线默认音质 · '+qualityLabels[id]);
 }
 function qualityKey(e){
   if(e.key==='Escape'){e.preventDefault();hideQuality(true);return true}
+  if(qualityControl?.dragging){e.preventDefault();return true}
   if(e.key==='Tab'){
     const buttons=$('qualityMenu').querySelectorAll('button');
     if(e.target===(e.shiftKey?buttons[0]:buttons[buttons.length-1]))hideQuality(true);
     return true;
   }
-  if(e.target.id==='qualityLevel'&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End'].includes(e.key)){
+  if(e.target.matches?.('#qualityLevel,.tiers button')&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
     e.preventDefault();
-    const input=e.target;
+    const input=$('qualityLevel');
+    const index=input===e.target?Math.round(input.value/100):tiers.indexOf(e.target.dataset.do.split(':')[1]);
+    if(input!==e.target)input.focus({preventScroll:true});
     input.value=e.key==='Home'?input.min:e.key==='End'?input.max:
-      Number(input.value)+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1);
+      100*(index+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-1:1));
     input.dispatchEvent(new Event('input'));
     return true;
   }
   if(e.target.id==='qualityLevel'&&['Enter',' '].includes(e.key)){
-    e.preventDefault();selectQuality(tiers[e.target.value]);return true;
+    e.preventDefault();selectQuality(tiers[Math.round(e.target.value/100)]);return true;
   }
   return $('qualityMenu').contains(e.target);
 }
@@ -183,33 +185,140 @@ function positionQuality(){
   panel.style.transformOrigin=(r.left+r.width/2-x)+'px '+(above?'bottom':'top');
   panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
 }
+function qualityDial(panel,selection){
+  const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
+  const lane=panel.querySelector('.levelLane'),buttons=[...panel.querySelectorAll('.tiers button')];
+  const state={position:tiers.indexOf(selection)/4,width:0,height:0},springs={},moving=new Set();
+  let width=slider.clientWidth,pointer,tracking=false,highlight=-1;
+  const unit=x=>Math.max(0,Math.min(1,x));
+  function paint(){
+    const span=width-44,x=unit(state.position),center=22+span*x;
+    const stretch=Math.max(-6,Math.min(6,(state.position-x)*span));
+    lane.style.transform='translate3d('+stretch+'px,0,0)';
+    thumb.style.transform='translate3d('+(center-14)+'px,0,0) scale('+(1+24/28*state.width)+','+(1+6/28*state.height)+')';
+    fill.style.transform='scaleX('+(center/width)+')';
+  }
+  function syncLens(){
+    const active=!!(pointer||moving.size)&&canAnimate();
+    if(active===tracking)return;
+    tracking=active;
+    if(typeof trackLens==='function')trackLens(thumb,'quality',active);
+    else window.dmLens?.track(thumb,'quality',active);
+  }
+  function animate(axis,to,velocity){
+    if(state[axis]===to&&!moving.has(axis)&&!velocity){paint();return}
+    moving.add(axis);syncLens();
+    if(springs[axis])return springs[axis].to(to,velocity);
+    const render=v=>{state[axis]=v;paint()};
+    springs[axis]=springMotion(state[axis],to,render,{
+      omega:axis==='height'?18:22,zeta:axis==='width'?.58:.68,velocity,
+      done:()=>{moving.delete(axis);syncLens()}
+    });
+  }
+  function preview(index){
+    if(highlight===index)return;
+    const label=qualityLabels[tiers[index]];
+    highlight=index;
+    $('qualityTitle').textContent=(trackQuality()?'':'在线默认 · ')+label;
+    slider.setAttribute('aria-valuetext',label);
+    buttons.forEach((b,i)=>b.classList.toggle('preview',index===i));
+  }
+  function commit(id,velocity){
+    const index=tiers.indexOf(id);
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(tiers[i]===id)));
+    if(pointer)return; // A response may arrive during the next preview.
+    slider.value=index*100;
+    preview(index);animate('position',index/4,velocity);
+  }
+  function move(e){
+    if(pointer?.id!==e.pointerId)return;
+    const {start,span,offset}=pointer;
+    const raw=(e.clientX-start-offset)/span;
+    slider.value=Math.round(unit(raw)*400);
+    preview(Math.round(slider.value/100));
+    if(pointer.tap!==undefined){
+      if(Math.abs(e.clientX-pointer.tap)<3){
+        if(e.type==='pointerdown')animate('position',unit(raw));
+        return;
+      }
+      pointer.tap=undefined;
+    }
+    const delta=raw-unit(raw);
+    const pos=unit(raw)+6*Math.tanh(delta*span/25)/span;
+    const dt=Math.max(4,e.timeStamp-pointer.time)/1000;
+    if(pos!==state.position){
+      const speed=(pos-state.position)/dt;
+      pointer.velocity=Math.max(-3,Math.min(3,speed));
+      pointer.time=e.timeStamp;
+      animate('width',1,Math.min(9,Math.abs(speed)*.8));
+    }
+    if(springs.position){
+      springs.position.stop();delete springs.position;moving.delete('position');
+    }
+    state.position=pos;paint();
+  }
+  function release(e,cancel=false){
+    if(pointer?.id!==e.pointerId)return;
+    if(!cancel)move(e);
+    const velocity=pointer.tap!==undefined?undefined:e.timeStamp-pointer.time>80?0:pointer.velocity;
+    pointer=null;
+    animate('width',0);animate('height',0);
+    if(cancel)commit(selectedTier(),0);
+    else selectQuality(tiers[Math.round(slider.value/100)],velocity);
+  }
+  slider.onpointerdown=e=>{
+    if(pointer||!e.isPrimary||e.button!==0)return;
+    e.preventDefault();slider.focus({preventScroll:true});
+    slider.setPointerCapture(e.pointerId);
+    const r=slider.getBoundingClientRect(),scale=r.width/width;
+    const span=(width-44)*scale,start=r.left+22*scale;
+    const dx=e.clientX-start-state.position*span;
+    const onBead=Math.abs(dx)<14*scale;
+    pointer={id:e.pointerId,time:e.timeStamp,start,span,offset:onBead?dx:0,tap:onBead?undefined:e.clientX,velocity:0};
+    animate('width',1);animate('height',1);
+    move(e);
+  };
+  slider.onpointermove=move;
+  slider.onpointerup=e=>release(e);
+  slider.onpointercancel=slider.onlostpointercapture=e=>release(e,true);
+  // Preserve native input/change for assistive technology. Pointer motion
+  // only previews, and a release commits exactly one discrete rendition.
+  slider.oninput=()=>{
+    if(pointer)return;
+    preview(Math.round(slider.value/100));animate('position',slider.value/400);
+  };
+  slider.onchange=()=>{if(!pointer)selectQuality(tiers[Math.round(slider.value/100)])};
+  const resize=new ResizeObserver(()=>{
+    if(!isShown(panel)||!slider.isConnected)return;
+    width=slider.clientWidth;paint();positionQuality();
+  });
+  resize.observe(panel);resize.observe(qualityAnchor);
+  commit(selection);
+  return {commit,get dragging(){return !!pointer},dispose(){
+    resize.disconnect();
+    const active=pointer;pointer=null;
+    if(active&&slider.hasPointerCapture(active.id))slider.releasePointerCapture(active.id);
+    for(const spring of Object.values(springs))spring.stop();
+    moving.clear();syncLens();
+  }};
+}
 function qualityPopup(){
   if(isShown($('qualityMenu')))return hideQuality();
   setSurface($('notice'),false);
   setSurface($('queue'),false);
   const panel=$('qualityMenu'),track=trackQuality(),mode=track?'本曲音质':'在线默认音质';
-  const selection=track?qualityFor():prefs.quality,index=tiers.indexOf(selection);
+  const selection=selectedTier(),index=tiers.indexOf(selection);
   panel.innerHTML=`<div class="qualityHead">${btn('autoTier','自动选择音质','flash',19)}
-    <div><strong id="qualityTitle"></strong><small>${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
+    <div><strong id="qualityTitle"></strong><small aria-live="polite">${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
     ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
-    <div class="levelRail"><div class="levelFill"></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i>
-    <input id="qualityLevel" type="range" min="0" max="${tiers.length-1}" step="1" value="${index}" aria-label="${mode}"></div>
+    <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
+    <input id="qualityLevel" type="range" min="0" max="400" step="1" value="${index*100}" aria-label="${mode}"></div>
     <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
       (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
-  const slider=$('qualityLevel');
-  const preview=()=>{
-    const k=tiers[slider.value],label=qualityLabels[k];
-    panel.style.setProperty('--level',slider.value/(tiers.length-1));
-    $('qualityTitle').textContent=(track?'':'在线默认 · ')+label;
-    slider.setAttribute('aria-valuetext',label);
-    for(const [i,button] of [...panel.querySelectorAll('.tiers button')].entries())
-      button.classList.toggle('preview',i===Number(slider.value));
-  };
-  slider.oninput=preview;
-  slider.onchange=()=>{if(isShown(panel))selectQuality(tiers[slider.value])};
-  slider.onpointercancel=()=>hideQuality(true);
-  preview();setSurface(panel,true);updateStream();positionQuality();
-  slider.focus({preventScroll:true});
+  setSurface(panel,true);
+  qualityControl=qualityDial(panel,selection);
+  updateStream();positionQuality();
+  $('qualityLevel').focus({preventScroll:true});
 }
 $('qualityMenu').addEventListener('focusout',e=>{
   if(e.relatedTarget&&!$('qualityMenu').contains(e.relatedTarget)&&e.relatedTarget!==qualityAnchor)hideQuality();
@@ -221,7 +330,7 @@ function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   const prior=audio.readyState>=2&&!audio.error?new URLSearchParams(playParams).get('quality'):previousQuality;
-  play(current.id,null,{position,paused,keepQuality:true,manualSource:lockedRecording===current.id,
+  play(current.id,null,{position,paused,qualityChange:true,keepQuality:true,manualSource:lockedRecording===current.id,
     rollback:sourceReturn,previousQuality:prior!==qualityFor()?prior:''});
 }
 function prefPreview(){
@@ -239,13 +348,13 @@ function preferencePage(){
       <label class="prefRow"><span>播放失败时自动换源</span><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}></label>
       ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}></label>
       <label class="prefRow"><span>隐藏不足 60 秒的试听</span><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}></label>`:''}
-      <label class="prefRow"><span id="sleepLabel">${sleepText()}</span><select aria-label="睡眠定时" id="sleepSelect" data-pref="sleep">
-        ${prefOptions({off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},timerEnd===-1?'end':timerEnd?'running':'off')}
-      </select></label></section>
+      <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
+        {off:'关闭',end:'本曲结束',m15:'15 分钟',m30:'30 分钟',m60:'60 分钟',...(timerEnd>0?{running:'计时中'}:{})},
+        timerEnd===-1?'end':timerEnd?'running':'off','id="sleepSelect" data-pref="sleep"')}</div></section>
       <p class="prefHint">优先音源用于搜索排序和自动换源。实际音质取决于曲目与账号。</p>`;
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
-       ${choice('主题','theme',{system:'跟随系统',dark:'深色',light:'浅色'})}
+       ${choice('主题','theme',themeItems)}
        <label class="prefRow"><span>封面边缘进度</span><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}></label>
        <label class="prefRow"><span>底栏同步歌词</span><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}></label>
        ${slider('歌词大小','font',80,140,5)}
@@ -276,7 +385,7 @@ function changePref(target){
     const out=document.querySelector('[data-value="'+k+'"]');if(out)out.textContent=displayValue(k);
     drawSlider(target);
   }
-  if(k==='theme')shell();
+  if(k==='theme')syncThemeControls();
   if(k==='dockLyrics')updateDockLyrics();
   if(k==='priority'||k==='fallback')toast('下次点播时生效');
 }

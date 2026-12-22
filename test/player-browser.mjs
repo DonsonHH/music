@@ -48,9 +48,11 @@ async function scenario(width){
     await page.waitForSelector('#now .open');await page.waitForSelector('main .track');
     assert.equal(requests.length,0);
     await click('.qualityBadge');
-    assert.equal(await page.locator('#qualityMenu input[type=range]').count(),1,'A stepped quality control must be accessible from the dock');
+    assert.equal(await page.locator('#qualityMenu input[type=range]').count(),1,'A continuous quality control must be accessible from the dock');
     assert.match(await page.locator('#qualityMenu').innerText(),/原文件/);
     await click('[data-do="tier:standard"]');
+    assert(await page.locator('#qualityMenu').isVisible());
+    await page.keyboard.press('Escape');
     assert.equal(requests.length,0);
     await click('.track[data-track="s-dusk"] .rowPlay');
     await wait(()=>document.querySelector('audio').currentTime>.1);
@@ -83,7 +85,9 @@ async function scenario(width){
     await wait(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
     assert(requests.slice(start).every(q=>q==='lossless'));
     assert.equal(await page.evaluate(()=>window.switches),1,'one rendition for one release, regardless of range requests');
-    await click('.qualityBadge');
+    assert(await page.locator('#qualityMenu').isVisible(),'drag release keeps the live quality readout in view');
+    assert.equal(await input.inputValue(),'300');
+    assert.match(await page.locator('#qualityMenu [data-stream-info]').textContent(),/MP3.*kbps/);
     assert.equal(await input.getAttribute('aria-valuetext'),'无损');
     await shot('actual');
     await page.keyboard.press('ArrowRight');
@@ -179,12 +183,12 @@ async function scenario(width){
     }
     if(width===390&&engine==='chromium'){
       const client=await context.newCDPSession(page);
-      async function drag(sel,dx){
+      async function drag(sel,dx,cancel=false){
         const r=await page.locator(sel).boundingBox(),x=r.x+r.width/2,y=r.y+r.height/2;
-        const send=(type,offset)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+offset,y}]});
+        const send=(type,offset)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x:x+offset,y}]});
         await send('touchStart',0);
         for(let i=1;i<=6;i++)await send('touchMove',i*dx/6);
-        await send('touchEnd',dx);
+        await send(cancel?'touchCancel':'touchEnd',dx);
       }
       await drag('#now .open',-64);
       await wait(()=>document.querySelector('audio').src.endsWith('/evening')&&document.querySelector('audio').currentTime>.4);
@@ -192,8 +196,14 @@ async function scenario(width){
       await page.tap('#now .mini img');await page.waitForSelector('.bigCover');
       await drag('.bigCover',78);
       await wait(()=>document.querySelector('audio').src.endsWith('/morning')&&!document.querySelector('audio').paused);
-      await page.tap('.qualityBadge');await page.waitForSelector('#qualityLevel');await drag('#qualityLevel',112);
-      await wait(()=>document.querySelector('#qualityMenu').hidden);
+      await page.tap('.qualityBadge');await page.waitForSelector('#qualityLevel');
+      const original=await page.locator('#qualityLevel').inputValue();
+      await drag('#qualityLevel',112,true);
+      assert.equal(await page.locator('#qualityLevel').inputValue(),original,'cancelled touch restores the prior tier');
+      await drag('#qualityLevel',112);
+      assert(await page.locator('#qualityMenu').isVisible(),'touch release keeps the selected tier in view');
+      assert.equal(await page.locator('#qualityLevel').inputValue(),'400');
+      await page.tap('.qualityBadge');await wait(()=>document.querySelector('#qualityMenu').hidden);
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('dm.visitor.preferences')).quality),'hires');
       assert((await page.locator('audio').evaluate(a=>a.src)).endsWith('/morning'));
     }

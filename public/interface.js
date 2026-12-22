@@ -4,8 +4,7 @@ const rail=$('rail'),pane=$('rightPane'),compactRail=matchMedia('(max-width:1079
 const themeItems={system:'跟随系统',light:'浅色',dark:'深色'};
 const themeIcons={system:'screen',light:'sun',dark:'moon'};
 function railTools(){
-  return '<div class="railTools"><button class="quickTheme" type="button" aria-label="切换主题">'+
-    icon(themeIcons[prefs.theme],18)+'<span>'+themeItems[prefs.theme]+'</span>'+icon('down',14)+'</button>'+
+  return '<div class="railTools">'+glassChoice('切换主题',themeItems,prefs.theme,'data-rail-theme','quickTheme')+
     '<button data-do="foldRail" aria-controls="rail">'+icon('collapseRail',18)+'<span></span></button></div>';
 }
 function updateRail(){
@@ -78,4 +77,18 @@ queryBox.addEventListener('input',syncSearch);
 clearQuery.addEventListener('mousedown',e=>e.preventDefault());
 clearQuery.addEventListener('click',()=>{
   queryBox.value='';syncSearch();queryBox.focus();
+});
+
+function syncThemeControls(){
+  const quick=rail.querySelector('.quickTheme'),setting=pane.querySelector('[data-pref=theme]');
+  if(quick){
+    reflectChoice(quick,prefs.theme);
+    quick.querySelector('svg').outerHTML=icon(themeIcons[prefs.theme],18);
+    quick.title=themeItems[prefs.theme];
+  }
+  if(setting)reflectChoice(setting,prefs.theme);
+}
+rail.addEventListener('change',e=>{
+  if(!e.target.hasAttribute('data-rail-theme'))return;
+  prefs.theme=e.target.value;save(prefName(),prefs);applyAppearance();syncThemeControls();
 });

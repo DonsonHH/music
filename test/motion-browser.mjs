@@ -60,6 +60,8 @@ async function scenario(width){
    const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('#player').boundingBox();
    assert(popup.y+popup.height<=dock.y+1,'the surviving picker is anchored to the compact bar');
    await click('[data-do="tier:standard"]');
+   assert(await page.locator('#qualityMenu').isVisible());
+   await page.keyboard.press('Escape');
    await page.waitForSelector('#qualityMenu',{state:'hidden'});
    await click('#now .open');await page.waitForSelector('#verses button');await settle('#stage');
    await click('[data-do=lyricView]');await wait(()=>document.querySelector('#stage').classList.contains('alternate'));

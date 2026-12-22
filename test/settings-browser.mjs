@@ -52,7 +52,9 @@ async function run(width,height){
   assert.equal(new URL(p.url()).hash,'#settings');
   assert.equal(await p.locator('[data-do="tab:accounts"]').count(),0);
   assert.equal((await ctx.request.post(url+'/api/platform',{headers:{Origin:url,'X-Donson':'1'},data:{action:'bindings'}})).status(),401);
-  await prefs('quality').click();await p.waitForSelector('#qualityLevel',{timeout:2000});await button('tier:lossless');await prefs('priority').selectOption('qq');
+  await prefs('quality').click();await p.waitForSelector('#qualityLevel',{timeout:2000});await button('tier:lossless');
+  assert(await p.locator('#qualityMenu').isVisible());await p.keyboard.press('Escape');
+  await prefs('priority').selectOption('qq');
   await prefs('fallback').uncheck();await prefs('sleep').selectOption('end');
   await p.waitForFunction(()=>document.querySelector('.prefHead [data-stream-info]').innerText.includes('kbps'));
   await shot('playback');
