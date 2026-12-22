@@ -126,30 +126,32 @@ function updateStream(){
     }
   }
 }
-let qualityAnchor=null;
+let qualityAnchor=null,qualityControl;
 const tiers=Object.keys(qualityLabels);
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
+const selectedTier=()=>trackQuality()?qualityFor():prefs.quality;
+function syncOpenQuality(velocity){
+  if(isShown($('qualityMenu')))qualityControl?.commit(selectedTier(),velocity);
+}
 function hideQuality(focus=false,immediate=false){
   const panel=$('qualityMenu');
   if(panel.hidden)return;
+  qualityControl?.dispose();qualityControl=null;
   setSurface(panel,false,null,immediate);
   document.querySelectorAll('[data-do="quality"]').forEach(el=>el.setAttribute('aria-expanded','false'));
   if(focus&&qualityAnchor?.isConnected)qualityAnchor.focus({preventScroll:true});
 }
-function selectQuality(id){
-  const changed=qualityFor()!==id,track=trackQuality(),previous=prefs.quality;
-  const anchor=qualityAnchor;
-  const keyboard=document.activeElement?.matches(':focus-visible');
-  hideQuality();
+function selectQuality(id,velocity){
+  if(!isShown($('qualityMenu'))||!tiers.includes(id))return;
+  const changed=qualityFor()!==id,track=trackQuality();
   if(!track){
     temporaryQuality='';prefs.quality=id;save(prefName(),prefs);
     const pref=document.querySelector('[data-pref=quality]');
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
   }else temporaryQuality=id===prefs.quality?'':id;
+  syncOpenQuality(velocity);
   if(changed)changeStream();
   updateStream();
-  if(keyboard)(anchor?.isConnected?anchor:document.querySelector('.qualityBadge'))?.focus({preventScroll:true});
-  if(previous!==id&&!track)toast('在线默认音质 · '+qualityLabels[id]);
 }
 function qualityKey(e){
   if(e.key==='Escape'){e.preventDefault();hideQuality(true);return true}
@@ -183,33 +185,58 @@ function positionQuality(){
   panel.style.transformOrigin=(r.left+r.width/2-x)+'px '+(above?'bottom':'top');
   panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
 }
+function qualityDial(panel,selection){
+  const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
+  const buttons=[...panel.querySelectorAll('.tiers button')];
+  const width=slider.clientWidth,span=width-44;
+  let position=tiers.indexOf(selection)/4;
+  function paint(x){
+    position=x;
+    const center=22+span*x;
+    thumb.style.transform='translate3d('+(center-14)+'px,0,0)';
+    fill.style.transform='scaleX('+(center/width)+')';
+  }
+  function track(active){
+    if(typeof trackLens==='function')trackLens(thumb,'quality',active);
+    else window.dmLens?.track(thumb,'quality',active);
+  }
+  const travel=springMotion(position,position,paint,{done:()=>track(false)});
+  function preview(){
+    const index=Number(slider.value),label=qualityLabels[tiers[index]];
+    $('qualityTitle').textContent=(trackQuality()?'':'在线默认 · ')+label;
+    slider.setAttribute('aria-valuetext',label);
+    buttons.forEach((b,i)=>b.classList.toggle('preview',index===i));
+    if(canAnimate())track(true);
+    travel.to(index/4);
+  }
+  function commit(id){
+    slider.value=tiers.indexOf(id);
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(tiers[i]===id)));
+    preview();
+  }
+  slider.oninput=preview;
+  slider.onchange=()=>selectQuality(tiers[slider.value]);
+  slider.onpointercancel=()=>commit(selectedTier());
+  commit(selection);
+  return {commit,dispose(){travel.stop();track(false)}};
+}
 function qualityPopup(){
   if(isShown($('qualityMenu')))return hideQuality();
   setSurface($('notice'),false);
   setSurface($('queue'),false);
   const panel=$('qualityMenu'),track=trackQuality(),mode=track?'本曲音质':'在线默认音质';
-  const selection=track?qualityFor():prefs.quality,index=tiers.indexOf(selection);
+  const selection=selectedTier(),index=tiers.indexOf(selection);
   panel.innerHTML=`<div class="qualityHead">${btn('autoTier','自动选择音质','flash',19)}
-    <div><strong id="qualityTitle"></strong><small>${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
+    <div><strong id="qualityTitle"></strong><small aria-live="polite">${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
     ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
-    <div class="levelRail"><div class="levelFill"></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i>
+    <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
     <input id="qualityLevel" type="range" min="0" max="${tiers.length-1}" step="1" value="${index}" aria-label="${mode}"></div>
     <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
       (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
-  const slider=$('qualityLevel');
-  const preview=()=>{
-    const k=tiers[slider.value],label=qualityLabels[k];
-    panel.style.setProperty('--level',slider.value/(tiers.length-1));
-    $('qualityTitle').textContent=(track?'':'在线默认 · ')+label;
-    slider.setAttribute('aria-valuetext',label);
-    for(const [i,button] of [...panel.querySelectorAll('.tiers button')].entries())
-      button.classList.toggle('preview',i===Number(slider.value));
-  };
-  slider.oninput=preview;
-  slider.onchange=()=>{if(isShown(panel))selectQuality(tiers[slider.value])};
-  slider.onpointercancel=()=>hideQuality(true);
-  preview();setSurface(panel,true);updateStream();positionQuality();
-  slider.focus({preventScroll:true});
+  setSurface(panel,true);
+  qualityControl=qualityDial(panel,selection);
+  updateStream();positionQuality();
+  $('qualityLevel').focus({preventScroll:true});
 }
 $('qualityMenu').addEventListener('focusout',e=>{
   if(e.relatedTarget&&!$('qualityMenu').contains(e.relatedTarget)&&e.relatedTarget!==qualityAnchor)hideQuality();
@@ -221,7 +248,7 @@ function changeStream(){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   const prior=audio.readyState>=2&&!audio.error?new URLSearchParams(playParams).get('quality'):previousQuality;
-  play(current.id,null,{position,paused,keepQuality:true,manualSource:lockedRecording===current.id,
+  play(current.id,null,{position,paused,qualityChange:true,keepQuality:true,manualSource:lockedRecording===current.id,
     rollback:sourceReturn,previousQuality:prior!==qualityFor()?prior:''});
 }
 function prefPreview(){
