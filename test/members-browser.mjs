@@ -132,7 +132,7 @@ async function exercise(width,height){
     await click('main .card');await p.waitForSelector('.browseBatch');
     assert.equal(await p.locator('main .track').count(),6);
     await action('browse:batch:import');await p.fill('#importName input','在路上');
-    await click('#importList button');await p.waitForSelector('.sub h1:has-text("在路上")');
+    await click('#importList button.primary');await p.waitForSelector('.sub h1:has-text("在路上")');
     step='play';
     await p.fill('#query','北岸');await p.press('#query','Enter');await p.waitForSelector('main .browseRows');
     await action('browse:filter');await p.locator('[data-discovery-filter=clean]').uncheck();

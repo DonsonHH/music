@@ -41,6 +41,7 @@ function placeChoice(){
   const {anchor,panel}=openChoice;
   if(!anchor.isConnected||!anchor.getClientRects().length)return closeChoice(false,true);
   const r=anchor.getBoundingClientRect(),inDialog=anchor.closest('dialog');
+  openChoice.anchorY=r.top;
   const footer=document.querySelector('#player');
   const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
   const bottom=footer&&!anchor.closest('#rail,dialog')?Math.min(innerHeight,footer.getBoundingClientRect().top-4):innerHeight;
@@ -131,5 +132,9 @@ document.addEventListener('focusin',e=>{
 window.addEventListener('resize',placeChoice);
 window.addEventListener('blur',()=>closeChoice());
 document.addEventListener('scroll',e=>{
-  if(openChoice&&e.target!==openChoice.panel&&e.target.contains?.(openChoice.anchor))closeChoice(false,true);
+  if(openChoice&&e.target!==openChoice.panel&&e.target.contains?.(openChoice.anchor)){
+    // Scrolling a focused control into view can queue a scroll event before
+    // the click and dispatch it afterwards. Only a moved anchor is stale.
+    if(Math.abs(openChoice.anchor.getBoundingClientRect().top-openChoice.anchorY)>1)closeChoice(false,true);
+  }
 },true);

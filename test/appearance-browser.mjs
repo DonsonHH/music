@@ -48,7 +48,7 @@ async function scenario(width){
     assert.equal(await ring.count(),1,'the cover progress control is configurable');
     assert(await ring.isChecked());
     await ring.uncheck();
-    await page.selectOption('[data-pref=theme]','light');
+    await click('[data-pref=theme]');await page.getByRole('option',{name:'浅色'}).click();
     const light=await color();assert.notEqual(dark,light);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForSelector('[data-pref=theme]');
@@ -71,7 +71,7 @@ async function scenario(width){
     assert.equal(await page.locator('#player').evaluate(blur),'none');
     await page.locator('[data-pref=motion]').fill('80');
     const radii=await page.evaluate(()=>['#player','#now img'].map(s=>parseInt(getComputedStyle(document.querySelector(s)).borderRadius)));
-    assert.deepEqual(radii,width<=759?[22,12]:[28,16]);
+    assert.deepEqual(radii,width<=759?[22,12]:[26,14]);
     if(width===320)assert.equal(await page.locator('#query').getAttribute('placeholder'),'搜索音乐');
     await click('.qualityBadge');await shot('quality');await page.keyboard.press('Escape');
     const login=await page.request.post(url+'/api/login',{headers:{origin:url,'x-donson':'1'},data:{username:'sample',password:pwd}});

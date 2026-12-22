@@ -18,7 +18,9 @@ function host(){
   const db=new Map(),get=id=>db.get(id),library=[];
   const prefs={clean:true,short:true},prefName=()=>'mock';
   const save=()=>{},toast=message=>$('notice').textContent=message;
-  const setSurface=(el,open,finish)=>{if(el&&!open)finish?.()};
+  const setSurface=(el,open,finish)=>{if(!el)return;el.hidden=!open;if(!open)finish?.()};
+  const syncSearch=()=>{},moveIndicator=()=>{};
+  // choices module
   const canDownload=()=>$('download').checked;
   const musicBatch=(action,ids,title)=>{$('commands').textContent=JSON.stringify({action,ids,title})};
   let visible=[],view='home',owner=false,leaving=false;
@@ -42,8 +44,8 @@ function host(){
 }
 const rules=readFileSync(new URL('../src/music-rules.mjs',import.meta.url),'utf8').replace(/^export /gm,'');
 const script=rules+'\n'+asset('icons.js').replace('export function icon','function icon')+'\n('+
-  host.toString().replace('// discover module',()=>asset('discover.js'))+')();';
-const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${asset('style.css')}${asset('discover.css')}</style>
+  host.toString().replace('// choices module',()=>asset('choices.js')).replace('// discover module',()=>asset('discover.js'))+')();';
+const html=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${asset('style.css')}${asset('discover.css')}${asset('controls.css')}</style>
 <body><div id="rightPane" style="height:100dvh"><header><button id="switch">切换账号</button>
 <form id="search"><input id="query"></form><input id="download" type="checkbox" checked></header>
 <nav id="nav"></nav><main id="content"></main><output id="commands"></output><output id="notice"></output></div>
@@ -123,7 +125,7 @@ async function check(width){
     await act('filter');await main.locator('[data-discovery-filter="short"]').uncheck();await tracks(2);
     assert.equal(calls.at(-1).short,'0');await fits();
     await search('重试');await main.getByText('暂时无法获取').waitFor();await act('retry');await tracks(2);
-    await main.locator('[data-browse-source]').selectOption('spotify');
+    await main.locator('[data-browse-source]').click();await page.getByRole('option',{name:'Spotify',exact:true}).click();
     await main.getByText('Spotify 匿名服务暂不可用').waitFor();assert(!/没有找到/.test(await main.innerText()));
     await page.locator('#download').uncheck();await act('open:categories');
     await main.getByText('流行',{exact:true}).click();await main.getByText('流行精选').click();await tracks(2);
