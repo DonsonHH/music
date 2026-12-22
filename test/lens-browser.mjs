@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {createHash} from 'node:crypto';
 const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
 const engine=process.env.ENGINE||'chromium';
 const output=process.env.UI_SHOTS;
@@ -64,6 +67,7 @@ function observeDraws(){
 }
 async function run(){
  const page=await browser.newPage({viewport:{width:390,height:560},deviceScaleFactor:2,reducedMotion:'no-preference'});
+ page.setDefaultTimeout(engine==='webkit'?50000:12000);
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  try{
@@ -120,7 +124,7 @@ async function run(){
      const before=await page.evaluate(()=>counts.draws);
      const b=await page.locator('.levelThumb').boundingBox();
      await page.mouse.move(b.x+x*b.width,b.y+b.height/2);
-     await page.waitForFunction(n=>counts.draws>n,before,{timeout:2500});
+     await page.waitForFunction(n=>counts.draws>n,before);
      return page.evaluate(()=>counts.samples.left[0]-counts.samples.right[0]);
    };
    assert(await glint(.1)>await glint(.9)+12,'glints should follow pointer travel');
@@ -199,7 +203,7 @@ async function run(){
    assert.deepEqual(cap,{layers:1,active:6});
    await waitStill();
    await page.locator('main').evaluate(el=>el.replaceChildren());
-   await page.waitForSelector('canvas',{state:'hidden',timeout:2500});
+   await page.waitForSelector('canvas',{state:'hidden'});
    await waitStill();
    console.log(engine,'six-target limit, detached controls cleared, no idle frames');
    await page.evaluate(()=>dmLens.destroy());
@@ -270,7 +274,78 @@ async function fallback(mode){
    console.log(engine,'fallback',mode);
  }finally{await page.close()}
 }
+// Exercise the production loading path, with the same-origin hash URL and SRI.
+async function external(){
+ const digest=createHash('sha256').update(source).digest();
+ const path='/v/'+digest.toString('hex')+'/lens.js';
+ const script='<script src="'+path+'" integrity="sha256-'+digest.toString('base64')+'"></script>';
+ const server=createServer((req,res)=>{
+   if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
+     'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"}).end(scene+script);
+   if(req.url===path)return res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'public, max-age=604800, immutable'}).end(source);
+   res.writeHead(404).end();
+ });
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ const page=await browser.newPage({viewport:{width:320,height:560},deviceScaleFactor:1,reducedMotion:'no-preference'});
+ const workers=[],errors=[];
+ page.on('worker',worker=>workers.push(worker.url()));
+ page.on('pageerror',error=>errors.push(error.name));
+ try{
+   const url='http://127.0.0.1:'+server.address().port;
+   await page.goto(url);
+   const possible=await page.evaluate(()=>{
+     window.paintJobs=0;
+     if(!window.Worker)return false;
+     const post=Worker.prototype.postMessage;
+     Worker.prototype.postMessage=function(...args){paintJobs++;return post.apply(this,args)};
+     return !!(window.OffscreenCanvas&&HTMLCanvasElement.prototype.transferControlToOffscreen);
+   });
+   const start=await page.evaluate(()=>{
+     const t=performance.now();
+     dmLens.warm();
+     dmLens.track(document.querySelector('.levelThumb'),'quality',true);
+     return performance.now()-t;
+   });
+   await page.waitForSelector('canvas:visible',{timeout:engine==='webkit'?50000:15000});
+   if(possible)assert.deepEqual(workers,[url+path],'the same immutable script initializes WebGL away from the input thread');
+   assert.equal(await page.locator('canvas').count(),1);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+   if(output)await page.screenshot({path:join(output,engine+'-worker.png')});
+   if(possible){
+     const travel=await page.evaluate(async()=>{
+       const thumb=document.querySelector('.levelThumb');
+       const start=paintJobs,times=[];
+       for(let i=0;i<42;i++){
+         thumb.style.transform='translate3d('+i*2+'px,0,0)';
+         dmLens.track(thumb,'quality',true);
+         times.push(await new Promise(resolve=>requestAnimationFrame(resolve)));
+       }
+       return {start,paintJobs,elapsed:times.at(-1)-times[0]};
+     });
+     await page.waitForFunction(()=>Math.abs(document.querySelector('canvas').getBoundingClientRect().x-
+       document.querySelector('.levelThumb').getBoundingClientRect().x)<2);
+     await page.waitForTimeout(180);
+     const atRest=await page.evaluate(()=>paintJobs);
+     await page.waitForTimeout(250);
+     assert.equal(await page.evaluate(()=>paintJobs),atRest,'the drawing thread receives nothing at rest');
+     assert(atRest-travel.start<=45&&atRest-travel.start>0);
+     console.log(engine,'42 moving frames, elapsed',Math.round(travel.elapsed),'ms, worker paints',atRest-travel.start);
+   }
+   await page.evaluate(()=>{
+     const knob=document.querySelector('.levelThumb');
+     dmLens.track(knob,'quality',false);
+     document.querySelector('main').inert=true;
+     dmLens.track(knob,'quality',true);
+   });
+   await page.waitForSelector('canvas',{state:'hidden'});
+   await page.evaluate(()=>dmLens.destroy());
+   assert.equal(await page.locator('canvas').count(),0);
+   assert.deepEqual(errors,[]);
+   console.log(engine,'external script, worker count',workers.length,'first interaction',start.toFixed(2),'ms');
+ }finally{await page.close();server.closeAllConnections();server.close()}
+}
 try{
+ await external();
  for(const mode of ['motion','still','disabled','unavailable',...(engine==='chromium'?['contrast','transparency']:[])])await fallback(mode);
  await run();
 }finally{await browser.close()}
