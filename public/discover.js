@@ -163,10 +163,17 @@ const discovery=(()=>{
     const img=event.target;
     if(img.tagName==='IMG'&&img.closest('.browseArt,.browseFeature,.browseSleeve'))img.remove();
   },true);
+  function collectionTitle(item){
+    // Private-use glyphs in mobile app names have no portable font mapping.
+    // Preserve the catalog item and its opaque handle, only clean the caption.
+    const caption=item.title?.replace(/[\p{Co}\uFFFD]/gu,'').trim();
+    return caption&&/[^\s\p{Cf}\uFE0F]/u.test(caption)?caption:item.type==='album'?'未命名专辑':'未命名歌单';
+  }
   function grid(items,small=false){
     return `<div class="cards browseGrid${small?' browseCompact':''}">${items.map((item,i)=>{
+      const caption=esc(collectionTitle(item));
       const info=[name(item.source),creator(item)||(+item.count>0?item.count+' 首':'')].filter(Boolean).join(' · ');
-      return `<button class="card" data-do="${itemAction(item)}" title="${esc(item.title)}"><span class="art browseArt tone${i%5}">${icon(item.type==='album'?'disc':item.type==='folder'?'queue':'music',32)}${art(item)}<i>${icon('right',20)}</i></span><span class="browseCaption"><strong>${esc(item.title)}</strong><small>${esc(info)}</small></span></button>`;
+      return `<button class="card" data-do="${itemAction(item)}" title="${caption}"><span class="art browseArt tone${i%5}">${icon(item.type==='album'?'disc':item.type==='folder'?'queue':'music',32)}${art(item)}<i>${icon('right',20)}</i></span><span class="browseCaption"><strong>${caption}</strong><small>${esc(info)}</small></span></button>`;
     }).join('')}</div>`;
   }
   function creator(item){
@@ -268,7 +275,7 @@ const discovery=(()=>{
   function top(e){
     const {op,type,q}=e.params;
     const item=e.item,isSearch=op==='search';
-    const title=isSearch?'“'+q+'”':op==='link'?(e.result?.title||'分享链接'):titleOf(e);
+    const title=isSearch?'“'+q+'”':op==='link'?(e.result?.title||'分享链接'):item?collectionTitle(item):titleOf(e);
     const byline=item?[name(item.source),creator(item),item.count>0?item.count+' 首':''].filter(Boolean).join(' · '):'';
     const showCover=item&&item.type!=='category';
     const selector=sourceSelect(e);

@@ -41,7 +41,8 @@ button:active,#controls .ic:active{transition-duration:85ms;transition-timing-fu
 #tools button:active{scale:.96}
 .ic[data-do^="like:"] svg{transition:transform .22s var(--spring)}
 .ic[data-do^="like:"]:active svg{transform:scale(.82);transition-duration:80ms}
-.ic.liked svg{transform:scale(1.08)}
+@keyframes heartBeat{0%{transform:scale(.84)}42%{transform:scale(1.23)}72%{transform:scale(.975)}100%{transform:scale(1)}}
+.ic.celebrate svg{animation:heartBeat .38s var(--enter)}
 .art img,.mini img,.rowPlay img,.browseArt img{transition:opacity .2s var(--enter),transform .26s var(--enter)}
 img[data-cover-url]:not([src]){opacity:.22}
 @starting-style{.art img,.mini img,.rowPlay img,.browseArt img{opacity:.2}}
