@@ -9,9 +9,17 @@ body{--workspace:calc(var(--rail) + var(--edge));--safeTop:max(var(--edge),env(s
   --sheet:linear-gradient(124deg,#ffffff08,#ffffff01 75%),#aba2f009;
   --chip:#c8afff1d;--r-rail:24px;--r-dock:26px}
 body.light{--chrome:linear-gradient(120deg,#fff8,transparent 52%,#c6b0ff0c),#ffffffe0;--edgeLight:inset 0 1px 0 white,inset 1px 0 0 #ffffffaf,inset 0 -1px 0 #ffffff77;
-  --islandShadow:0 8px 24px #2d194710,0 1px 4px #1204240a;--tint:linear-gradient(155deg,#8a66e6,#6638c2);--tintInk:#fff;
+  --islandShadow:0 8px 24px #2d194710,0 1px 4px #1204240a;--tint:linear-gradient(155deg,#7450d3,#6136b8);--tintInk:#fff;
   --accent:#6234b8;--sheet:linear-gradient(125deg,#ffffff91,#ffffff3d),#faf9ff4a;--chip:#916cdc23}
 body.compactRail{--rail:72px}
+/* Match the default narrow desktop layout before preferences hydrate. */
+@media(min-width:971px) and (max-width:1079px){
+  body:has(>#pendingClient){--rail:72px}
+  body:has(>#pendingClient) #rail .brand{margin-inline:auto}
+  body:has(>#pendingClient) #rail .brand img{margin:0}
+  body:has(>#pendingClient) #rail .brand b{display:none}
+  body:not(.compactRail) #guestArt .cards:not(.browseCompact){grid-template-columns:repeat(6,minmax(0,1fr))}
+}
 #ambience{background:radial-gradient(ellipse 85% 65% at 17% -14%,#987bde28,transparent 75%),
   radial-gradient(ellipse 68% 65% at 107% 90%,#705dd628,transparent 78%),var(--bg)}
 .light #ambience{background:radial-gradient(ellipse at 0 0,#dfdcf8,transparent 65%),radial-gradient(ellipse at 92% 91%,#cbdff466,transparent 66%),#f5f4fb}

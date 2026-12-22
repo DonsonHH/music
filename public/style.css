@@ -43,6 +43,7 @@ main{padding:4px var(--pad) 44px;max-width:1740px;margin:auto}
 .previewBanner{background-color:var(--surface)}
 .previewBanner img{height:100%;width:100%;object-fit:cover;object-position:center 42%}
 .previewBanner:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0b0d24a3,#0b0d2426 51%,transparent 80%)}
+header:empty:before{content:"";grid-column:2;width:100%;height:68%;border-radius:24px;background:var(--line)}
 #guestArt .art{display:block;width:100%;min-width:0;margin-bottom:calc(12px + 1.55 * 16px + 3px + 1.5 * 13px)}
 /* This delay only reveals a retry link. No motion, even when reduced. */
 #pendingClient{position:fixed;z-index:30;inset:auto auto 10vh 50%;translate:-50%;padding:12px 20px;background:var(--surface);color:var(--font);border-radius:18px;visibility:hidden;animation:allowRetry 0s 8s forwards!important}
@@ -173,6 +174,7 @@ dialog p.error{color:#ec7588;margin:8px 0 0}
   .heading{margin:23px 0 15px}.hero{background-position:center 41%}
 }
 @media(max-width:360px){.hero p{max-width:156px}.profile span{width:29px;height:29px}.art{margin-bottom:6px}.card strong{font-size:13px}}
+@media(max-width:360px){#guestArt .art{margin-bottom:calc(6px + 1.55 * 13px + 1px + 1.5 * 11px)}}
 /* hero density */
 
 /* Playback preferences */

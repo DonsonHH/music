@@ -27,13 +27,13 @@ site.on('request',req=>{if(req.url.startsWith('/v/')&&/\.(?:css|js)$/.test(req.u
 try{
  // Behind a slow application script even a browser without an AVIF decoder
  // should already be able to transfer every visible cover and the banner.
- {
-  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ for(const width of [390,1024,320]){
+  const ctx=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce'});
   const page=await ctx.newPage(),started=new Set(),gate=Promise.withResolvers();
-  let firstCover;
+  let firstCover,lastCover;
   page.on('request',r=>{
     const path=new URL(r.url()).pathname;
-    if(/\/(coast|morning|radio|tide|summit|evening|sunsetmobile)\.(avif|webp)$/.test(path))started.add(path);
+    if(/\/(coast|morning|radio|tide|summit|evening|sunset(?:mobile)?)\.(avif|webp)$/.test(path))started.add(path);
   });
   await page.route('**/app.js',async route=>{await gate.promise;await route.continue().catch(()=>{})});
   try{
@@ -49,10 +49,13 @@ try{
     const art=page.locator('main [data-tile]').first();
     await art.evaluate(img=>img.querySelector('img').decode());
     firstCover=await art.boundingBox();
+    lastCover=await page.locator('main [data-tile]').last().boundingBox();
   }finally{gate.resolve()}
   await page.waitForSelector('.hero');
   const first=await page.locator('main .card .art').first().boundingBox();
-  for(const field of ['x','y','width','height'])assert(Math.abs(first[field]-firstCover[field])<2,'no cover jump at '+field);
+  const last=await page.locator('main .card .art').last().boundingBox();
+  for(const field of ['x','y','width','height'])for(const [ready,preview] of [[first,firstCover],[last,lastCover]])
+    assert(Math.abs(ready[field]-preview[field])<2,width+'px, no cover jump at '+field);
   assert.equal(await page.locator('#guestArt,#pendingClient').count(),0);
   assert(!await page.locator('#shell').evaluate(el=>el.inert));
   await ctx.close();console.log(engine,'seven responsive images start before the application');
