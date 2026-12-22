@@ -821,7 +821,10 @@ async function attachLyrics(track,file){
   }
 }
 async function submit(e){
-  e.preventDefault();const f=e.target,fields=Object.fromEntries(new FormData(f));const submit=f.querySelector('button:not([type=button])');submit.disabled=true;
+  e.preventDefault();
+  const f=e.target,fields=Object.fromEntries(new FormData(f)),submit=f.querySelector('button:not([type=button])');
+  if(submit.disabled)return;
+  markPending(submit,true);
   try{
     if(['register','login','editAccount','grantSource','importList'].includes(f.id))return await submitPersonal(f,fields);
     if(f.id==='newList'){
@@ -853,7 +856,7 @@ async function submit(e){
       if(foreground&&!modal.open)go('library');
       if(!lyrics?.size||await attachLyrics(t,lyrics))toast('已加入私人曲库');
     }
-  }finally{submit.disabled=false}
+  }finally{markPending(submit,false)}
 }
 
 async function action(code){
@@ -993,11 +996,7 @@ $('content').addEventListener('touchend',e=>{
   touch=null;
   if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.8)action(dx<0?'nextSlide':'lastSlide');
 },{passive:true});
-modal.onsubmit=e=>submit(e).catch(err=>{
-  let p=modal.querySelector('.error');
-  if(!p){p=document.createElement('p');p.className='error';modal.append(p)}
-  p.textContent=err.message;
-});
+modal.onsubmit=e=>submit(e).catch(err=>formError(e.target,err.message));
 modal.onclick=e=>{
   if(e.target!==modal)return;
   const {left,right,top,bottom}=modal.getBoundingClientRect();

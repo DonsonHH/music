@@ -420,7 +420,7 @@ function accountRows(){
       <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${state}${tiers?' · '+esc(tiers):''}</small></div>
       <div class="serviceButtons">${action}${data?.bound?`<button class="link" data-do="unlink:${src}">断开</button>`:''}</div></div>`;
   }).join('');
-  return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
+  return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled aria-busy="true"':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
    ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
 }
 async function refreshAccounts(probe){

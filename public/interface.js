@@ -366,3 +366,40 @@ rail.addEventListener('focusout',hideTracker);
 rail.addEventListener('pointerleave',hideTracker);
 rail.addEventListener('scroll',hideTracker,true);
 window.addEventListener('resize',()=>{hideTracker();clearLight()});
+// A promise belongs to the form that started it. A late login error must
+// never appear over a different dialog, even if both contain a password field.
+function markPending(button,pending){
+  button.disabled=pending;
+  if(pending){button.setAttribute('aria-busy','true');return}
+  button.removeAttribute('aria-busy');
+}
+function formError(form,message,input){
+  if(!form?.isConnected||!modal.open||!modal.contains(form))return;
+  let note=form.querySelector('.error');
+  if(!note){
+    note=document.createElement('p');note.className='error';note.setAttribute('role','alert');note.id='fieldError';
+    form.append(note);
+  }
+  note.textContent=message;
+  const target=input||form.querySelector('input:invalid,input[name=currentPassword],input[name=password]')||
+    form.querySelector('input:not([type=hidden])');
+  target?.setAttribute('aria-invalid','true');target?.setAttribute('aria-describedby',note.id);
+  if(canAnimate()&&target){
+    springMotion(0,0,v=>{target.style.translate=v+'px 0'},{omega:29,zeta:.53,velocity:275,
+      done:()=>target.style.removeProperty('translate')});
+    glide(note,[{transform:'translateY(-4px)',opacity:.3},{transform:'none',opacity:1}],160);
+  }
+}
+modal.addEventListener('invalid',e=>{
+  const field=e.target;
+  if(!field.form||field.form.querySelector(':invalid')!==field)return;
+  formError(field.form,field.validationMessage,field);
+},true);
+modal.addEventListener('input',e=>{
+  const form=e.target.form;
+  if(!form)return;
+  for(const item of form.querySelectorAll('[aria-invalid]')){
+    item.removeAttribute('aria-invalid');item.removeAttribute('aria-describedby');
+  }
+  form.querySelector('#fieldError')?.remove();
+});

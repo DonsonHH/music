@@ -130,3 +130,13 @@ body.still :is(.control-light,.control-pulse,.rail-tracker),[inert] .rail-tracke
 body :is(#nav,#playlistNav,#sideFoot,.prefTabs,.browseTabs,#browsePicker) button:has(.movingHighlight){isolation:isolate;background:none;box-shadow:none}
 body :is(.prefTabs,.browseTabs,#browsePicker) button{position:relative}
 body.light .movingHighlight{background:linear-gradient(135deg,#dfd5fb,#ece4ff)}
+button[aria-busy=true]{cursor:progress;opacity:1;gap:10px}
+button[aria-busy=true]::before,.matchNote[role=status]::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
+  border-color:currentColor color-mix(in srgb,currentColor 35%,transparent) transparent currentColor;animation:turn .68s linear infinite}
+button[aria-busy=true] svg{display:none}
+dialog form input[aria-invalid=true]{border-color:#ff889e;box-shadow:0 0 0 3px #ff54751c}
+.light dialog p.error,.light .prefError{color:#a92e46}
+dialog form .error{margin:0}
+@media(prefers-reduced-motion:reduce){
+  button[aria-busy=true]::before,.matchNote[role=status]::before{border-color:currentColor transparent currentColor transparent}
+}

@@ -94,6 +94,28 @@ async function check(width,mode){
     assert(await page.locator('#qualityMenu').isVisible());
     assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await click('.profile');await page.waitForSelector('#login');
+    await page.locator('#login [name=username]').fill('demo');
+    await page.locator('#login [name=password]').fill('deliberately-invalid');
+    const response=Promise.withResolvers();
+    await page.route('**/api/login?*',async r=>{
+      await response.promise;
+      await r.fulfill({status:401,json:{error:'测试登录未通过'}});
+    });
+    try{
+      await click('#login button');
+      await page.waitForSelector('#login button[aria-busy=true]',{timeout:3000});
+      assert(await page.locator('#login button').isDisabled());
+    }finally{response.resolve()}
+    await page.waitForSelector('#modal [role=alert]');
+    assert.equal(await page.locator('#modal [role=alert]').innerText(),'测试登录未通过');
+    assert(await page.locator('#login button').isEnabled());
+    assert(await page.locator('#login [aria-invalid=true]').count()>0);
+    await page.locator('#login input[name=password]').fill('updated');
+    assert.equal(await page.locator('#login [aria-invalid=true]').count(),0);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog',{state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log(engine,width,mode,'controls, quality and accessibility passed',lens);
   }catch(error){console.log('errors',errors);await shot('failure');throw error}

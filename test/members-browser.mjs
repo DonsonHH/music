@@ -133,6 +133,19 @@ async function exercise(width,height){
     assert.equal(await p.locator('main .track').count(),6);
     await action('browse:batch:import');await p.fill('#importName input','在路上');
     await click('#importList button.primary');await p.waitForSelector('.sub h1:has-text("在路上")');
+    if(width===1360){
+      // Existing-playlist selector lives in the modal top layer, including
+      // keyboard focus, validation, and the selected form value.
+      await action('back');await p.waitForSelector('main .browseBatch');
+      await action('browse:batch:import');
+      await click('#destination');await p.getByRole('option',{name:'在路上'}).click();
+      assert(await p.locator('#importName').isHidden());
+      assert(await p.locator('#importList').evaluate(el=>!!new FormData(el).get('list')));
+      await click('#destination');await p.keyboard.press('Home');await p.keyboard.press('Enter');
+      assert(await p.locator('#importName').isVisible());
+      assert.equal(await p.locator('#importList').evaluate(el=>new FormData(el).get('list')),'');
+      await click('#modal [data-do=close]');
+    }
     step='play';
     await p.fill('#query','北岸');await p.press('#query','Enter');await p.waitForSelector('main .browseRows');
     await action('browse:filter');await p.locator('[data-discovery-filter=clean]').uncheck();

@@ -108,6 +108,7 @@ function drawSourceSheet(message='',busy=false){
   const selected=audioMode?id:lyricChoices.get(id)||'auto';
   const choices=groupFor(id);
   const label=audioMode?'音源':'歌词源';
+  sourcePicker.setAttribute('aria-busy',String(busy));
   const row=(track,name,description)=>{
     const value=track?.id||'auto',checked=selected===value;
     return '<button class="sourceOption" data-'+(audioMode?'audio':'lyric')+'-source="'+(track?.source||'auto')+
@@ -121,6 +122,7 @@ function drawSourceSheet(message='',busy=false){
   sourcePicker.innerHTML='<div class="pickerHead"><strong>'+label+'</strong><span>'+esc(t.title)+'</span>'+btn('dismissSources','关闭','close',18)+'</div>'+
     '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
     (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">重试</button>')+'</div>':'');
+  if(busy)sourcePicker.querySelector('.matchNote').setAttribute('role','status');
   placeSource();
   if(focus){
     const previous=[...sourcePicker.querySelectorAll('button')].find(b=>
