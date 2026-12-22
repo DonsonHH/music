@@ -27,6 +27,42 @@ async function check(width){
   try{
     await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});
     await page.waitForSelector('main .hero');
+    const geometry=()=>page.evaluate(()=>{
+      const bounds=selector=>{
+        const el=document.querySelector(selector),r=el.getBoundingClientRect();
+        return {x:r.x,y:r.y,w:r.width,h:r.height,end:r.right,radius:parseInt(getComputedStyle(el).borderRadius)};
+      };
+      return {rail:bounds('#rail'),top:bounds('header'),player:bounds('#player'),body:document.body.scrollWidth};
+    });
+    const initial=await geometry();
+    assert(initial.top.y>0&&initial.top.x>0&&initial.top.end<width&&initial.top.radius>=16,'floating header');
+    assert(initial.body<=width&&initial.player.end<=width,'no horizontal overflow');
+    if(width>970){
+      assert.equal(initial.rail.x,12);assert.equal(initial.top.y,12);assert.equal(initial.rail.radius,24);
+      assert.equal(initial.top.radius,22);assert.equal(initial.rail.h,height-24);
+      assert.equal(initial.rail.w,width<1080?72:256);assert(initial.player.x>initial.rail.end);
+      assert(Math.abs(initial.top.x-initial.player.x)<2);
+      await click('#rail [data-do=foldRail]');
+      await page.waitForFunction(w=>Math.abs(document.querySelector('#rail').getBoundingClientRect().width-w)<.5,width>=1080?72:256);
+      const changed=await geometry();
+      assert(changed.player.x>changed.rail.end);
+      assert(Math.abs(changed.player.x-changed.top.x)<2);
+      await shot('rail');
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.waitForFunction(w=>Math.abs(document.querySelector('#rail').getBoundingClientRect().width-w)<.5,width>=1080?72:256);
+      await click('#rail [data-do=foldRail]');
+      await page.waitForFunction(w=>Math.abs(document.querySelector('#rail').getBoundingClientRect().width-w)<.5,width>=1080?256:72);
+    }else{
+      await click('#arrows [data-do=menu]');await page.waitForSelector('#shade');
+      await wait(()=>Math.abs(document.querySelector('#rail').getBoundingClientRect().left-12)<.5);
+      await shot('drawer');
+      const rect=await page.locator('#rail').boundingBox();
+      await page.mouse.move(rect.x+rect.width-24,rect.y+53);
+      await page.mouse.down();await page.mouse.move(rect.x+35,rect.y+55,{steps:6});await page.mouse.up();
+      await page.waitForSelector('#shade',{state:'hidden'});
+      assert(!await page.locator('#rightPane').evaluate(el=>el.inert));
+    }
+    console.log(engine,width,'islands, dock alignment and rail navigation passed');
     if(width===1440){
       await page.keyboard.press('/');await page.keyboard.type('abc');await page.keyboard.press('Escape');
       await page.locator('.profile').focus();

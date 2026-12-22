@@ -13,16 +13,18 @@
 <div id="ambience" aria-hidden="true"><i></i><i></i></div>
 <div id="shell">
 <aside id="rail">
-  <button class="brand" data-view="home"><img src="/mark.svg" alt="">Donson<span>Music</span></button>
-  <nav id="nav"></nav>
-  <section id="playlistNav"></section>
+  <button class="brand" data-view="home" aria-label="Donson Music"><img src="/mark.svg" alt=""><b>Donson<span>Music</span></b></button>
+  <div class="railScroll">
+    <nav id="nav" aria-label="主要导航"></nav>
+    <section id="playlistNav" aria-label="站内歌单"></section>
+  </div>
   <div id="sideFoot"></div>
 </aside>
 <button id="shade" aria-label="关闭菜单" data-do="close"></button>
 <div id="rightPane">
   <header>
     <div id="arrows"></div>
-    <form id="search" role="search"><span data-icon="search"></span><input id="query" placeholder="搜索歌曲、歌手或专辑" aria-label="搜索歌曲、歌手或专辑" maxlength="100" autocomplete="off" type="search"><kbd>/</kbd></form>
+    <form id="search" role="search"><span data-icon="search"></span><input id="query" placeholder="搜索歌曲、歌手或专辑" aria-label="搜索歌曲、歌手或专辑" maxlength="100" autocomplete="off" type="search"><kbd>/</kbd><button type="button" id="clearSearch" aria-label="清空搜索" data-icon="close" hidden></button></form>
     <div id="account"></div>
   </header>
   <main id="content"></main>
