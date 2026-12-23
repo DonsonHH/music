@@ -28,10 +28,16 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff,autoFallback=false,searchCalls=0;
+let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
- if(u.pathname.endsWith('/cookies'))return res.end('{}');
+ if(u.pathname.endsWith('/cookies'))return res.end(JSON.stringify(qqFailure?{qq:qqFailure}:{}));
+ if(u.pathname.endsWith('/inspect')){
+   probeCalls++;
+   return res.end(JSON.stringify({valid:false,reason:'resolution_failed',url:'not-for-the-page'}));
+ }
+ if(u.pathname.endsWith('/search')&&qqFailure)
+   return res.end('<li class="song-card" data-source="netease" data-id="C" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
  if(u.pathname.endsWith('/search')&&autoFallback){
    if(++searchCalls>1)return res.writeHead(502).end();
    return res.end('<li class="song-card" data-source="qq" data-id="B" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
@@ -42,6 +48,7 @@ const provider=await serve(createServer(async(req,res)=>{
    return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
  }
  if(u.pathname.endsWith('/download')){
+   if(qqFailure&&source==='qq')return res.writeHead(404).end();
    if(autoFallback&&source==='soda')return res.writeHead(502).end();
    if(handoff&&source==='qq'){
      const h=handoff;h.started.resolve();await h.release.promise;
@@ -53,6 +60,47 @@ const provider=await serve(createServer(async(req,res)=>{
 }));
 const base=await serve(buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+ async qqRecovery({page,search,click,audio}){
+   qqFailure='fixture-fallback';probeCalls=0;
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+     assert.equal(await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-audio-source'),'netease');
+     await page.waitForSelector('#sourcePicker [data-do="checkQQ"]');
+     assert.equal(probeCalls,1);
+     assert(!await audio.evaluate(a=>a.paused||!!a.error));
+     assert.doesNotMatch(await page.locator('#sourcePicker').innerText(),/not-for-the-page/);
+     await click('#sourcePicker [data-do="checkQQ"]');
+     await page.waitForSelector('[data-do="connect:qq"]');
+     const line=page.locator('.platformLine').filter({has:page.locator('[data-do="connect:qq"]')});
+     assert.match(await line.innerText(),/重新扫码/);assert.match(await line.innerText(),/测试曲/);
+     assert.equal(await page.locator('dialog[open]').count(),0);
+     assert(!await audio.evaluate(a=>a.paused||!!a.error));
+     qqFailure=false;
+     await search('原源恢复');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
+   }finally{qqFailure=false}
+ },
+ async qqExact({page,search,pick,audio}){
+   await page.setViewportSize({width:390,height:844});
+   qqFailure='fixture-explicit';probeCalls=0;
+   try{
+     await search('指定音源');await pick('qq');
+     await page.waitForFunction(()=>document.querySelector('audio').error);
+     await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('QQ 测试曲'));
+     assert.match(await page.locator('#notice').innerText(),/检查|扫码/);
+     assert.doesNotMatch(await page.locator('#notice').innerText(),/同名版本/);
+     assert((await audio.evaluate(a=>a.src)).includes('fallback=0'));
+     assert.equal(probeCalls,1);
+     const first=await audio.evaluate(a=>a.src);
+     await page.locator('.mainPlay').first().click();
+     await page.waitForFunction(first=>document.querySelector('audio').src!==first,first);
+     await page.waitForFunction(()=>document.querySelector('audio').error);
+     assert.equal(probeCalls,1,'use the recent check during a replay');
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   }finally{qqFailure=false}
+ },
  async shortLocal({click,page,audio}){
    await click('#nav [data-view=library]');
    await click('main [data-track="l-brief"] .rowPlay');
@@ -298,6 +346,7 @@ async function run(name,test){
      }
      if(p.get('op')==='search'){
        let variants=[a,b,c];
+        if(['授权状态','原源恢复'].includes(p.get('q')))variants=[b,c,a];
        if(p.get('q')==='新候选')variants=[a];
        if(p.get('q')==='受限')variants=p.get('short')==='1'?[b,c]:[b,{...a,preview:true}];
        if(p.get('q')==='重试'){

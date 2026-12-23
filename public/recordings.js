@@ -106,8 +106,10 @@ function placeSource(){
 function drawSourceSheet(message='',busy=false){
   const {id,mode}=sourceSheet,t=get(id),audioMode=mode==='audio';
   const focus=sourcePicker.contains(document.activeElement)?document.activeElement.dataset:null;
-  const selected=audioMode?id:lyricChoices.get(id)||'auto';
   const choices=groupFor(id);
+  sourceSheet.message=message;sourceSheet.busy=busy;
+  const actual=audioMode&&id===current?.id&&playingDetails?.source;
+  const selected=audioMode?(actual?choices.find(t=>t.source===actual)?.id:id):lyricChoices.get(id)||'auto';
   const label=audioMode?'音源':'歌词源';
   sourcePicker.setAttribute('aria-busy',String(busy));
   const row=(track,name,description)=>{
@@ -121,7 +123,9 @@ function drawSourceSheet(message='',busy=false){
   const auto=audioMode?'':row(null,'自动',displayedLyric&&current?.id===id&&!lyricChoices.has(id)?
     sources[get(displayedLyric)?.source]||'跟随音源':'跟随音源');
   sourcePicker.innerHTML='<div class="pickerHead"><strong>'+label+'</strong><span>'+esc(t.title)+'</span>'+btn('dismissSources','关闭','close',18)+'</div>'+
+    (actual&&!selected?'<div class="matchNote">正在播放 · '+esc(sources[actual])+'</div>':'')+
     '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
+    (audioMode?qqHelp(id):'')+
     (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">重试</button>')+'</div>':'');
   placeSource();
   if(focus){
@@ -159,7 +163,7 @@ function showSources(button){
   setSurface(sourcePicker,true);anchor?.setAttribute('aria-expanded','true');
   if(groupFor(id).length<=1)matchSources(sourceSheet);
   else drawSourceSheet();
-  sourcePicker.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+  (sourcePicker.querySelector('[aria-pressed=true]')||sourcePicker.querySelector('.sourceOption'))?.focus({preventScroll:true});
 }
 window.addEventListener('resize',placeSource);
 $('rightPane').addEventListener('scroll',()=>{
@@ -218,7 +222,7 @@ function switchRecording(state,id){
     return;
   }
   const wasPlayable=!audio.error&&audio.readyState>=2;
-  const rollback=wasPlayable?{id:from,lock:lockedRecording}:sourceReturn;
+  const rollback=wasPlayable?{id:from,lock:lockedRecording,take:new URLSearchParams(playParams).get('take')}:sourceReturn;
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,fresh:true,
     rollback:rollback?.id===id&&rollback.lock?null:rollback});
@@ -228,7 +232,7 @@ function switchRecording(state,id){
 let handover;
 function cancelHandover(){handover?.cancel()}
 function prepareRecording(from,id){
-  const candidate=new Audio(),track=get(id),params=retryQuery(mediaQuery(track,true),'manual');
+  const candidate=new Audio(),track=get(id),params=retryQuery(playbackQuery(track,null,true),'manual');
   const key=playKey,src='/api/audio/'+id+params;
   let repair=0,started=false,granted=false;
   const valid=()=>handover?.cancel===cancel&&key===playKey&&current?.id===from&&!leaving;
@@ -243,7 +247,10 @@ function prepareRecording(from,id){
     release();candidate.pause();candidate.removeAttribute('src');candidate.load();
   }
   function fail(){
-    if(valid())toast('所选音源暂不可用，继续使用原音源');
+    if(valid()){
+      toast('所选音源暂不可用，继续使用原音源');
+      if(track.source==='qq')checkQQPlayback(from);
+    }
     cancel();
   }
   function align(){
@@ -309,7 +316,7 @@ function restoreRecording(){
   if(!target||!get(target.id))return false;
   const from=current.id,position=playbackPosition(),paused=!wantPlayback;
   transferLyrics(from,target.id);
-  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock,restoring:true});
+  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock,restoring:true,take:target.take});
   toast('所选音源暂不可用，正在尝试原音源');
   return true;
 }

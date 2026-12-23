@@ -416,11 +416,18 @@ function restoreQuality(){
   previousQuality='';
   temporaryQuality=tier===prefs.quality?'':tier;
   if(trackQuality())syncOpenQuality();
-  playParams=mediaQuery(current);delegated=false;failedOnce=false;
+  playParams=playbackQuery(current,new URLSearchParams(playParams).get('take'));delegated=false;failedOnce=false;
   toast('所选音质暂不可用，正在尝试'+qualityLabels[tier]);
   retryRendition('/api/audio/'+current.id+playParams);
   updateStream();
   return true;
+}
+function playbackQuery(track,take,exact){
+  const query=mediaQuery(track,exact);
+  if(!owner||!track.id.startsWith('s-'))return query;
+  const params=new URLSearchParams(query);
+  params.set('take',take||crypto.getRandomValues(new Uint32Array(2)).join('-'));
+  return '?'+params;
 }
 function retryQuery(query,mode){
   const params=new URLSearchParams(query);
@@ -430,6 +437,7 @@ function retryQuery(query,mode){
 }
 function setRetry(mode){playParams=retryQuery(playParams,mode)}
 function stopMedia(){
+  qqHint=null;
   cancelHandover();
   requestedLyrics=null;
   sourceReturn=null;lockedRecording='';
@@ -441,6 +449,7 @@ function stopMedia(){
 }
 function play(id,group,opts={}){
   if(!get(id))return;
+  qqHint=null;
   cancelHandover();
   if(requestedLyrics?.song!==id)requestedLyrics=null;
   if(sourceSheet)closeSource(false,true);
@@ -456,7 +465,8 @@ function play(id,group,opts={}){
   current=get(id);switched=false;failedOnce=false;playKey++;
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality||'';
   if(!opts.keepQuality)temporaryQuality='';
-  playParams=mediaQuery(current);resumePosition=opts.position??null;lastPosition=resumePosition||0;
+  const take=opts.take||(opts.qualityChange?new URLSearchParams(playParams).get('take'):null);
+  playParams=playbackQuery(current,take);resumePosition=opts.position??null;lastPosition=resumePosition||0;
   if(opts.prepared)playParams=opts.prepared.query;
   else if(retry||owner&&id.startsWith('s-')&&opts.manualSource&&opts.fresh)setRetry('manual');
   wantPlayback=!opts.paused;
@@ -559,6 +569,10 @@ async function loadDetails(){
     const info=await request('active/'+t.id+playParams);
     if(key!==playKey)return;
     playingDetails={...info,preview:info.preview||shortMedia()};updateStream();
+    if(sourceSheet?.mode==='audio'&&sourceSheet.id===t.id)drawSourceSheet(sourceSheet.message,sourceSheet.busy);
+    const rate=bitrate();
+    if(t.source==='qq'&&(info.source!=='qq'||['high','lossless','hires'].includes(qualityFor())&&rate>0&&rate<180))
+      checkQQPlayback(t.id);
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
     if(key===playKey&&info.source!==t.source){
@@ -569,6 +583,15 @@ async function loadDetails(){
 };
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
+}
+function playbackFailure(){
+  controlButtons();updateStream();
+  if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
+  const fixed=playParams.includes('fallback=0');
+  if(owner&&current.source==='qq'){
+    toast(fixed?'QQ 音乐暂时无法播放，可检查授权或切换音源':'QQ 音乐和匹配音源暂不可用，可检查授权');
+    checkQQPlayback(current.id);
+  }else toast(fixed?'所选音源暂不可用，请重试或切换音源':'暂时没有找到可播放的同名版本，请换一首试试');
 }
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
@@ -581,9 +604,13 @@ audio.onerror=async()=>{
     try{
       const status=await request('active/'+current.id+playParams);
       if(attempt!==playKey)return;
+      if(status.restart&&!failedOnce){
+        failedOnce=true;delegated=false;playParams=playbackQuery(current);
+        retryRendition('/api/audio/'+current.id+playParams);return;
+      }
       if(status.failed&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
-        controlButtons();return toast('暂时没有找到可播放的同名版本，请换一首试试');
+        return playbackFailure();
       }
       failedSource=status.source;
     }catch{if(attempt!==playKey)return}
@@ -603,8 +630,7 @@ audio.onerror=async()=>{
     retryRendition('/api/audio/'+current.id+playParams);return;
   }
   if(restoreQuality()||restoreRecording())return;
-  toast(current.id.startsWith('s-')?'暂时没有找到可播放的同名版本，请换一首试试':'无法播放这份音频，请检查文件或格式');
-  controlButtons();
+  playbackFailure();
 };
 audio.onended=()=>{cancelHandover();if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}step(1,true)};
 audio.ontimeupdate=()=>{
@@ -894,6 +920,7 @@ async function action(code){
   }
   case 'tier':if(Object.hasOwn(qualityLabels,id)){selectQuality(id)}break;
   case 'refreshAccounts':await refreshAccounts(true);break;
+  case 'checkQQ':if(owner)showPreferences('accounts');break;
   case 'connect':connectSource(id);break;
   case 'manual':if(id==='soda')manualAuth(id);break;
   case 'qr':await startQR(id);break;

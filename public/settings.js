@@ -4,6 +4,44 @@ const qrNames=['qq','netease','kugou','bilibili','soda'];
 const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
+let qqCheck,qqHint;
+function clearQQCheck(){
+  qqCheck?.controller.abort();qqCheck=qqHint=null;
+}
+function qqHelp(id){
+  if(!owner||!qqHint||qqHint.id!==id||current?.id!==id)return '';
+  return '<button class="link qqHelp" data-do="checkQQ">'+esc(qqHint.label)+'</button>';
+}
+function showQQHelp(id,label){
+  qqHint=label?{id,label}:null;
+  const panel=$('qualityMenu');
+  if(isShown(panel)&&trackQuality()){
+    panel.querySelector('.qqHelp')?.remove();
+    panel.insertAdjacentHTML('beforeend',qqHelp(id));positionQuality();
+  }
+  if(sourceSheet?.id===id&&sourceSheet.mode==='audio')drawSourceSheet(sourceSheet.message,sourceSheet.busy);
+}
+// No extra traffic on a healthy play. This follows a failure or an observed
+// drop to standard quality, after any replacement has already started.
+async function checkQQPlayback(id){
+  if(!owner||leaving||current?.id!==id)return;
+  const key=playKey;
+  if(!qqCheck||qqCheck.until<=Date.now()){
+    const controller=new AbortController();
+    const result=request('platform',{action:'playback',source:'qq'},false,controller.signal).catch(()=>null);
+    qqCheck={controller,result,until:Date.now()+90000};
+  }
+  const job=qqCheck,info=await job.result;
+  if(job!==qqCheck||leaving||!owner||key!==playKey||id!==current?.id)return;
+  if(!info){job.until=Date.now()+12000;return showQQHelp(id,'检查 QQ 音乐连接')}
+  platformData.qq={...info,checked:true};
+  const weak=info.playback==='available'&&info.probeKbps>0&&info.probeKbps<180;
+  const label=!info.bound?'连接 QQ 音乐':info.expired?'QQ 授权已失效，重新扫码':
+    info.playback==='unconfirmed'?'QQ 测试曲未能播放，检查授权':weak?'QQ 测试曲仅返回标准音质，检查授权':
+    info.playback!=='available'?'检查 QQ 音乐连接':'';
+  showQQHelp(id,label);
+  if(label&&isShown($('notice'))&&audio.error)toast(label);
+}
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
 const prefName=()=>owner?viewer.id+'.preferences':'visitor.preferences';
 const qualityFor=()=>temporaryQuality||prefs.quality;
@@ -90,6 +128,7 @@ function bitrate(){
 function streamInfo(){
   if(!current)return '尚未播放';
   const label=sources[playingDetails?.source||current.source]||'在线音源';
+  if(audio.error)return label+' · 暂时无法播放';
   if(!playingDetails)return label+' · '+(current.id.startsWith('s-')?(audio.getAttribute('src')?'正在获取音质':'等待播放'):'原文件');
   const rate=bitrate(),format=playingDetails.format;
   return [label,playingDetails.preview?'试听':'',format||'格式未知',rate?'约 '+rate+' kbps':'码率未知'].filter(Boolean).join(' · ');
@@ -114,7 +153,8 @@ function updateStream(){
       const rate=bitrate();
       const online=current?.id.startsWith('s-');
       const label=shortQuality();
-      const lower=online&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(actual);
+      const lower=online&&(['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(actual)||
+        qualityFor()==='high'&&rate>0&&rate<180);
       el.classList.toggle('lower',!!lower);
       const delivered=[actual,rate?rate+'k':''].filter(Boolean).join(' ');
       el.innerHTML=`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${online?'实 ':''}${esc(delivered)}</small>`:''}`;
@@ -345,7 +385,7 @@ function qualityPopup(){
     <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
     <input id="qualityLevel" type="range" min="0" max="400" step="100" value="${index*100}" aria-label="${mode}"></div>
     <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
-      (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current));
+      (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current)+qqHelp(current?.id));
   setSurface(panel,true);
   qualityControl=qualityDial(panel,selection);
   updateStream();positionQuality();
@@ -466,6 +506,7 @@ function accountRows(){
    ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
 }
 async function refreshAccounts(probe){
+  if(probe)clearQQCheck();
   const seq=++settingsSeq;checking=true;platformError='';
   const paint=()=>{if(view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)$('prefPanel').innerHTML=accountRows()};
   paint();
