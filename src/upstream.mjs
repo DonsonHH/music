@@ -168,14 +168,19 @@ function metadata(t){
 // A byte count alone says nothing about duration for a variable bitrate stream.
 const mediaFacts=new WeakMap();
 function continuesFile(range,response,prior){
+  const type=(response.headers.get('content-type')||'').split(';')[0].toLowerCase();
+  const bytes=response.headers.get('content-length');
+  if(prior.type&&prior.type!==type)return false;
+  if(response.status===200)return (!range||/^bytes=0+-/.test(range))&&
+    (!prior.data.bytes||Number(bytes)===prior.data.bytes);
   const span=response.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
   if(response.status!==206||!span)return false;
-  const [first,last]=range.slice(6).split('-'),total=Number(span[3]);
+  const [first,last]=(range||'bytes=0-').slice(6).split('-'),total=Number(span[3]);
   const start=first?Number(first):Math.max(0,total-Number(last));
-  const type=(response.headers.get('content-type')||'').split(';')[0].toLowerCase();
   return Number(span[1])===start&&Number(span[2])>=start&&Number(span[2])<total&&
     (!first||!last||Number(span[2])<=Number(last))&&
-    (!prior.data.bytes||prior.data.bytes===total)&&(!prior.type||prior.type===type);
+    (bytes===null||Number(bytes)===Number(span[2])-start+1)&&
+    (!prior.data.bytes||prior.data.bytes===total);
 }
 function measuredDuration(headers,bytes){
   const seconds=Number(headers.get('content-duration')||headers.get('x-content-duration'));
@@ -467,7 +472,8 @@ export class MusicDL {
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
     const switchSource=retry===true&&this.options.fallback!==false;
-    const continuation=!!range&&!/^bytes=0+-/.test(range)&&(!!t.originalId||this.observed.has(t.id));
+    const offset=!!range&&!/^bytes=0+-/.test(range);
+    const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
     const job=this.resolveStream(t,range,limited,switchSource,continuation);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
@@ -512,7 +518,13 @@ export class MusicDL {
             response=await open();
           }
         }else response=await open();
-        if(response.status===416)return response;
+        if(response.status===416){
+          const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
+          if(continuation&&total&&prior.data.bytes&&Number(total[1])!==prior.data.bytes){
+            await response.body?.cancel();return;
+          }
+          return response;
+        }
         if(continuation&&!continuesFile(range,response,prior)){await response.body?.cancel();return}
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
           &&response.headers.get('content-length')!=='0'){

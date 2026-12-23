@@ -204,9 +204,16 @@ function switchRecording(state,id){
     play(id,visible.length?visible.map(t=>t.id===from?id:t.id):[id],{manualSource:true,fresh:true});
     return;
   }
-  if(id===current.id&&!audio.error&&(!playingDetails||playingDetails.source===current.source)){
-    if(idle)lockedRecording=id;
+  if(id===current.id&&!audio.error&&(idle||playingDetails?.source===current.source||playParams.includes('fallback=0'))){
+    lockedRecording=id;
     discovery.selectRecording(state.id,id);
+    return;
+  }
+  // A pending automatic request may still return a different provider. Honour
+  // the explicit choice even if the row currently has the same song id.
+  if(id===current.id&&!playingDetails&&!audio.error&&audio.readyState<2){
+    discovery.selectRecording(state.id,id);
+    play(id,null,{position:playbackPosition(),paused:!wantPlayback,keepQuality:true,manualSource:true,fresh:true});
     return;
   }
   if(!idle&&!audio.paused&&wantPlayback&&!audio.error&&audio.readyState>=2){

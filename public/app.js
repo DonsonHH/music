@@ -360,7 +360,7 @@ function progress(){
   else if(prefs.dockLyrics)syncLyrics();
 }
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
-let seekRepair,seekRetries=0,previousQuality='';
+let seekRepair,seekRetries=0,previousQuality='',rangeRestarted=false;
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
   return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
@@ -437,7 +437,7 @@ function retryQuery(query,mode){
 }
 function setRetry(mode){playParams=retryQuery(playParams,mode)}
 function stopMedia(){
-  qqHint=null;
+  clearQQHelp();
   cancelHandover();
   requestedLyrics=null;
   sourceReturn=null;lockedRecording='';
@@ -449,7 +449,7 @@ function stopMedia(){
 }
 function play(id,group,opts={}){
   if(!get(id))return;
-  qqHint=null;
+  clearQQHelp();rangeRestarted=false;
   cancelHandover();
   if(requestedLyrics?.song!==id)requestedLyrics=null;
   if(sourceSheet)closeSource(false,true);
@@ -499,6 +499,9 @@ function toggle(){
   if(!audio.getAttribute('src'))return playFromHere();
   if(audio.paused)startAudio();else pauseAudio();
 }
+function canReplaceAudio(){
+  return prefs.fallback&&!failedOnce&&lockedRecording!==current.id&&!playParams.includes('fallback=0');
+}
 function adjacent(dir,ended=false){
   if(!current||!queue.length)return;
   const i=queue.indexOf(current.id);
@@ -516,7 +519,7 @@ async function skipSample(){
   const key=++playKey,track=current,position=playbackPosition();
   const resume=wantPlayback;
   audio.pause();playingDetails=null;clearLyrics();resumePosition=position;
-  if(prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
+  if(canReplaceAudio()){
     failedOnce=true;delegated=false;
     try{
       const info=await request('active/'+track.id+playParams);
@@ -571,7 +574,7 @@ async function loadDetails(){
     playingDetails={...info,preview:info.preview||shortMedia()};updateStream();
     if(sourceSheet?.mode==='audio'&&sourceSheet.id===t.id)drawSourceSheet(sourceSheet.message,sourceSheet.busy);
     const rate=bitrate();
-    if(t.source==='qq'&&(info.source!=='qq'||['high','lossless','hires'].includes(qualityFor())&&rate>0&&rate<180))
+    if(t.source==='qq'&&(info.source!=='qq'||highTier(qualityFor())&&standardRate(rate)))
       checkQQPlayback(t.id);
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
@@ -587,7 +590,7 @@ function mayDelegate(){
 function playbackFailure(){
   controlButtons();updateStream();
   if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
-  const fixed=playParams.includes('fallback=0');
+  const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
   if(owner&&current.source==='qq'){
     toast(fixed?'QQ 音乐暂时无法播放，可检查授权或切换音源':'QQ 音乐和匹配音源暂不可用，可检查授权');
     checkQQPlayback(current.id);
@@ -604,8 +607,8 @@ audio.onerror=async()=>{
     try{
       const status=await request('active/'+current.id+playParams);
       if(attempt!==playKey)return;
-      if(status.restart&&!failedOnce){
-        failedOnce=true;delegated=false;playParams=playbackQuery(current);
+      if(status.restart&&!rangeRestarted){
+        rangeRestarted=true;delegated=false;playParams=playbackQuery(current);
         retryRendition('/api/audio/'+current.id+playParams);return;
       }
       if(status.failed&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
@@ -624,7 +627,7 @@ audio.onerror=async()=>{
       retryRendition('/api/audio/'+current.id+playParams+'&grant='+grant);return;
     }catch{if(attempt!==playKey)return}
   }
-  if(owner&&current.id.startsWith('s-')&&prefs.fallback&&!failedOnce&&!playParams.includes('fallback=0')){
+  if(owner&&current.id.startsWith('s-')&&canReplaceAudio()){
     failedOnce=true;delegated=false;
     setRetry(failedSource||current.source);
     retryRendition('/api/audio/'+current.id+playParams);return;

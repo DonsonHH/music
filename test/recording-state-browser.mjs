@@ -60,6 +60,31 @@ const provider=await serve(createServer(async(req,res)=>{
 }));
 const base=await serve(buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+ async qqPending({page,search,click,audio,pick}){
+   const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await Promise.race([h.started.promise,new Promise(done=>setTimeout(done,1800))]);
+     assert((await audio.evaluate(a=>a.src)).includes('fallback=1'));
+     await pick('qq');
+     const pinned=await audio.evaluate(a=>a.src.includes('fallback=0'));
+     assert(pinned,'a manual choice must pin the stream even before the first byte');
+   }finally{h.release.resolve();handoff=null}
+ },
+ async qqRestoredTier({page,search,click,audio}){
+   qqFailure='quality-change';probeCalls=0;
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
+     await click('.qualityBadge');await page.waitForSelector('#qualityMenu .qqHelp');
+     qqFailure=false;
+     await click('#qualityMenu [data-do="tier:standard"]');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
+     assert.equal(await page.locator('#qualityMenu .qqHelp').count(),0);
+     assert(await page.locator('#qualityMenu').isVisible());
+     assert(!await audio.evaluate(a=>a.paused||!!a.error));
+   }finally{qqFailure=false}
+ },
  async qqRecovery({page,search,click,audio}){
    qqFailure='fixture-fallback';probeCalls=0;
    try{

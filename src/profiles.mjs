@@ -55,7 +55,7 @@ export function profiles(folder,pools,onChange,onExpired){
   function forget(sid,id,last){
     const entry=entries.get(id);
     if(!entry)return;
-    entry.accounts.forget(sid);
+    entry.accounts.forget(sid,last);
     if(last){entry.catalog.reset();entry.library.reset();entry.pool.reset()}
   }
   function close(){

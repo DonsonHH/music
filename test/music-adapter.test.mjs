@@ -105,6 +105,30 @@ test('an established range must never splice in another recording or a changed f
     assert.equal(searches,0);
   }
 });
+test('a second read at byte zero, a stale 416 and a truncated partial reply cannot change an established file',async t=>{
+  const item={...track,id:track.id+'@one',originalId:track.id};
+  let mode='start',lookups=0;
+  const client=await resolver(t,(p,res,path,req)=>{
+    if(path==='search'){lookups++;return res.end(song('kuwo'))}
+    if(mode==='offline'&&p.get('source')==='qq')return res.writeHead(404).end();
+    if(mode==='stale'||mode==='beyond')return res.writeHead(416,{'content-range':mode==='stale'?'bytes */20':'bytes */80'}).end();
+    const where=req.headers.range.startsWith('bytes=0-')?'0-3':'30-33';
+    res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes '+where+'/80','content-length':mode==='truncated'?'1':'4'}).end(mode==='truncated'?'x':'song');
+  });
+  for(const kind of ['offline','truncated','stale','beyond']){
+    mode='start';
+    await (await client.stream(item,'bytes=0-3',signal,'manual',kind)).text();
+    mode=kind;
+    if(kind==='beyond'){
+      assert.equal((await client.stream(item,'bytes=90-99',signal)).status,416);
+      assert(!client.details(item).restart);
+    }else{
+      await assert.rejects(client.stream(item,kind==='offline'?'bytes=0-':'bytes=30-33',signal));
+      assert(client.details(item).restart);
+    }
+    assert.equal(lookups,0);
+  }
+});
 test('QQ fallback matches exact multi-artist credits but never another edit, short cut or artist',async t=>{
   let requests=0;
   const client=await resolver(t,(p,res,path)=>{

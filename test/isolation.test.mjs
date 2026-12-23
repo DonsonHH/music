@@ -287,6 +287,31 @@ test('on-demand QQ playback diagnosis is private, bounded and drops the previous
  assert.equal(calls.filter(r=>r.path==='inspect').length,2);
  assert.equal(calls.filter(r=>r.scope==='public').length,0);
 });
+test('the last logout drops the QQ diagnosis and an explicit check supersedes a slower player check',async t=>{
+ let working=false;
+ const opts={inspect:async()=>({valid:working,preview_only:false,bitrate:'320 kbps'})};
+ const {req,login,cookies}=await fixture(t,opts);
+ cookies.qq='hidden';let sid=await login();
+ const check=async(action='playback')=>req('platform',sid,{action,source:'qq'});
+ assert.equal((await (await check()).json()).playback,'unconfirmed');
+ working=true;
+ assert.equal((await req('logout',sid,{})).status,200);sid=await login();
+ assert.equal((await (await check()).json()).playback,'available');
+ const start=Promise.withResolvers(),resume=Promise.withResolvers();
+ cookies.qq='different';
+ opts.inspect=async()=>{
+   start.resolve();await resume.promise;
+   return {valid:false};
+ };
+ const old=check();await start.promise;
+ opts.inspect=async()=>({valid:true,preview_only:false,bitrate:'320 kbps'});
+ let status;
+ try{status=await check('status')}finally{resume.resolve()}
+ const stale=await old;
+ assert.equal(status.status,200);assert.equal((await status.json()).platforms.qq.playback,'available');
+ assert.equal(stale.status,409);
+ assert.equal((await (await check()).json()).playback,'available');
+});
 test('late QQ checks cannot validate a replacement connection or expose resolver errors',async t=>{
  const opts={inspect:async()=>{cookies.qq='new-private';return {valid:true,preview_only:false,bitrate:'320 kbps'}}};
  const {req,login,cookies}=await fixture(t,opts),owner=await login();

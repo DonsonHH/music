@@ -73,8 +73,9 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     return JSON.parse(await smallText(resp,650000));
   }
   const credentials=signal=>api('cookies',signal);
-  let recentQQ;
-  function invalidate(){recentQQ=null;ownerPool.reset();onBindingChange()}
+  let recentQQ,checkRevision=0;
+  function resetCheck(){recentQQ=null;checkRevision++}
+  function invalidate(){resetCheck();ownerPool.reset();onBindingChange()}
   // The resolver caches its list of QQ tiers for the life of a binding.
   // Recheck the same public reference on demand, separate from stream startup.
   // Neither the resolved URL nor raw platform diagnostics belong in the API.
@@ -95,19 +96,23 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   // Bounded to one scrubbed result per profile. A fresh scan, explicit
   // settings check or change of binding must supersede this immediately.
   async function diagnoseQQ(signal){
+    const current=checkRevision;
     const before=(await credentials(signal)).qq;
+    if(checkRevision!==current)error(409,'平台检查已更新');
     if(!before?.trim())return {bound:false};
     const token=revision('qq',before);
     if(revisions.get('qq').expired)return {bound:true,expired:true,revision:token};
     if(recentQQ?.info.revision===token&&recentQQ.until>Date.now())return recentQQ.info;
     const result=await checkQQ(signal);
-    if((await credentials(signal)).qq!==before||revisions.get('qq')?.id!==token||busy.has('qq'))
+    if((await credentials(signal)).qq!==before||checkRevision!==current||revisions.get('qq')?.id!==token||busy.has('qq'))
       error(409,'平台连接已变化');
     const info={bound:true,revision:token,...result};
     recentQQ={info,until:Date.now()+90000};
     return info;
   }
   async function describe(signal,probe){
+    if(probe)resetCheck();
+    const current=checkRevision;
     let bindings=await credentials(signal);
     let settings,qq;
     if(probe){
@@ -119,6 +124,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       if(providers.some(name=>latest[name]!==bindings[name]))settings=qq=null;
       bindings=latest;
     }
+    if(probe&&checkRevision!==current)settings=qq=null;
     const platforms={};
     for(const name of providers){
       const bound=!!bindings[name]?.trim();
@@ -147,20 +153,20 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     await api('cookies',cleanup,{body:{[name]:before}});
     if(((await credentials(cleanup))[name]||'')!==before)throw Error('restore failed');
   }
-  function forget(sid){
+  function forget(sid,last=false){
     for(const [src,item] of pending)if(item.sid===sid)pending.delete(src);
+    if(last)resetCheck();
     lastStart.delete(sid);
   }
   async function handle(data,sid,signal,valid){
     const {action,source,id}=data;
     if(!valid())error(401,'请先登录');
     if(action==='status'||action==='bindings'||action==='playback'&&source==='qq'){
-      const lock=action==='playback'?'status':action;
-      if(busy.has(lock)||action==='playback'&&busy.has('qq'))error(429,'正在检查连接');
-      busy.add(lock);
+      if(busy.has(action)||action==='playback'&&(busy.has('qq')||busy.has('status')))error(429,'正在检查连接');
+      busy.add(action);
       try{
         return action==='playback'?await diagnoseQQ(signal):await describe(signal,action==='status');
-      }finally{busy.delete(lock)}
+      }finally{busy.delete(action)}
     }
     const supported=action==='disconnect'?providers.includes(source):action==='authorize'?manualProviders.includes(source):
       methods.includes(source)&&['start','poll','cancel'].includes(action);

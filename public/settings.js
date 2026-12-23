@@ -5,8 +5,14 @@ const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:tru
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
 let qqCheck,qqHint;
+const standardRate=rate=>rate>0&&rate<180;
+const highTier=tier=>['high','lossless','hires'].includes(tier);
 function clearQQCheck(){
-  qqCheck?.controller.abort();qqCheck=qqHint=null;
+  qqCheck?.controller.abort();qqCheck=null;clearQQHelp();
+}
+function clearQQHelp(){
+  qqHint=null;
+  $('qualityMenu').querySelector('.qqHelp')?.remove();
 }
 function qqHelp(id){
   if(!owner||!qqHint||qqHint.id!==id||current?.id!==id)return '';
@@ -26,16 +32,19 @@ function showQQHelp(id,label){
 async function checkQQPlayback(id){
   if(!owner||leaving||current?.id!==id)return;
   const key=playKey;
-  if(!qqCheck||qqCheck.until<=Date.now()){
+  // Share the in-flight check only. The server owns the binding revision
+  // and the single freshness deadline, including across tabs and devices.
+  if(!qqCheck){
     const controller=new AbortController();
     const result=request('platform',{action:'playback',source:'qq'},false,controller.signal).catch(()=>null);
-    qqCheck={controller,result,until:Date.now()+90000};
+    qqCheck={controller,result};
   }
   const job=qqCheck,info=await job.result;
-  if(job!==qqCheck||leaving||!owner||key!==playKey||id!==current?.id)return;
-  if(!info){job.until=Date.now()+12000;return showQQHelp(id,'检查 QQ 音乐连接')}
+  if(qqCheck===job)qqCheck=null;
+  if(job.controller.signal.aborted||leaving||!owner||key!==playKey||id!==current?.id)return;
+  if(!info)return showQQHelp(id,'检查 QQ 音乐连接');
   platformData.qq={...info,checked:true};
-  const weak=info.playback==='available'&&info.probeKbps>0&&info.probeKbps<180;
+  const weak=info.playback==='available'&&standardRate(info.probeKbps);
   const label=!info.bound?'连接 QQ 音乐':info.expired?'QQ 授权已失效，重新扫码':
     info.playback==='unconfirmed'?'QQ 测试曲未能播放，检查授权':weak?'QQ 测试曲仅返回标准音质，检查授权':
     info.playback!=='available'?'检查 QQ 音乐连接':'';
@@ -154,7 +163,7 @@ function updateStream(){
       const online=current?.id.startsWith('s-');
       const label=shortQuality();
       const lower=online&&(['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(actual)||
-        qualityFor()==='high'&&rate>0&&rate<180);
+        qualityFor()==='high'&&standardRate(rate));
       el.classList.toggle('lower',!!lower);
       const delivered=[actual,rate?rate+'k':''].filter(Boolean).join(' ');
       el.innerHTML=`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${online?'实 ':''}${esc(delivered)}</small>`:''}`;
