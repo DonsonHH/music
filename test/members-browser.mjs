@@ -180,6 +180,19 @@ async function exercise(width,height){
       assert.deepEqual(await readFile(await file.path()),await readFile('starter/audio/evening.mp3'));
       await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("阿屿")');
       await admin.screenshot({path:join(output,'desk.png')});
+      const sent=await p.request.post(origin+'/api/diagnostics',{headers:{origin,'x-donson':'1'},
+        data:{kind:'gateway',source:'qq',op:'mine',status:502,ms:750,recovered:true,body:'private-data-never-show'}});
+      assert(sent.ok());const event=await sent.json();
+      await admin.locator('#diagnostics summary').click({timeout:4000});
+      await admin.getByText(event.ref,{exact:true}).waitFor();
+      const panel=admin.locator('#diagnostics');
+      assert.doesNotMatch(await panel.innerText(),/private-data-never-show|@example/);
+      await admin.fill('#filterEvents',event.ref);
+      assert.equal(await admin.locator('#events tr').count(),1);
+      assert.match(await panel.innerText(),/网关异常/);assert.match(await panel.innerText(),/重试成功/);
+      await admin.fill('#filterEvents','');
+      await panel.screenshot({path:join(output,'desk-events.png')});
+      await admin.locator('#diagnostics summary').click();
       await management('#allow');
       assert.equal(await admin.locator('#allow').isChecked(),false);
       await p.evaluate(()=>window.dispatchEvent(new Event('focus')));

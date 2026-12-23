@@ -29,7 +29,7 @@ function showQQHelp(id,label){
 }
 // No extra traffic on a healthy play. This follows a failure or an observed
 // drop to standard quality, after any replacement has already started.
-async function checkQQPlayback(id){
+async function checkQQPlayback(id,suffix=''){
   if(!owner||leaving||current?.id!==id)return;
   const key=playKey;
   // Share the in-flight check only. The server owns the binding revision
@@ -49,7 +49,7 @@ async function checkQQPlayback(id){
     info.playback==='unconfirmed'?'QQ 测试曲未能播放，检查授权':weak?'QQ 测试曲仅返回标准音质，检查授权':
     info.playback!=='available'?'检查 QQ 音乐连接':'';
   showQQHelp(id,label);
-  if(label&&isShown($('notice'))&&audio.error)toast(label);
+  if(label&&isShown($('notice'))&&audio.error)toast(label+suffix);
 }
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
 const prefName=()=>owner?viewer.id+'.preferences':'visitor.preferences';

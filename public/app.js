@@ -116,13 +116,29 @@ async function request(path,data,raw,signal){
   if(path==='history')opts.keepalive=true;
   const opening=path==='library'&&data===undefined&&window.dmOpening;
   if(opening)delete window.dmOpening;
-  const r=(opening&&await opening)||await fetch('/api/'+path,opts);
+  let r;
+  const problem=(kind,message)=>Object.assign(Error(message),{kind,status:r?.status||0});
+  try{r=(opening&&await opening)||await fetch('/api/'+path,opts)}
+  catch(err){
+    if(signal?.aborted||err.name==='AbortError')throw err;
+    throw navigator.onLine===false?problem('offline','设备已离线，请检查网络'):problem('network','连接中断，请重试');
+  }
   if(r.status===413&&raw&&!r.headers.get('content-type')?.includes('application/json'))throw Error('文件超过站点或网络入口的上传限制，请选择较小的音频');
-  if(!r.headers.get('content-type')?.includes('application/json'))throw Error('暂时无法连接音乐站，请稍后重试');
-  const json=await r.json();
+  if(!r.headers.get('content-type')?.includes('application/json')){
+    r.body?.cancel().catch(()=>{});
+    if(r.headers.get('cf-mitigated')==='challenge')throw problem('challenge','需要验证访问，请刷新音乐站');
+    if(r.status>=500)throw problem('gateway','网站网关暂不可用（'+r.status+'），请重试');
+    throw problem('invalid','网站响应格式异常（'+r.status+'），请重试');
+  }
+  let json;
+  try{json=await r.json()}catch(err){
+    if(signal?.aborted||err.name==='AbortError')throw err;
+    throw err.name==='SyntaxError'?problem('invalid','网站返回的数据不完整，请重试'):problem('interrupted','接收数据时连接中断，请重试');
+  }
   if(!r.ok){
-    if(r.status===401&&owner&&(path!=='account'||json.error!=='当前密码不正确'))clearSession();
-    throw Object.assign(Error(json.error||'连接失败'),{status:r.status});
+    if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
+    const ref=r.headers.get('x-music-ref');
+    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:/^[a-f0-9]{12}$/.test(ref)?ref:''});
   }
   return json;
 }
@@ -587,14 +603,15 @@ async function loadDetails(){
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
-function playbackFailure(){
+function playbackFailure(ref){
   controlButtons();updateStream();
   if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
   const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
+  const suffix=owner&&/^[a-f0-9]{12}$/.test(ref)?' · '+ref:'';
   if(owner&&current.source==='qq'){
-    toast(fixed?'QQ 音乐暂时无法播放，可检查授权或切换音源':'QQ 音乐和匹配音源暂不可用，可检查授权');
-    checkQQPlayback(current.id);
-  }else toast(fixed?'所选音源暂不可用，请重试或切换音源':'暂时没有找到可播放的同名版本，请换一首试试');
+    toast((fixed?'QQ 音乐暂时无法播放，可检查授权或切换音源':'QQ 音乐和匹配音源暂不可用，可检查授权')+suffix);
+    checkQQPlayback(current.id,suffix);
+  }else toast((fixed?'所选音源暂不可用，请重试或切换音源':'暂时没有找到可播放的同名版本，请换一首试试')+suffix);
 }
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
@@ -613,7 +630,7 @@ audio.onerror=async()=>{
       }
       if(status.failed&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
-        return playbackFailure();
+        return playbackFailure(status.ref);
       }
       failedSource=status.source;
     }catch{if(attempt!==playKey)return}

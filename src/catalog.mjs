@@ -196,6 +196,7 @@ async function load(client,request,signal,readBindings){
     params.set('page_size',remotePage?(op==='category'?'60':'200'):op==='match'?'30':'500');
     if(!remotePage||op==='link')params.set('sources',source);
     const response=await client.request(path,params,limited,{'HX-Request':'true'},timeout);
+    if(!response.ok&&sources.length===1&&request.trace)request.trace.upstream=response.status;
     return parse(await smallText(response,8_000_000),source,op,source==='soda'?client.coverSignatures:undefined);
   }
   const results=new Array(sources.length);
@@ -207,7 +208,12 @@ async function load(client,request,signal,readBindings){
     while(next<sources.length){
       const i=next++;
       try{results[i]=await fetchSource(sources[i])}
-      catch{results[i]=null}
+      catch(e){
+        if(sources.length===1&&request.trace){
+          request.trace.kind=limited.aborted||e.name==='TimeoutError'?'timeout':request.trace.upstream?'response':'unavailable';
+        }
+        results[i]=null;
+      }
     }
   }
   await Promise.all(Array.from({length:Math.min(6,sources.length)},(_,i)=>worker(i)));
@@ -282,7 +288,7 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     }
     weight+=size;found.weight=size;cache.set(key,found);
   }
-  async function explore(params,signal=new AbortController().signal){
+  async function explore(params,signal=new AbortController().signal,trace){
     const epoch=generation;
     const check=()=>{
       signal.throwIfAborted();
@@ -290,6 +296,7 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     };
     check();
     const request=plan(params,items,lookup),{op,page,remotePage}=request;
+    if(trace){trace.stage='resolver';request.trace=trace}
     if(op==='match'&&!request.args.q)return {tracks:[],warnings:['请先补全有效的歌名和歌手。']};
     const client=await getClient(params);
     check();
@@ -299,6 +306,7 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       if(!request.sources.length)return {title:request.title,sources:[],items:[],tracks:[],warnings:[],connected:false,more:false,filtered:0};
     }
     const {sources}=request;
+    if(trace&&sources.length===1)trace.source=sources[0];
     const merge=op==='match'||(op==='search'&&request.args.type==='song'&&sources.length>1&&params.get('merge')!=='0');
     let bound,bindingFailed=false;
     async function readBindings(limited){

@@ -58,8 +58,36 @@ const provider=await serve(createServer(async(req,res)=>{
  }
  res.writeHead(404).end();
 }));
-const base=await serve(buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
+const app=buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'});
+const base=await serve(app);
 const scenarios={
+ async collectionRecovery({page,click}){
+   let attempts=0;
+   const summaries=[];
+   page.on('request',r=>{if(new URL(r.url()).pathname==='/api/diagnostics')summaries.push(r.postDataJSON())});
+   await page.route('**/api/explore?*',async route=>{
+     const params=new URL(route.request().url()).searchParams;
+     if(params.get('op')!=='mine')return route.fallback();
+     attempts++;
+     if(attempts===1)return route.abort('connectionreset');
+     if(attempts===2)return route.fulfill({json:{connected:true,items:[{id:'sample',title:'已恢复歌单',source:'qq',type:'playlist'}],tracks:[],warnings:[]}});
+     if(attempts<=4)return route.fulfill({status:502,contentType:'text/html',body:'hidden-provider-error'});
+     return route.fulfill({status:429,json:{error:'请稍后重试'}});
+   });
+   await page.reload();await page.getByText('已恢复歌单',{exact:true}).first().waitFor({timeout:5000});
+   assert.equal(attempts,2);assert.equal(summaries.length,1);
+   assert.equal(summaries[0].kind,'network');assert.equal(summaries[0].recovered,true);
+   await page.reload();
+   await page.waitForFunction(()=>/网关.*502.*[a-f0-9]{12}/.test(document.querySelector('.browseWarning')?.textContent),null,{timeout:6000});
+   assert.equal(attempts,4);
+   const events=(await app.manage({action:'overview',diagnostics:true})).diagnostics;
+   const last=events.find(r=>r.stage==='browser'&&r.kind==='gateway');
+   assert(last?.status===502&&last.op==='mine');
+   assert((await page.locator('.browseWarning').first().innerText()).includes(last.ref));
+   assert.doesNotMatch(JSON.stringify(summaries),/sample|hidden|https|playlist|已恢复|歌单/);
+   await click('[data-do="browse:retry:mine"]');await page.getByText('请稍后重试',{exact:true}).waitFor();
+   assert.equal(attempts,5);
+ },
  async qqPending({page,search,click,audio,pick}){
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};
    try{
@@ -349,8 +377,15 @@ const scenarios={
  }
 };
 const failures=[];
+// Share one synthetic login across isolated pages. The suite has more cases
+// than the normal per-minute sign-in budget and must keep that budget intact.
+const signing=await pw.request.newContext();
+const signIn=await signing.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'test',password}});
+assert(signIn.ok());
+const storageState=await signing.storageState();
+await signing.dispose();
 async function run(name,test){
- const page=await browser.newPage({viewport:{width:1300,height:820},reducedMotion:'reduce'});
+ const page=await browser.newPage({viewport:{width:1300,height:820},reducedMotion:'reduce',storageState});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(engine==='webkit'?48000:13000);
  const click=s=>page.locator(s).first().click(),audio=page.locator('audio');
  const search=async text=>{
@@ -360,8 +395,6 @@ async function run(name,test){
  };
  const pick=async source=>{await click('main .sourceChip');await click('[data-audio-source='+source+']')};
  try{
-   const r=await page.request.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'test',password}});
-   assert(r.ok());
    await page.route('**/api/explore?*',async route=>{
      const p=new URL(route.request().url()).searchParams;
      const reply={items:[],tracks:[],warnings:[]};

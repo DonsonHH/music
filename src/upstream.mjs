@@ -371,6 +371,7 @@ export class MusicDL {
     const current=this.active(t),requestedQuality=this.options.quality||'high';
     return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
       ...(this.failures.get(t.id)?.restartUntil>Date.now()?{restart:true}:{}),
+      ...(this.failed(t)&&this.failures.get(t.id)?.ref?{ref:this.failures.get(t.id).ref}:{}),
       preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{})};
   }
   observe(t,response){
@@ -444,7 +445,7 @@ export class MusicDL {
       return started;
     }finally{clearTimeout(timer)}
   }
-  async stream(t,range,signal,retry=false,retryId){
+  async stream(t,range,signal,retry=false,retryId,trace){
     signal.throwIfAborted();
     const pending=this.pending.get(t.id);
     // A concurrent Range request may have already performed the switch. Do
@@ -474,14 +475,15 @@ export class MusicDL {
     const switchSource=retry===true&&this.options.fallback!==false;
     const offset=!!range&&!/^bytes=0+-/.test(range);
     const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
-    const job=this.resolveStream(t,range,limited,switchSource,continuation);
+    const job=this.resolveStream(t,range,limited,switchSource,continuation,trace?.info);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
     try{const response=await job;this.failures.delete(t.id);this.observe(t,response);return response}
     catch(e){
       if(!signal.aborted){
         if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
-        this.failures.set(t.id,{until:Date.now()+2000,restartUntil:continuation?Date.now()+30000:0});
+        this.failures.set(t.id,{until:Date.now()+2000,restartUntil:continuation?Date.now()+30000:0,ref:trace?.ref});
+        if(trace)trace.info.kind=continuation?'range':limited.aborted?'timeout':trace.info.kind||'unavailable';
       }
       throw e;
     }finally{
@@ -489,7 +491,7 @@ export class MusicDL {
       if(this.pending.get(t.id)===done)this.pending.delete(t.id);
     }
   }
-  async resolveStream(t,range,signal,retry,continuation){
+  async resolveStream(t,range,signal,retry,continuation,trace){
     const current=this.active(t);
     const prior=this.observed.get(t.id);
     if(continuation&&(!prior||prior.expires<=Date.now()||prior.source!==current.source))throw Error('restart required');
@@ -513,11 +515,13 @@ export class MusicDL {
             if(!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET'].includes(e.code||e.cause?.code))throw e;
           }
           if(!response||[502,503,504].includes(response.status)&&!response.headers.has('retry-after')){
+            if(trace)trace.upstream=response?.status||0;
             await response?.body?.cancel();
             await delay(240,undefined,{signal:budget});
             response=await open();
           }
         }else response=await open();
+        if(trace&&candidate===current&&!response.ok)trace.upstream=response.status;
         if(response.status===416){
           const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
           if(continuation&&total&&prior.data.bytes&&Number(total[1])!==prior.data.bytes){
@@ -535,7 +539,10 @@ export class MusicDL {
           return started;
         }
         await response.body?.cancel();
-      }catch(e){signal.throwIfAborted()}finally{clearTimeout(timer)}
+      }catch(e){
+        if(trace&&candidate===current&&firstByte.signal.aborted)trace.kind='timeout';
+        signal.throwIfAborted();
+      }finally{clearTimeout(timer)}
     };
     if(!retry||continuation){
       const primary=await attempt(current);

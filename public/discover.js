@@ -105,21 +105,51 @@ const discovery=(()=>{
       if(!old?.saved)db.set(t.id,t);
     }
   }
+  function reportIssue(e,error,start,recovered){
+    if(!error.kind||!owner||leaving)return;
+    // Send only the operation and a small set of observations. Never forward
+    // request URLs, error messages, song ids, search terms or provider data.
+    const data={op:e.params.op,source:Object.hasOwn(sourceNames,e.params.source)?e.params.source:'all',kind:error.kind,status:error.status||0,
+      ms:Math.round(performance.now()-start),recovered};
+    const message=e.error,attempt=e.attempt;
+    request('diagnostics',data,false,AbortSignal.timeout?.(3500)).then(receipt=>{
+      if(recovered||!owner||leaving||e.attempt!==attempt||e.error!==message||e.pending||!message||!/^[a-f0-9]{12}$/.test(receipt?.ref))return;
+      e.error=message+' · '+receipt.ref;
+      if(e===active||view==='home'&&Object.values(home||{}).includes(e))render();
+    }).catch(()=>{});
+  }
   async function load(e,retry=false){
     if(e.pending||!owner||leaving)return false;
-    const controller=e.pending=new AbortController();
+    const controller=e.pending=new AbortController(),start=performance.now();
+    e.attempt=(e.attempt||0)+1;
+    let processing=false;
     e.error='';e.expired=false;
     try{
       const params=new URLSearchParams({...e.params,...flags(),page:e.page+1});
       if(retry)params.set('retry','1');
-      const data=await request('explore?'+params,undefined,false,controller.signal);
+      const read=()=>request('explore?'+params,undefined,false,controller.signal);
+      let data,first;
+      try{data=await read()}
+      catch(error){
+        const transient=['network','interrupted','gateway','invalid'].includes(error.kind)&&
+          (!error.status||error.status===200||[500,502,503,504,520,521,522,523,524].includes(error.status));
+        if(!transient||retry||controller.signal.aborted||performance.now()-start>10000)throw error;
+        first=error;
+        await new Promise(resolve=>setTimeout(resolve,420));
+        if(controller.signal.aborted||!owner||leaving)return false;
+        data=await read();
+      }
       if(controller.signal.aborted||!owner||leaving)return false;
+      processing=true;
       remember(data);e.result=merge(e.result,data,['detail','chart','category','link'].includes(e.params.op));e.page++;
+      if(first)reportIssue(e,first,start,true);
       return true;
     }catch(error){
       if(!controller.signal.aborted){
         e.expired=error.status===404&&!!e.item;
-        e.error=error.name==='TypeError'?'暂时无法连接音乐站，请稍后重试':error.message||'暂时无法加载，请稍后重试';
+        const issue=processing?{kind:'render',message:'歌单数据无法显示，请重试'}:error;
+        e.error=(issue.message||'暂时无法加载，请稍后重试')+(issue.ref?' · '+issue.ref:'');
+        reportIssue(e,issue,start,false);
       }
       return false;
     }finally{

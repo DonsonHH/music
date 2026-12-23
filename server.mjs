@@ -18,6 +18,7 @@ import {buildPage} from './src/page.mjs';
 import {artwork} from './src/artwork.mjs';
 import {sendFile} from './src/files.mjs';
 import {serveMedia} from './src/media.mjs';
+import {diagnostics} from './src/diagnostics.mjs';
 
 const root=dirname(fileURLToPath(import.meta.url));
 const token=()=>randomBytes(24).toString('base64url');
@@ -43,7 +44,7 @@ const digest=s=>createHash('sha256').update(s).digest();
 export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'private'),password=process.env.MUSIC_PASSWORD,
   username=process.env.MUSIC_USERNAME||'owner',sessionMs=43200000,
   passwordDigest=process.env.MUSIC_PASSWORD_SHA256,
-  memberBroker=process.env.MUSIC_MEMBER_BROKER||'',memberSource,
+  memberBroker=process.env.MUSIC_MEMBER_BROKER||'',memberSource,writeDiagnostic,
   ownerUpstream=process.env.MUSIC_OWNER_DL_URL||'http://127.0.0.1:37784/music',
   ownerSocket=process.env.MUSIC_OWNER_SOCKET||'',ownerSession=process.env.MUSIC_OWNER_DL_SESSION||'',
   upstream=process.env.MUSIC_DL_URL||'http://127.0.0.1:37783/music',origin=process.env.MUSIC_ORIGIN}={}){
@@ -66,6 +67,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   },files.invalidate);
   const peer=req=>origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
   let searches=0;
+  const events=diagnostics(writeDiagnostic);
   const server=createServer(async(req,res)=>{
     const controller=new AbortController(),signal=controller.signal;
     const cleanup=[];
@@ -167,11 +169,24 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         cleanup.push(()=>profile.active.delete(controller));
       }
       if(!write&&path==='/api/library')return json(res,{...summary(),...library.snapshot(personal)});
+      if(path==='/api/diagnostics'){
+        requireUser();
+        if(!write)fail(405,'请使用桌面管理中心');
+        return json(res,events.report(profile,await readChange(384)));
+      }
       if(path==='/api/platform'){
         requireUser();
         if(!write)fail(405,'请使用音乐平台设置');
-        const result=await accounts.handle(await readChange(18000),sid,signal,sessionValid);
+        const data=await readChange(18000);
+        const op=['status','bindings','playback'].includes(data?.action)?data.action:'platform';
+        const check=events.begin(res,op,data?.source);
+        const result=await accounts.handle(data,sid,signal,sessionValid);
         requireUser();
+        const qq=op==='status'?result.platforms?.qq:op==='playback'?result:null;
+        if(qq?.bound){
+          Object.assign(check.info,{source:'qq',stage:'resolver'});
+          check.finish(200,qq.expired?'expired':qq.playback==='available'?'checked':qq.playback||'unknown');
+        }
         return json(res,result);
       }
       if(!write&&path==='/api/search'&&!personal){
@@ -182,10 +197,10 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       if(!write&&(path==='/api/explore'||path==='/api/search')){
         requireUser();
         if(!personal)fail(403,'请使用个人曲库');
+        const op=params.get('op')||'search',trace=events.begin(res,op,params.get('source'));
         if(searches>=12||profile.searches>=6)fail(429,'搜索繁忙，请稍后重试');
         const now=Date.now();
         profile.queries=profile.queries.filter(t=>t>now-60000);
-        const op=params.get('op')||'search';
         const aggregate=op==='match'||(op==='search'&&(params.get('source')||'all')==='all');
         const cost=aggregate?3:1;
         if(profile.queries.length+cost>120)fail(429,'操作过快，请稍后再试');
@@ -193,7 +208,10 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         searches++;profile.searches++;followPrivate();
         try{
           if(path==='/api/explore'){
-            const result=await catalog.explore(params,signal);requireUser();
+            const result=await catalog.explore(params,signal,trace.info);requireUser();
+            if(result.sources?.length===1)trace.info.source=result.sources[0];
+            if(result.warnings?.length)trace.info.kind='partial';
+            else if(op==='mine')trace.info.kind='lists';
             return json(res,result);
           }
           const q=clean(params.get('q'),100);if(!q)return json(res,[]);
@@ -236,7 +254,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         const t=lookup(id);
         if(!t||params.has('key'))fail(404,'曲目不存在');
         if(personal&&!t.file)followPrivate();
-        return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json});
+        const trace=!t.file&&['audio','lyrics'].includes(kind)?events.begin(res,kind,t.source):null;
+        return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json,trace});
       }
       if(write&&path==='/api/upload')return json(res,await upload(req,params,profile,signal,sessionValid));
       if(write&&path==='/api/track'){
@@ -267,13 +286,14 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   server.manage=async data=>{
     const result=await identity.admin(data);
     if(!result.policy.downloadsEnabled)files.stop();
-    return {...result,users:result.users.map(user=>({...user,sessions:sessions.count(user.id)}))};
+    return {...result,users:result.users.map(user=>({...user,sessions:sessions.count(user.id)})),
+      ...(data.action==='overview'&&data.diagnostics===true?{diagnostics:events.read()}:{})};
   };
   server.on('close',()=>{sessions.revoke();files.close();people.close()});
   return server;
 }
 if(process.argv[1]&&existsSync(process.argv[1])&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
-  const s=buildServer();
+  const s=buildServer({writeDiagnostic:line=>process.stderr.write(line+'\n')});
   if(process.env.MUSIC_CONTROL_SOCKET)await serveControl(process.env.MUSIC_CONTROL_SOCKET,s.manage);
   s.listen(Number(process.env.PORT||37820),'127.0.0.1',()=>console.log('Donson Music http://127.0.0.1:'+s.address().port));
 }

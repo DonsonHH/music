@@ -63,11 +63,73 @@ async function fixture(t,opts={}){
   res.writeHead(404).end();
  });
  const guest=await listen(t,create('public')),personal=await listen(t,create('owner'));
- const base=await listen(t,buildServer({folder,username:'listener',password:pw,upstream:guest+'/music',ownerUpstream:personal+'/music',ownerSocket:'',ownerSession:'demo-token',sessionMs:opts.sessionMs}));
+ const app=buildServer({folder,username:'listener',password:pw,upstream:guest+'/music',ownerUpstream:personal+'/music',ownerSocket:'',ownerSession:'demo-token',sessionMs:opts.sessionMs,writeDiagnostic:opts.writeDiagnostic});
+ const base=await listen(t,app);
  const req=(path,cookie='',data)=>fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{origin:base,'content-type':'application/json','x-donson':'1',cookie},body:data?JSON.stringify(data):undefined});
  const login=async()=> (await req('login','',{username:'listener',password:pw})).headers.get('set-cookie').split(';')[0];
- return {req,calls,login,cookies,folder,guest,base};
+ return {req,calls,login,cookies,folder,guest,base,app};
 }
+test('private diagnostics explain QQ failures and keep browser reports bounded, redacted and off the web',async t=>{
+ const journal=[];
+ const {req,login,cookies,app}=await fixture(t,{writeDiagnostic:line=>journal.push(line),
+   inspect:async()=>({valid:false,reason:'resolution_failed',url:'hidden-upstream-url'})});
+ const owner=await login();cookies.qq='hidden-qq';
+ const read=async()=> (await app.manage({action:'overview',diagnostics:true})).diagnostics;
+ assert.equal((await req('diagnostics')).status,401);
+ assert.equal((await req('diagnostics',owner)).status,405);
+ assert.equal((await req('diagnostics','',{op:'mine',kind:'network'})).status,401);
+ assert.equal((await app.manage({action:'overview'})).diagnostics,undefined);
+ assert.equal((await req('diagnostics',owner,{kind:'raw',op:'mine',message:'hidden-raw'})).status,400);
+ const probe=await req('platform',owner,{action:'playback',source:'qq'});
+ assert.equal(probe.status,200);const ref=probe.headers.get('x-music-ref');assert.match(ref,/^[a-f0-9]{12}$/);
+ const rows=await read();
+ assert(rows.some(row=>row.ref===ref&&row.source==='qq'&&row.kind==='unconfirmed'&&row.op==='playback'));
+ const response=await req('explore?op=mine&source=qq&q=hidden-search',owner);
+ const failedRef=response.headers.get('x-music-ref');
+ assert.equal(response.status,502);
+ assert((await read()).some(r=>r.ref===failedRef&&r.source==='qq'&&r.op==='mine'&&r.stage==='resolver'&&r.ms>=0));
+ const report={op:'mine',kind:'gateway',status:502,source:'qq',ms:340,recovered:true,body:'hidden-body',q:'hidden-search'};
+ const post=()=>req('diagnostics',owner,report);
+ const reported=await post();assert.equal(reported.status,200);
+ const receipt=await reported.json();assert.deepEqual(Object.keys(receipt),['ref']);
+ const log=await read();
+ assert(log.some(r=>r.ref===receipt.ref&&r.stage==='browser'&&r.recovered&&r.status===502));
+ assert.doesNotMatch(JSON.stringify({journal,log}),/hidden|listener|Azure|Cloud|https?:|cookie|s-test|127\.0\.0\.1/i);
+ assert(journal.some(line=>line.includes(ref)));
+ for(let i=1;i<8;i++)assert.equal((await post()).status,200);
+ assert.equal((await post()).status,429);
+ assert.equal((await req('library',owner)).status,200);
+});
+test('normal streams stay quiet, fallback is traceable and a broken log sink never blocks playback',async t=>{
+ const {req,login,app}=await fixture(t,{writeDiagnostic:()=>{throw Error('sink failed')}});
+ const sid=await login();
+ const events=async()=> (await app.manage({action:'overview',diagnostics:true})).diagnostics;
+ assert.equal((await req('audio/s-test',sid)).status,206);
+ assert.deepEqual(await events(),[]);
+ const response=await req('audio/s-test');
+ assert.equal(response.status,206);assert.equal(await response.text(),'public');
+ const rows=await events();
+ assert(rows.some(e=>e.op==='audio'&&e.kind==='fallback'&&e.source==='qq'&&e.actual==='kuwo'));
+ assert(!JSON.stringify(rows).includes('s-test'));
+ const missing=await req('audio/s-test?fallback=0');
+ assert.equal(missing.status,502);
+ const failRef=missing.headers.get('x-music-ref');
+ assert.match(failRef,/^[a-f0-9]{12}$/);
+ const failed=(await events()).find(row=>row.ref===failRef);
+ assert.equal(failed.kind,'unavailable');assert.equal(failed.upstream,404);
+});
+test('diagnostic history is bounded across time windows, a full journal cannot acknowledge lost reports',async t=>{
+ const {diagnostics}=await import('../src/diagnostics.mjs');const events=diagnostics();
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ const data={op:'mine',kind:'network',source:'qq',status:0,ms:10};
+ for(let i=0;i<120;i++)events.report({},data);
+ assert.equal(events.read().length,120);
+ assert.throws(()=>events.report({},data),{status:429});
+ now+=61000;
+ const {ref}=events.report({},data);
+ const rows=events.read();assert.equal(rows.length,120);assert.equal(rows[0].ref,ref);
+ rows[0].kind='mutated';assert.equal(events.read()[0].kind,'network');
+});
 test('Soda QR supports confirmation or secondary verification without disclosing upstream details',async t=>{
  for(const sms of [false,true]){
   const {req,login,cookies}=await fixture(t,{sms}),sid=await login();

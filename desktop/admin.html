@@ -15,6 +15,14 @@
 </section>
 <div class="usersHead"><h2>账号 <span id="count"></span></h2><div class="right"><input id="search" type="search" aria-label="搜索账号" placeholder="搜索昵称或邮箱"><button class="primary" id="add">创建账号</button></div></div>
 <div class="table"><table><thead><tr><th>用户</th><th>状态</th><th>上次登录</th><th>登录会话</th><th>管理</th></tr></thead><tbody id="rows"></tbody></table><p id="empty" hidden>没有匹配的账号</p></div>
+<details id="diagnostics">
+  <summary>故障记录</summary>
+  <div class="usersHead">
+    <small id="eventCount" role="status">正在读取…</small>
+    <div class="right"><input id="filterEvents" type="search" aria-label="筛选故障记录" placeholder="查编号、平台或错误"><button id="refreshEvents">刷新记录</button></div>
+  </div>
+  <div class="table"><table><thead><tr><th>时间</th><th>环节</th><th>操作</th><th>结果</th><th>耗时</th><th>编号</th></tr></thead><tbody id="events"></tbody></table><p id="noEvents" hidden>没有匹配的记录</p></div>
+</details>
 </div></main>
 <dialog id="modal"><form id="form" autocomplete="off"><h2 id="prompt"></h2><div id="fields"></div>
 <p id="error" hidden role="alert"></p><div class="right"><button type="button" id="cancel">取消</button><button class="primary" id="confirm">确认</button></div></form></dialog>
