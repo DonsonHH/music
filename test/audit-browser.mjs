@@ -174,7 +174,11 @@ try{
   await page.locator('[data-pref=fallback]').uncheck();
   await navigate('library');
   await click('[data-play=s-1]');
-  const failure=()=>page.waitForFunction(()=>document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
+  const failure=()=>page.waitForFunction(()=>{
+    const message=document.querySelector('#notice').textContent;
+    return !!document.querySelector('audio').error&&message.includes('QQ 音乐')&&
+      message.includes('检查授权')&&!message.includes('同名版本');
+  });
   await failure();
   let previousRetry='';
   for(const button of ['.mainPlay','[data-play=s-1]']){
