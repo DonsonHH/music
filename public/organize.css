@@ -1,0 +1,74 @@
+/* Floating tools share one optical surface. Lists scroll under its edge;
+   rows use a tint and a hairline, never a blur per item. */
+body{
+  --sheet-wash:radial-gradient(ellipse 100% 160px at 7% -42px,#bba1ff2b,transparent);
+  --panel-shadow:var(--edgeLight),0 25px 64px #03020e45,0 5px 14px #03020e30;
+  --danger:#ff9fae;--frost:linear-gradient(140deg,#f7f3ff12,#f6f2ff04 55%,#b9aeff09);
+}
+body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #28163810;--danger:#ae2744;
+  --frost:linear-gradient(143deg,#ffffffa1,#fffcff50 55%,#fff7)}
+#queue{
+  display:flex;flex-direction:column;padding:10px;overflow:hidden;
+  width:min(416px,calc(100vw - 2 * var(--dockInset)));border-radius:var(--r-xl);
+  background:var(--sheet-wash),var(--light-edge),var(--float);box-shadow:var(--panel-shadow);
+  max-height:min(65dvh,590px,calc(100dvh - var(--bar) - var(--safeTop) - 16px));
+}
+#queue .heading{position:relative;top:auto;display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:5px;padding:0 2px 9px;
+  border-radius:0;background:none;margin:0 0 6px}
+.queueCap,.queueModes,.insetSearch,.queueUndo{display:flex;align-items:center;gap:4px}
+.queueCap h2{display:flex;align-items:baseline;gap:9px;flex:1;padding-left:8px;letter-spacing:-.02em}
+.queueCap h2 small{font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
+#queue button{transition:background-color .16s var(--enter),color .16s var(--enter),transform .15s var(--enter)}
+#queue .ic,#queue .queueWave{width:40px;height:40px;flex:none}
+#queue .queueWave{display:grid;place-items:center;color:var(--accent)}
+#queue .queueModes{gap:6px;min-height:42px}
+#queue .queueModes button,.queueUndo button{min-height:40px;font-size:13px;padding:0 12px;gap:7px;border-radius:var(--r-pill);box-shadow:var(--tile-rim),var(--rim);background:var(--frost)}
+#queue .queueModes .ic{padding:0}
+#queue [data-do=locateCurrent]{margin-left:auto}
+#queue [data-do=queueLoop][data-mode="1"],#queue [data-do=queueLoop][data-mode="2"],
+#queue .ic[aria-pressed=true],#queue .isNext [data-do^="prioritize:"],#tools [data-do=queue][aria-expanded=true]{
+  background:var(--chip);color:var(--accent);box-shadow:var(--edgeLight),var(--tile-rim)}
+#queue .queueRows{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:3px;position:relative;scrollbar-width:thin}
+#queue:has(.insetSearch:not([hidden])){height:var(--find-height,auto)}
+#queue .queueRows .track{content-visibility:auto;contain-intrinsic-size:60px}
+#queue .track{min-width:0;gap:2px;padding:5px 3px 5px 7px;height:60px;border-radius:var(--r-md)}
+#queue .track.current{background:var(--frost),var(--chip);box-shadow:var(--edgeLight),var(--tile-rim)}
+#queue .track time{font-size:12px;width:36px;margin-right:4px}
+#queue .rowPlay{border-radius:var(--r-sm);gap:10px}
+#queue .rowPlay img{border-radius:10px;width:42px;height:42px}
+#queue .rowPlay strong{font-size:14px}#queue .rowPlay small{font-size:12px}
+#queue .isNext .meta small::before{content:"下一首 · ";color:var(--accent)}
+#queue .isNext [data-do^="prioritize:"] svg{stroke-width:2.2}
+#queue button:focus-visible{outline-offset:-2px}
+.queueUndo{gap:8px;justify-content:space-between;font-size:13px;min-height:46px;background:var(--well);box-shadow:var(--wellShadow);border-radius:var(--r-md);padding:4px 5px 4px 14px;margin-top:6px}
+.queueUndo span{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.queueUndo button{color:var(--accent);flex:none}
+.queueEmpty{padding:22px 8px;text-align:center;color:var(--muted);font-size:14px}
+.insetSearch{min-width:0;min-height:42px;background:var(--well);box-shadow:var(--wellShadow);border:1px solid var(--line);border-radius:var(--r-pill);padding:0 2px 0 13px;gap:8px;color:var(--muted)}
+.insetSearch:focus-within{border-color:var(--accent)}
+.insetSearch input{flex:1;min-width:0;background:none;font-size:14px;outline:none;color:var(--font);border:0;padding:0}
+.insetSearch .ic{height:38px;width:38px;flex:none}
+@media(hover:hover) and (pointer:fine){
+  #queue .queueModes button:hover,#queue .track:not(.current):hover{background-color:var(--tile-top)}
+  #queue [data-do^="dequeue:"]:not(:disabled):hover{color:var(--danger)}
+}
+@media(max-width:460px){
+  #queue .track{padding-right:0}#queue .rowPlay img{width:40px;height:40px}
+  #queue .ic,#queue .queueWave{width:44px;height:44px}
+  #queue .queueModes button{min-height:44px}
+  .insetSearch input{font-size:16px}
+  #queue .queueModes button{padding:0 10px}
+}
+@media(max-width:368px){#queue .track time{display:none}.queueCap h2{padding-left:3px}}
+@media(max-height:470px){
+  #queue .heading{display:flex;flex-wrap:wrap;gap:4px}
+  #queue .queueCap{flex:1;min-width:174px}
+  #queue .queueCap h2{font-size:16px;padding:0;gap:6px}
+  #queue .queueCap h2 small{display:none}
+  #queue .queueModes{gap:3px}#queue .queueModes button{padding-inline:9px}
+  #queue .queueModes [data-do=locateCurrent],#queue .queueModes [data-do=queueLoop] span{font-size:0;gap:0}
+  #queue .queueModes [data-do=locateCurrent],#queue .queueModes [data-do=queueLoop]{width:40px;gap:0}
+  #queue .queueCap{min-width:176px}
+  #queue .queueModes{margin-left:auto}
+  #queue .insetSearch{flex:1;min-width:140px}
+}

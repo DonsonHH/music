@@ -1,4 +1,5 @@
 const paths={
+  locate:'M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
   collapseRail:'M11 5 4 12l7 7M20 5l-7 7 7 7',
   screen:'M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M12 17v3m-5 0h10',
   flash:'M13 2 4 14h7l-1 8 10-13h-8z',

@@ -385,7 +385,7 @@ function qualityDial(panel,selection){
 function qualityPopup(){
   if(isShown($('qualityMenu')))return hideQuality();
   setSurface($('notice'),false);
-  setSurface($('queue'),false);
+  hideQueue();
   const panel=$('qualityMenu'),track=trackQuality(),mode=track?'本曲音质':'在线默认音质';
   const selection=selectedTier(),index=tiers.indexOf(selection);
   panel.innerHTML=`<div class="qualityHead">${btn('autoTier','自动选择音质','flash',19)}
