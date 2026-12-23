@@ -3,11 +3,19 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const closing=new Map(),surfaceSprings=new WeakMap();
 const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
-let keyboardSurface=false;
+let keyboardSurface=false,keyRelease;
 document.addEventListener('keydown',e=>{
-  if(['Enter','Escape',' '].includes(e.key))keyboardSurface=true;
+  clearTimeout(keyRelease);
+  keyboardSurface=e.key==='Escape'?modal.open||isShown($('queue')):
+    ['Enter',' '].includes(e.key)&&!!e.target.closest?.('button');
+},true);
+document.addEventListener('keyup',()=>{
+  // Space activates a focused button after keyup. Limit the shortcut to
+  // this activation so that subsequent unrelated panels still animate.
+  if(keyboardSurface)keyRelease=setTimeout(()=>{keyboardSurface=false},0);
 },true);
 document.addEventListener('pointerdown',()=>{keyboardSurface=false},true);
+window.addEventListener('blur',()=>{keyboardSurface=false});
 
 function completeExits(){
   for(const {finish} of [...closing.values()])finish();

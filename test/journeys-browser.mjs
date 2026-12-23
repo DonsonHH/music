@@ -57,6 +57,14 @@ const scenarios={
     assert.match(await page.locator('#queueTotal').innerText(),/3000/);
     assert(await rows.locator('.track').count()<=200,'opening a long queue must not construct thousands of rows');
     await page.keyboard.press('End');assert.equal(await active(),'s-2999');
+    if(height>500){
+      const away=await rows.evaluate(el=>{el.scrollTop-=2400;return el.scrollTop});
+      await page.setViewportSize({width:844,height:390});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert(Math.abs(await rows.evaluate(el=>el.scrollTop)-away)<65,'rotation must not follow a focus target the listener scrolled away from');
+      await page.setViewportSize({width,height});
+      await page.keyboard.press('Home');await page.keyboard.press('End');
+    }
     await page.setViewportSize({width:844,height:390});
     await page.waitForFunction(()=>{
       const b=document.activeElement.getBoundingClientRect(),c=document.querySelector('.queueRows').getBoundingClientRect();

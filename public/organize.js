@@ -116,6 +116,7 @@ function showQueue(){
     ensureQueueRows(top);
   };
   renderQueue(true);
+  queueHeight=container.clientHeight;
   queueSize.observe(container);
   const trigger=queueTrigger(),box=panel.getBoundingClientRect(),r=trigger?.getBoundingClientRect();
   if(r)panel.style.transformOrigin=Math.min(box.width-16,Math.max(16,r.x+r.width/2-box.x))+'px bottom';
@@ -157,13 +158,23 @@ function showUndo(){
 // Only mount a small window for long queues. The two spacers in organize.css
 // retain a full scrollbar. Search, undo and keyboard jumps use the whole list.
 const queueLimit=192,queueStep=60;
-let queueMatches=[],queueStart=0;
-const queueSize=new ResizeObserver(records=>{
-  const container=records[0].target,row=document.activeElement.closest('.track');
-  if(!row||!container.contains(row)||!isShown(queuePanel))return;
+let queueMatches=[],queueStart=0,queueHeight=0;
+function keepQueueFocus(container){
+  if(!isShown(queuePanel)||!container?.isConnected)return;
+  const row=document.activeElement.closest('.track'),before=queueHeight;
+  queueHeight=container.clientHeight;
+  if(!row||!container.contains(row)||queueHeight>=before)return;
   const top=row.offsetTop-container.scrollTop;
-  if(top>=0&&top+row.offsetHeight>container.clientHeight)row.scrollIntoView({block:'nearest'});
+  if(top>=0&&top<before&&top+row.offsetHeight>queueHeight)container.scrollTop=row.offsetTop+row.offsetHeight-queueHeight;
+}
+const queueSize=new ResizeObserver(records=>keepQueueFocus(records[0].target));
+// Two rotations can be coalesced into one resize notification. A keyboard
+// move in between them already used the intermediate height.
+queuePanel.addEventListener('focusin',e=>{
+  const pane=e.target.closest('.queueRows');
+  if(pane)queueHeight=pane.clientHeight;
 });
+window.addEventListener('resize',()=>{if(isShown(queuePanel))keepQueueFocus(queuePanel.querySelector('.queueRows'))});
 function ensureQueueRows(index){
   if(queueMatches.length<=queueLimit)return;
   const before=index<queueStart+24&&queueStart>0;
