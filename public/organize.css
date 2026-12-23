@@ -72,3 +72,75 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   #queue .queueModes{margin-left:auto}
   #queue .insetSearch{flex:1;min-width:140px}
 }
+
+/* Each track sheet keeps its artwork, title and exit visible. The actions,
+   not the backdrop, scroll independently on narrow or short displays. */
+#modal[data-panel=song]{
+  width:min(412px,calc(100vw - 28px));max-height:calc(100dvh - var(--safeTop) - 20px);
+  border-radius:var(--r-xl);padding:12px;overflow:hidden;
+  background:var(--sheet-wash),var(--light-edge),var(--float);box-shadow:var(--panel-shadow);
+  --from:translateY(13px) scale(.96);--away:translateY(9px) scale(.97);--in:235ms;--out:165ms;--exit:var(--enter)
+}
+#modal[open][data-panel=song]{display:flex;flex-direction:column}
+.songCap{flex:none;display:flex;align-items:center;gap:12px;padding:5px 3px 16px 5px}
+.songCap .ic{flex:none;width:40px;height:40px;background:var(--tile);box-shadow:var(--tile-rim)}
+.songCap>img{flex:none;width:56px;height:56px;object-fit:cover;border-radius:14px;box-shadow:0 4px 15px #16112426;background:var(--chip)}
+.songCap:has([data-do^="more:"])>img,.songCap:has([data-do^="addTo:"])>img{width:42px;height:42px;border-radius:11px}
+.songCap .meta,.listPick .meta{flex:1;min-width:0;text-align:left}
+#modal .songCap h2{font-size:17px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.songCap small,.listPick small{display:block;font-size:13px;color:var(--muted)}
+.songChoices,.listChoices,#modal #newList{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.songQuick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px}
+#modal .songQuick button,.newChoice{min-height:54px;font-weight:600;color:var(--accent);justify-content:center;
+  background:var(--frost),var(--chip);border-radius:var(--r-md);box-shadow:var(--edgeLight),var(--tile-rim)}
+.songOptions,.songRemove,.listChoices{background:var(--frost);border-radius:var(--r-md);padding:4px;box-shadow:var(--tile-rim)}
+.songOptions,.songRemove{margin-top:10px}
+#modal .songChoices .option{min-height:46px;padding:10px 13px;gap:11px}
+#modal .songQuick .option{min-height:52px}
+.songOptions .option svg{color:var(--muted)}
+.songRemove [data-do^="remove:"]{color:var(--danger)}
+.songOptions .option+.option,.songRemove .option+.option,.listPick+.listPick{position:relative}
+.songOptions .option+.option:before,.songRemove .option+.option:before,.listPick+.listPick:before{
+  content:"";position:absolute;inset:0 11px auto 43px;height:1px;background:var(--line);pointer-events:none}
+.listChooser{display:flex;min-height:0;flex-direction:column;gap:10px}
+.listChooser[aria-busy=true] button{pointer-events:none}
+.listChooser .insetSearch{margin-inline:2px;padding-right:13px;min-height:44px}
+.insetSearch input::placeholder{color:var(--muted);opacity:1}
+.newChoice,.listPick{gap:12px;display:flex;width:100%;justify-content:flex-start;padding:7px 10px;text-align:left}
+.newChoice{flex:none;min-height:52px;font-size:14px}
+.listPick{min-height:56px;border-radius:var(--r-sm);padding:7px 8px}
+.listPick i,.listPick img,.newChoice i{flex:none;width:40px;height:40px;object-fit:cover;
+  background:var(--tile);box-shadow:var(--tile-rim);border-radius:10px;display:grid;place-items:center;font-style:normal}
+.listPick .meta strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;
+  font-size:14px;line-height:1.35;font-weight:550}
+.listPick small{margin-top:2px;font-size:12px}
+.listPick+.listPick:before{left:60px}
+.listPick>svg{margin-right:8px;color:var(--muted)}
+.listPick:disabled{opacity:1;cursor:default}
+.already{display:flex;align-items:center;justify-content:center;font-size:12px;gap:3px;color:var(--accent);flex:none;padding-right:2px}
+.listChoices .pickEmpty{padding:24px 0;text-align:center;margin:0}
+#modal[data-panel=song] #newList{padding:6px}
+#modal[data-panel=song] button:focus-visible{outline-offset:-2px}
+@media(hover:hover) and (pointer:fine){
+  #modal .songQuick button:hover,.listPick:not(:disabled):hover,.newChoice:hover{background-color:var(--tile-top)}
+}
+@media(max-width:560px){
+  #modal[data-panel=song]{
+    --from:translateY(42px) scale(.975);--away:translateY(32px) scale(.98);--curve:var(--morph);
+    width:calc(100% - 20px);margin:auto auto max(10px,env(safe-area-inset-bottom));max-height:calc(100dvh - var(--safeTop) - max(18px,env(safe-area-inset-bottom)));
+    transform-origin:50% 100%
+  }
+  #modal[data-panel=song] input{font-size:16px}
+  .songCap{gap:10px}.songCap .ic{width:42px;height:42px}
+  .listChooser .insetSearch input{font-size:16px}
+}
+@media(max-width:355px){
+  .songCap:has([data-do^="more:"])>img,.songCap:has([data-do^="addTo:"])>img{display:none}
+  .songQuick .option{font-size:13px}
+  #modal .songQuick .option{gap:7px;padding:8px}
+}
+@media(max-height:470px){
+  #modal[data-panel=song]{max-height:calc(100dvh - 18px)}
+  .songCap{padding-block:0 8px}.songCap>img{width:40px;height:40px}
+  .listChooser{gap:6px}.newChoice{min-height:44px;padding-block:3px}
+}

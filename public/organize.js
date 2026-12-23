@@ -182,3 +182,74 @@ queuePanel.addEventListener('keydown',e=>{
   const n=e.key==='Home'?0:e.key==='End'?items.length-1:Math.max(0,Math.min(items.length-1,i+(e.key==='ArrowUp'?-1:1)));
   if(items[n]){e.preventDefault();items[n].focus();items[n].scrollIntoView({block:'nearest'})}
 });
+
+// Keep the recording identifiable while moving through nested actions. The
+// title and chosen source stay separate from the actual playback fallback.
+function songSheet(t,body,{title=t.title,back=''}={}){
+  closePanels(true);
+  const sub=title===t.title?[t.artist,sources[t.source]]:[t.title,t.artist];
+  modal.dataset.panel='song';
+  modal.innerHTML='<div class="songCap">'+(back?btn(back,'返回上一步','left',20):'')+picture(t)+
+    '<div class="meta"><h2 id="sheetName">'+esc(title)+'</h2><small>'+esc(sub.filter(Boolean).join(' · '))+'</small></div>'+
+    btn('close','关闭','close',19)+'</div>'+body;
+  modal.setAttribute('aria-labelledby','sheetName');
+  modal.scrollTop=0;
+  setSurface(modal,true);
+}
+function playlistPicker(id){
+  const t=get(id);
+  if(!t)return;
+  const filter=lists.length>5?'<label class="insetSearch">'+icon('search',17)+
+    '<input id="findList" type="search" placeholder="查找歌单" aria-label="查找歌单" autocomplete="off"></label>':'';
+  const choices=lists.map(list=>{
+    const included=list.ids.includes(id);
+    const first=get(list.ids.find(track=>get(track)));
+    return '<button class="listPick" data-do="put:'+esc(list.id)+':'+id+'" '+(included?'disabled':'')+'>'+
+      (first?picture(first):'<i>'+icon('music',20)+'</i>')+'<span class="meta"><strong>'+esc(list.name)+'</strong><small>'+
+      list.ids.length+' 首</small></span>'+(included?'<span class="already">'+icon('check',15)+'已添加</span>':icon('plus',17))+'</button>';
+  }).join('');
+  songSheet(t,'<div class="listChooser">'+filter+
+    '<button class="newChoice" data-do="create:'+id+'"><i>'+icon('plus',20)+'</i>新建歌单</button>'+
+    (lists.length?'<div class="listChoices">'+choices+
+    '<p class="pickEmpty" role="status" hidden>没有匹配的歌单</p></div>':'')+'</div>',{title:'添加到歌单',back:'more:'+id});
+  const input=$('findList');
+  if(input)input.oninput=()=>{
+    const needle=lookupText(input.value),container=modal.querySelector('.listChoices');
+    let n=0;
+    for(const button of container.querySelectorAll('.listPick')){
+      button.hidden=!lookupText(button.querySelector('strong').textContent).includes(needle);
+      if(!button.hidden)n++;
+    }
+    container.querySelector('.pickEmpty').hidden=n>0;container.scrollTop=0;
+  };
+}
+async function fileInList(track,id,name){
+  if(!get(track))throw Error('曲目已过期，请重新选择');
+  const list=id&&lists.find(row=>row.id===id);
+  if(id&&!list)throw Error('歌单不存在，请重新打开');
+  if(list?.ids.includes(track))return;
+  const panel=modal.querySelector('.listChooser,#newList');
+  if(!panel||panel.getAttribute('aria-busy')==='true')return;
+  panel.setAttribute('aria-busy','true');
+  let committed=false;
+  try{
+    if(owner){
+      // The existing import transaction handles create + add as one operation
+      // and appends only missing ids, even if another tab beat this one.
+      await request('batch',{action:'import',ids:[track],list:id,name});
+      committed=true;
+      await refresh();
+    }else{
+      if(list)list.ids.push(track);
+      else lists.push({id:'p-'+crypto.randomUUID(),name,ids:[track]});
+      save('lists',lists);shell();render();
+    }
+    if(panel.isConnected&&modal.open){hideDialog();toast('已加入「'+(list?.name||name)+'」',true)}
+  }catch(error){
+    if(!panel.isConnected||leaving)return;
+    if(committed){hideDialog();toast('歌曲已加入，刷新页面后查看');return}
+    if(panel.id==='newList')throw error;
+    const note=panel.querySelector('[role=alert]')||document.createElement('p');
+    note.className='error';note.setAttribute('role','alert');note.textContent=error.message;panel.prepend(note);
+  }finally{panel.removeAttribute('aria-busy')}
+}

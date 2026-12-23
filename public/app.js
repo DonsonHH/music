@@ -158,7 +158,7 @@ async function refresh(initial){
   if(changed){
     resetSources();
     discoveryReset();stopMedia();coverQueue.reset();tintPlayer(null);current=null;queue=[];db.clear();results=[];visible=[];
-    historyIds=[];likes=[];lists=[];playNext=[];random=false;loop=0;query='';$('query').value='';
+    historyIds=[];likes=[];lists=[];playNext=[];removedSong=null;random=false;loop=0;query='';$('query').value='';
     trail=[{view:'home',top:0}];at=0;view='home';settingsTab='playback';platformData={};settingsSeq++;
     hydratePreferences();
   }
@@ -760,17 +760,22 @@ function closePanels(immediate=false){
   closeChoice(false,immediate);closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);hideQueue(false,immediate);
 }
 function popup(title,content){
-  closePanels(true);modal.innerHTML=`<div class="heading"><h2>${esc(title)}</h2>${btn('close','关闭','close')}</div>${content}`;setSurface(modal,true);
+  closePanels(true);delete modal.dataset.panel;modal.setAttribute('aria-labelledby','sheetName');
+  modal.innerHTML=`<div class="heading"><h2 id="sheetName">${esc(title)}</h2>${btn('close','关闭','close')}</div>${content}`;
+  modal.scrollTop=0;setSurface(modal,true);
 }
 function option(action,label,ico){return `<button class="option" data-do="${action}">${icon(ico,19)}${esc(label)}</button>`}
 function more(id){
   const t=get(id),mine=lists.find(l=>l.id===view);
-  popup(t.title,(current?.id!==id?option('enqueue:'+id,'下一首播放','queue'):'')+option('addTo:'+id,'添加到歌单','plus')+
-    (mine?.ids.includes(id)?option('unlist:'+id,'从这张歌单移除','close'):'')+
-    sourceButtons(t,true)+(owner?(!t.saved?option('save:'+id,'加入私人曲库','library'):'')+
+  if(!t)return;
+  const quick=(current?.id!==id?option('enqueue:'+id,'下一首播放','queue'):'')+option('addTo:'+id,'添加到歌单','plus');
+  const tools=sourceButtons(t,true)+(owner?(!t.saved?option('save:'+id,'加入私人曲库','library'):'')+
      (canDownload()&&!t.preview?option('download:'+id,'下载歌曲','download'):'')+
-     (isAdmin?option('visibility:'+id,t.public?'转为私人曲目':'加入公开精选',t.public?'lock':'radio'):'')+
-     (t.saved&&t.source!=='studio'?option('remove:'+id,'从曲库移除','trash'):''):''));
+      (isAdmin?option('visibility:'+id,t.public?'转为私人曲目':'加入公开精选',t.public?'lock':'radio'):''):'');
+  const remove=(mine?.ids.includes(id)?option('unlist:'+id,'从这张歌单移除','close'):'')+
+    (owner&&t.saved&&t.source!=='studio'?option('remove:'+id,'从曲库移除','trash'):'');
+  songSheet(t,'<div class="songChoices"><div class="songQuick">'+quick+'</div>'+
+    (tools?'<div class="songOptions">'+tools+'</div>':'')+(remove?'<div class="songRemove">'+remove+'</div>':'')+'</div>');
 }
 async function change(id,action,value){
   await request('track',{id,action,value});closePanels();
@@ -827,7 +832,9 @@ async function updateList(data){
   modal.close();
 }
 function listEditor(list,track){
-  popup(list?'重命名歌单':'新建歌单',`<form id="newList"><label>名称<input autofocus required maxlength="48" name="name" value="${esc(list?.name)}"></label><button class="pill primary">${list?'保存':'创建'}</button></form>`);
+  const form=`<form id="newList"><label>歌单名<input autofocus required maxlength="48" name="name" placeholder="输入歌单名" value="${esc(list?.name)}"></label><button type="submit" class="pill primary">${list?'保存':track?'创建并添加':'创建'}</button></form>`;
+  if(track&&get(track))songSheet(get(track),form,{title:'新建歌单',back:'addTo:'+track});
+  else popup(list?'重命名歌单':'新建歌单',form);
   if(list){$('newList').dataset.list=list.id;$('newList').elements.name.select()}
   if(track)$('newList').dataset.track=track;
 }
@@ -867,10 +874,10 @@ async function submit(e){
     if(f.id==='newList'){
       const {track,list:id}=f.dataset,name=fields.name.trim();
       if(!name)throw Error('请填写歌单名');
+      if(track)return await fileInList(track,undefined,name);
       await updateList({id,name});
       if(id)return toast('歌单已重命名');
-      if(track)await updateList({id:lists.at(-1).id,track});
-      toast(track?'已添加到新歌单':'歌单已创建');
+      toast('歌单已创建');
     }
     if(f.id==='upload'){
       const {file,artist,title,lyrics}=fields;
@@ -984,8 +991,8 @@ async function action(code){
   case 'renameList':listEditor(lists.find(l=>l.id===view));break;
   case 'deleteList':popup('删除歌单','<p>歌曲仍会保留在曲库中。</p>'+pill('confirmList','确认删除','trash','primary'));break;
   case 'confirmList':await updateList({id:view,remove:true});go('library');break;
-  case 'addTo':popup('添加到歌单',lists.map(l=>option('put:'+l.id+':'+id,l.name,'music')).join('')+option('create:'+id,'新建歌单','plus'));break;
-  case 'put':await updateList({id,track:extra});toast('已加入歌单');break;
+  case 'addTo':playlistPicker(id);break;
+  case 'put':await fileInList(extra,id);break;
   case 'unlist':await updateList({id:view,track:id,remove:true});break;
   }
 }
