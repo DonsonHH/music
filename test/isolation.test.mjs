@@ -33,7 +33,8 @@ async function fixture(t,opts={}){
    return res.end(JSON.stringify(cookies));
   }
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
-  if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired'},private:'hidden'}));
+  if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired',qq:opts.warning},private:'hidden'}));
+  if(path==='inspect'&&opts.inspect)return res.end(JSON.stringify(await opts.inspect(params)));
   if(path==='qr_login/soda'){
    if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-soda',url:'https://bff-pc.qishui.com/light/invoke/scan_login?token=hidden-soda'}));
    if(opts.sms)return res.end(JSON.stringify({status:'scanned',extra:{need_sms:'true',mobile:'hidden-mobile'}}));
@@ -227,6 +228,77 @@ test('capability probe failure preserves binding and disconnect support without 
  const result=JSON.parse(text);assert.equal(result.checked,false);assert(result.platforms.netease.bound);
  assert.equal((await req('platform',owner,{action:'disconnect',source:'netease'})).status,200);
  assert(!cookies.netease);
+});
+test('QQ connection check distinguishes cached settings, live playback and the measured test bitrate',async t=>{
+ const opts={inspect:async p=>{
+   assert.equal(p.get('source'),'qq');assert.equal(p.get('id'),'0039MnYb0qxYhV');
+   return {valid:false,reason:'resolution_failed',retryable:true,url:'hidden-link'};
+ }};
+ const {req,login,cookies,calls}=await fixture(t,opts),owner=await login();
+ const read=async(action='status')=>{
+   const response=await req('platform',owner,{action,id:'untrusted',source:'qq'});
+   assert.equal(response.status,200);
+   const text=await response.text();assert.doesNotMatch(text,/hidden|untrusted/);
+   return JSON.parse(text).platforms.qq;
+ };
+ assert.equal((await read()).bound,false);
+ cookies.qq='hidden-qq';
+ assert.equal((await read('bindings')).bound,true);
+ assert.equal(calls.filter(r=>r.path==='inspect').length,0);
+ const unavailable=await read();
+ assert.equal(unavailable.playback,'unconfirmed');
+ assert.deepEqual(unavailable.tiers,[]);
+ assert(unavailable.bound&&unavailable.warning&&!unavailable.expired);
+ opts.inspect=async()=>({valid:true,preview_only:true,bitrate:'320 kbps',url:'hidden-url'});
+ const preview=await read();
+ assert.equal(preview.playback,'preview');assert.deepEqual(preview.tiers,[]);
+ opts.inspect=async()=>({valid:true,preview_only:false,bitrate:'128 kbps',url:'hidden-url'});
+ const good=await read();
+ assert.equal(good.playback,'available');assert.equal(good.probeKbps,128);
+ assert.deepEqual(good.tiers,[]);assert(!good.warning);
+ assert.equal(calls.filter(r=>r.path==='inspect'&&r.scope==='owner').length,3);
+ assert.equal(calls.filter(r=>r.path==='download').length,0);
+ opts.warning='cookie expired';
+ assert((await read()).expired);
+ opts.warning='';
+ assert((await read()).expired,'neither cached options nor one playable song revives an expired grant');
+ cookies.qq='hidden-new';
+ assert(!(await read()).expired);
+});
+test('on-demand QQ playback diagnosis is private, bounded and drops the previous binding result',async t=>{
+ let available=false;
+ const opts={inspect:async()=>({valid:available,preview_only:false,bitrate:'320 kbps',url:'hidden-url'})};
+ const {req,login,cookies,calls}=await fixture(t,opts),sid=await login();
+ const check=(session=sid,source='qq')=>req('platform',session,{action:'playback',source});
+ assert.equal((await check('')).status,401);assert.equal((await check(sid,'kuwo')).status,400);
+ assert.equal((await (await check()).json()).bound,false);
+ assert.equal(calls.filter(r=>r.path==='inspect').length,0);
+ cookies.qq='hidden-old';
+ const failed=await (await check()).json();
+ assert(failed.bound);assert.equal(failed.playback,'unconfirmed');
+ assert.doesNotMatch(JSON.stringify(failed),/hidden|url|cookie/);
+ assert.deepEqual(await (await check()).json(),failed);
+ assert.equal(calls.filter(r=>r.path==='inspect').length,1);
+ assert.equal(calls.filter(r=>r.path==='settings').length,0);
+ available=true;cookies.qq='hidden-new';
+ const fresh=await (await check()).json();
+ assert.equal(fresh.playback,'available');assert.equal(fresh.probeKbps,320);
+ assert.notEqual(fresh.revision,failed.revision);
+ assert.equal(calls.filter(r=>r.path==='inspect').length,2);
+ assert.equal(calls.filter(r=>r.scope==='public').length,0);
+});
+test('late QQ checks cannot validate a replacement connection or expose resolver errors',async t=>{
+ const opts={inspect:async()=>{cookies.qq='new-private';return {valid:true,preview_only:false,bitrate:'320 kbps'}}};
+ const {req,login,cookies}=await fixture(t,opts),owner=await login();
+ cookies.qq='previous';
+ const read=async()=> (await req('platform',owner,{action:'status'})).json();
+ const late=await read();
+ assert(!late.checked);assert.equal(late.platforms.qq.playback,undefined);
+ opts.inspect=null;
+ const failed=await read();
+ assert.equal(failed.platforms.qq.playback,'unknown');
+ assert.deepEqual(failed.platforms.qq.tiers,[]);assert(!failed.platforms.qq.expired);
+ assert.doesNotMatch(JSON.stringify(failed),/hidden|private|previous/);
 });
 test('saved covers never persist temporary query data',async t=>{
  const {req,login,folder}=await fixture(t);const owner=await login();

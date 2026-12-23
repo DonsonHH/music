@@ -73,15 +73,50 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     return JSON.parse(await smallText(resp,650000));
   }
   const credentials=signal=>api('cookies',signal);
-  function invalidate(){ownerPool.reset();onBindingChange()}
+  let recentQQ;
+  function invalidate(){recentQQ=null;ownerPool.reset();onBindingChange()}
+  // The resolver caches its list of QQ tiers for the life of a binding.
+  // Recheck the same public reference on demand, separate from stream startup.
+  // Neither the resolved URL nor raw platform diagnostics belong in the API.
+  async function checkQQ(signal){
+    try{
+      // The reference FLAC has 269.747 s of samples. inspect needs whole
+      // seconds to estimate bitrate. Report what arrived, never the tier we asked for.
+      const result=await api('inspect',signal,{ms:8500,query:{source:'qq',id:'0039MnYb0qxYhV',duration:'270',quality:'high'}});
+      if(result.valid===false)return {playback:'unconfirmed'};
+      if(result.valid===true&&result.preview_only===true)return {playback:'preview'};
+      if(result.valid===true&&result.preview_only===false){
+        const kbps=Number(String(result.bitrate).match(/^(\d{2,4})(?:\s*(?:kbps|kb\/s))?$/i)?.[1]);
+        return {playback:'available',...(kbps?{probeKbps:kbps}:{})};
+      }
+    }catch{signal.throwIfAborted()}
+    return {playback:'unknown'};
+  }
+  // Bounded to one scrubbed result per profile. A fresh scan, explicit
+  // settings check or change of binding must supersede this immediately.
+  async function diagnoseQQ(signal){
+    const before=(await credentials(signal)).qq;
+    if(!before?.trim())return {bound:false};
+    const token=revision('qq',before);
+    if(revisions.get('qq').expired)return {bound:true,expired:true,revision:token};
+    if(recentQQ?.info.revision===token&&recentQQ.until>Date.now())return recentQQ.info;
+    const result=await checkQQ(signal);
+    if((await credentials(signal)).qq!==before||revisions.get('qq')?.id!==token||busy.has('qq'))
+      error(409,'平台连接已变化');
+    const info={bound:true,revision:token,...result};
+    recentQQ={info,until:Date.now()+90000};
+    return info;
+  }
   async function describe(signal,probe){
     let bindings=await credentials(signal);
-    let settings;
+    let settings,qq;
     if(probe){
-      try{settings=await api('settings',signal,{ms:26000})}
-      catch{signal.throwIfAborted()}
+      [settings,qq]=await Promise.all([
+        api('settings',signal,{ms:26000}).catch(()=>{signal.throwIfAborted()}),
+        bindings.qq?.trim()?checkQQ(signal):undefined
+      ]);
       const latest=await credentials(signal);
-      if(providers.some(name=>latest[name]!==bindings[name]))settings=null;
+      if(providers.some(name=>latest[name]!==bindings[name]))settings=qq=null;
       bindings=latest;
     }
     const platforms={};
@@ -92,12 +127,14 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       if(bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning)){
         if(!grant.expired)onExpired(name);
         grant.expired=true;
-      }else if(!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
+      }else if(name!=='qq'&&!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
       // Reading the cookie list alone never clears a confirmed expiry. A
       // new credential gets its own fresh revision in revision() above.
       const expired=bound&&!!grant.expired;
-      const tiers=(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
-      platforms[name]={bound,expired,warning:!!warning||expired,tiers,revision:token};
+      const live=name==='qq'&&bound&&!expired?qq:null;
+      const tiers=name==='qq'?[]:(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
+      platforms[name]={bound,expired,warning:!!warning||expired||!!live&&live.playback!=='available',tiers,revision:token,...live};
+      if(live)recentQQ={info:{bound,revision:token,...live},until:Date.now()+90000};
     }
     return {platforms,checked:!!settings};
   }
@@ -117,10 +154,13 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   async function handle(data,sid,signal,valid){
     const {action,source,id}=data;
     if(!valid())error(401,'请先登录');
-    if(action==='status'||action==='bindings'){
-      if(busy.has(action))error(429,'正在检查连接');
-      busy.add(action);
-      try{return await describe(signal,action==='status')}finally{busy.delete(action)}
+    if(action==='status'||action==='bindings'||action==='playback'&&source==='qq'){
+      const lock=action==='playback'?'status':action;
+      if(busy.has(lock)||action==='playback'&&busy.has('qq'))error(429,'正在检查连接');
+      busy.add(lock);
+      try{
+        return action==='playback'?await diagnoseQQ(signal):await describe(signal,action==='status');
+      }finally{busy.delete(lock)}
     }
     const supported=action==='disconnect'?providers.includes(source):action==='authorize'?manualProviders.includes(source):
       methods.includes(source)&&['start','poll','cancel'].includes(action);

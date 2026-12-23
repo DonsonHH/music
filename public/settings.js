@@ -440,15 +440,26 @@ function resetPreferences(){
 }
 
 const loginNames={...platformNames,qq_wx:'QQ 音乐 · 微信扫码'};
+function connectionStatus(data){
+  if(!data)return '待检查';
+  if(!data.bound)return '未连接';
+  if(data.expired)return '授权已失效';
+  if(data.playback==='unconfirmed')return '测试曲未能取流，若多首失败请重新扫码';
+  if(data.playback==='preview')return '测试曲仅返回试听';
+  if(data.playback==='unknown')return '已保存 · 暂时无法检测播放';
+  if(data.warning)return '需要复核';
+  if(data.playback==='available')return '测试曲可播'+(data.probeKbps?' · 约 '+data.probeKbps+' kbps':'');
+  return data.checked?'已保存授权':'已保存 · 待检查';
+}
 function accountRows(){
   if(!owner)return '';
   const lines=[...qrNames,'spotify','kuwo','migu','joox','qianqian','jamendo','fivesing'].map(src=>{
     const data=platformData[src];
-    const state=!data?'待检查':!data.bound?'未连接':data.expired?'授权已失效':data.warning?'需要复核':data.checked?'已保存授权':'已保存 · 待检查';
+    const state=connectionStatus(data);
     const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
     const action=`<button class="connect" data-do="connect:${src}">${qrNames.includes(src)?data?.bound?'重新扫码':'扫码连接':data?.bound?'更新授权':'配置授权'}</button>`;
     return `<div class="platformLine"><span class="serviceIcon service-${src}">${icon(src==='qq'?'music':src==='netease'?'disc':'wave',23)}</span>
-      <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${state}${tiers?' · '+esc(tiers):''}</small></div>
+      <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${esc(state)}${tiers?' · '+esc(tiers):''}</small></div>
       <div class="serviceButtons">${action}${data?.bound?`<button class="link" data-do="unlink:${src}">断开</button>`:''}</div></div>`;
   }).join('');
   return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled aria-busy="true"':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
@@ -463,7 +474,7 @@ async function refreshAccounts(probe){
     if(seq===settingsSeq){
       for(const [src,info] of Object.entries(r.platforms)){
         const previous=platformData[src];
-        if(!r.checked&&info.bound&&previous?.bound&&info.revision===previous.revision)continue;
+        if(!probe&&!r.checked&&info.bound&&previous?.bound&&info.revision===previous.revision&&!info.expired)continue;
         platformData[src]={...info,checked:r.checked};
       }
       if(probe&&!r.checked)platformError='音质检查暂不可用，已更新平台连接状态。';
