@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Fresh browser profiles and synthetic collections only. No live provider or member data.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

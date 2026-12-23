@@ -371,7 +371,7 @@ export class MusicDL {
     const current=this.active(t),requestedQuality=this.options.quality||'high';
     return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
       ...(this.failures.get(t.id)?.restartUntil>Date.now()?{restart:true}:{}),
-      ...(this.failed(t)&&this.failures.get(t.id)?.ref?{ref:this.failures.get(t.id).ref}:{}),
+      ...(this.failures.get(t.id)?.reportUntil>Date.now()?{ref:this.failures.get(t.id).ref}:{}),
       preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{})};
   }
   observe(t,response){
@@ -396,6 +396,11 @@ export class MusicDL {
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
+  markFailure(t,ref,restart){
+    if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
+    const now=Date.now();
+    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref});
+  }
   async lyrics(t,signal){
     const active=this.active(t);
     const r=await this.request('lyric',{...metadata(active),format:'line'},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
@@ -481,8 +486,7 @@ export class MusicDL {
     try{const response=await job;this.failures.delete(t.id);this.observe(t,response);return response}
     catch(e){
       if(!signal.aborted){
-        if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
-        this.failures.set(t.id,{until:Date.now()+2000,restartUntil:continuation?Date.now()+30000:0,ref:trace?.ref});
+        this.markFailure(t,trace?.ref,continuation);
         if(trace)trace.info.kind=continuation?'range':limited.aborted?'timeout':trace.info.kind||'unavailable';
       }
       throw e;
@@ -579,7 +583,7 @@ export class MusicDL {
     throw Error('unavailable');
   }
 }
-export async function relay(up,res,head,isCover=false,signal){
+export async function relay(up,res,head,isCover=false,signal,onReadError){
   if(isCover&&(!up.ok||!/^image\/(jpe?g|png|webp|avif|gif)(;|$)/i.test(up.headers.get('content-type')||''))){
     await up.body?.cancel();throw Error('cover');
   }
@@ -592,6 +596,11 @@ export async function relay(up,res,head,isCover=false,signal){
     await up.body?.cancel();return res.end();
   }
   const source=Readable.fromWeb(up.body);
+  // Observe origin failures before pipeline destroys the response. A reader
+  // closed by a client seek, song change or logout is not an origin failure.
+  if(onReadError)source.once('error',()=>{
+    if(!signal?.aborted&&!res.destroyed)onReadError();
+  });
   const idle=setTimeout(()=>source.destroy(Error('stream timeout')),45000);
   source.on('data',()=>idle.refresh());
   try{await pipeline(source,res,{signal})}finally{clearTimeout(idle)}

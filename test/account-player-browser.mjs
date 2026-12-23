@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // End-to-end account checks with an isolated library, no personal credentials.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';

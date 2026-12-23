@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Functional smoke for real shell, native inputs, hover, idle and fallback.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

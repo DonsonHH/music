@@ -529,7 +529,7 @@ async function refreshAccounts(probe){
       }
       if(probe&&!r.checked)platformError='音质检查暂不可用，已更新平台连接状态。';
     }
-  }catch(e){if(seq===settingsSeq)platformError=e.message||'暂时无法检查授权'}
+  }catch(e){if(seq===settingsSeq)platformError=(e.message||'暂时无法检查授权')+(e.ref?' · '+e.ref:'')}
   finally{
     if(seq===settingsSeq){
       checking=false;paint();

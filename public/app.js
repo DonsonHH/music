@@ -117,14 +117,16 @@ async function request(path,data,raw,signal){
   const opening=path==='library'&&data===undefined&&window.dmOpening;
   if(opening)delete window.dmOpening;
   let r;
-  const problem=(kind,message)=>Object.assign(Error(message),{kind,status:r?.status||0});
+  const problem=(kind,message)=>Object.assign(Error(message),{kind,status:r?.status||0,backoff:!!r?.headers.has('retry-after')});
   try{r=(opening&&await opening)||await fetch('/api/'+path,opts)}
   catch(err){
     if(signal?.aborted||err.name==='AbortError')throw err;
     throw navigator.onLine===false?problem('offline','设备已离线，请检查网络'):problem('network','连接中断，请重试');
   }
   if(r.status===413&&raw&&!r.headers.get('content-type')?.includes('application/json'))throw Error('文件超过站点或网络入口的上传限制，请选择较小的音频');
-  if(!r.headers.get('content-type')?.includes('application/json')){
+  const ref=r.headers.get('x-music-ref');
+  const hasRef=/^[a-f0-9]{12}$/.test(ref);
+  if(!r.headers.get('content-type')?.includes('application/json')||path.startsWith('explore?')&&r.status>=500&&!hasRef){
     r.body?.cancel().catch(()=>{});
     if(r.headers.get('cf-mitigated')==='challenge')throw problem('challenge','需要验证访问，请刷新音乐站');
     if(r.status>=500)throw problem('gateway','网站网关暂不可用（'+r.status+'），请重试');
@@ -137,8 +139,7 @@ async function request(path,data,raw,signal){
   }
   if(!r.ok){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
-    const ref=r.headers.get('x-music-ref');
-    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:/^[a-f0-9]{12}$/.test(ref)?ref:''});
+    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:hasRef?ref:''});
   }
   return json;
 }
@@ -628,7 +629,7 @@ audio.onerror=async()=>{
         rangeRestarted=true;delegated=false;playParams=playbackQuery(current);
         retryRendition('/api/audio/'+current.id+playParams);return;
       }
-      if(status.failed&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
+      if((status.failed||status.ref)&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
         return playbackFailure(status.ref);
       }

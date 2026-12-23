@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Exercise real image loading and scrolling. All accounts and provider responses are local fixtures.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';

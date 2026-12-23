@@ -210,8 +210,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
           if(path==='/api/explore'){
             const result=await catalog.explore(params,signal,trace.info);requireUser();
             if(result.sources?.length===1)trace.info.source=result.sources[0];
-            if(result.warnings?.length)trace.info.kind='partial';
-            else if(op==='mine')trace.info.kind='lists';
+            if(op==='mine'&&result.connected&&!trace.info.kind)trace.info.kind='lists';
             return json(res,result);
           }
           const q=clean(params.get('q'),100);if(!q)return json(res,[]);

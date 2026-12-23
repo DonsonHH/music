@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Verify the real animation lifecycle, including mid-close reopen and no-motion users.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Private-profile integration using the real server, an isolated resolver and bundled original audio.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

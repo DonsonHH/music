@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Real browser, local player and synthetic provider. No real account or external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

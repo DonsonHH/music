@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Real input + visible geometry, with temporary accounts and no remote provider.
 import {createRequire} from 'node:module';
 import {randomUUID} from 'node:crypto';

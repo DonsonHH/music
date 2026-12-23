@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Deterministic, offline playback and account lifecycle regression tests.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';

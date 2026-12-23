@@ -1,3 +1,4 @@
+import './quiet.cjs';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,mkdir,readFile} from 'node:fs/promises';

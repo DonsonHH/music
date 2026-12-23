@@ -133,7 +133,7 @@ const discovery=(()=>{
       catch(error){
         const transient=['network','interrupted','gateway','invalid'].includes(error.kind)&&
           (!error.status||error.status===200||[500,502,503,504,520,521,522,523,524].includes(error.status));
-        if(!transient||retry||controller.signal.aborted||performance.now()-start>10000)throw error;
+        if(!transient||error.backoff||retry||controller.signal.aborted||performance.now()-start>10000)throw error;
         first=error;
         await new Promise(resolve=>setTimeout(resolve,420));
         if(controller.signal.aborted||!owner||leaving)return false;

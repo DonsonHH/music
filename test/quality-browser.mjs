@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Real input, rendering and media. Only the private network is replaced by a local QA server.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Deliberately vary the resolver response between two searches in one signed session.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -72,9 +73,17 @@ const scenarios={
      if(attempts===1)return route.abort('connectionreset');
      if(attempts===2)return route.fulfill({json:{connected:true,items:[{id:'sample',title:'已恢复歌单',source:'qq',type:'playlist'}],tracks:[],warnings:[]}});
      if(attempts<=4)return route.fulfill({status:502,contentType:'text/html',body:'hidden-provider-error'});
+     if(attempts===6)return route.fulfill({status:503,headers:{'Retry-After':'60'},contentType:'text/html',body:'hidden-backoff'});
+     if(attempts===7)return route.fulfill({status:503,json:{error:'hidden-json-gateway'}});
+     if(attempts===8)return route.fulfill({json:{connected:true,items:[{id:'ready',title:'网关恢复',source:'qq',type:'playlist'}],tracks:[]}});
+     if(attempts===9)return route.fulfill({status:403,headers:{'cf-mitigated':'challenge'},contentType:'text/html',body:'hidden-challenge'});
      return route.fulfill({status:429,json:{error:'请稍后重试'}});
    });
-   await page.reload();await page.getByText('已恢复歌单',{exact:true}).first().waitFor({timeout:5000});
+   await page.reload();
+   try{await page.getByText('已恢复歌单',{exact:true}).first().waitFor({timeout:engine==='webkit'?16000:5000})}
+   catch(err){
+     console.error('collection recovery',attempts,summaries,await page.locator('.browseWarning').allTextContents());throw err;
+   }
    assert.equal(attempts,2);assert.equal(summaries.length,1);
    assert.equal(summaries[0].kind,'network');assert.equal(summaries[0].recovered,true);
    await page.reload();
@@ -87,6 +96,13 @@ const scenarios={
    assert.doesNotMatch(JSON.stringify(summaries),/sample|hidden|https|playlist|已恢复|歌单/);
    await click('[data-do="browse:retry:mine"]');await page.getByText('请稍后重试',{exact:true}).waitFor();
    assert.equal(attempts,5);
+   await page.reload();
+   await page.waitForFunction(()=>document.querySelector('.browseWarning')?.textContent.includes('503'),null,{timeout:3500});
+   assert.equal(attempts,6);
+   await page.reload();await page.getByText('网关恢复',{exact:true}).first().waitFor({timeout:6000});assert.equal(attempts,8);
+   await page.reload();await page.waitForFunction(()=>document.querySelector('.browseWarning')?.textContent.includes('验证访问'),null,{timeout:3500});
+   assert.equal(attempts,9);
+   assert.doesNotMatch(JSON.stringify(summaries),/hidden|sample|https|playlist/);
  },
  async qqPending({page,search,click,audio,pick}){
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};

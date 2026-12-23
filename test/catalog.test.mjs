@@ -195,6 +195,25 @@ test('a slow personal fetch can be shared without cancelling another tab or mixi
   assert.equal(a.items.length,1);assert.equal(b.items.length,1);
   assert.notEqual(a.items[0].id,b.items[0].id);
 });
+test('a shared QQ outage reports the same upstream code to both callers and names the affected source',async()=>{
+  let calls=0,multi=false;
+  const catalog=createCatalog({getClient:()=>({async request(path,params){
+    if(path==='cookies')return Response.json(multi?{qq:'one',netease:'two'}:{qq:'one'});
+    if(params.get('sources')==='netease')return new Response(item('netease','4'));
+    calls++;
+    await delay(30);
+    return new Response('sensitive upstream text',{status:503});
+  }}),remember(){},info:t=>t});
+  const params=new URLSearchParams({op:'mine',source:'all'}),first={},second={};
+  const results=await Promise.allSettled([catalog.explore(params,signal,first),catalog.explore(params,signal,second)]);
+  assert(results.every(r=>r.reason?.status===502));assert.equal(calls,1);
+  for(const event of [first,second]){assert.equal(event.source,'qq');assert.equal(event.upstream,503);assert.equal(event.kind,'response')}
+  multi=true;
+  const info={};const value=await catalog.explore(params,signal,info);
+  assert.equal(value.items.length,1);assert.equal(info.source,'qq');
+  assert.deepEqual(info.failedSources,['qq']);assert.equal(info.kind,'partial');
+  assert(!JSON.stringify(info).includes('sensitive'));
+});
 test('the last consumer of a pending personal fetch releases the connection and reset invalidates it',async()=>{
   let calls=0,closed=0;
   const catalog=createCatalog({getClient:()=>({async request(path,params,signal){

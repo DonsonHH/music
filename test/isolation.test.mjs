@@ -56,6 +56,12 @@ async function fixture(t,opts={}){
   if(path==='lyric')return res.end('[00:00]'+scope+'-'+params.get('source'));
   if(path==='cover_proxy')return res.writeHead(200,{'content-type':'image/jpeg'}).end(scope);
   if(path==='download'){
+   if(opts.midstream){
+    res.writeHead(200,{'content-type':'audio/mpeg','content-length':'3000'});
+    res.write('ID3-header');
+    setTimeout(()=>res.destroy(),opts.midstream).unref();
+    return;
+   }
    if(scope==='public'&&params.get('id')==='original')return res.writeHead(404).end();
    res.writeHead(206,{'Content-Type':'audio/mpeg','Content-Range':'bytes 0-4/4000000','set-cookie':'hidden=secret'});
    return res.end(scope);
@@ -117,6 +123,23 @@ test('normal streams stay quiet, fallback is traceable and a broken log sink nev
  assert.match(failRef,/^[a-f0-9]{12}$/);
  const failed=(await events()).find(row=>row.ref===failRef);
  assert.equal(failed.kind,'unavailable');assert.equal(failed.upstream,404);
+});
+test('mid-stream origin loss, user cancellation and an unbound playlist are different outcomes',async t=>{
+ const opts={midstream:90}, {req,login,app}=await fixture(t,opts);
+ const sid=await login();
+ const events=async()=> (await app.manage({action:'overview',diagnostics:true})).diagnostics;
+ const mine=await req('explore?op=mine&source=qq',sid);assert.equal((await mine.json()).connected,false);
+ assert.equal((await events()).length,0);
+ const first=await req('audio/s-test?take=first',sid);
+ await assert.rejects(first.arrayBuffer());
+ await delay(25);
+ const found=(await events()).find(e=>e.ref===first.headers.get('x-music-ref'));
+ assert.equal(found?.kind,'interrupted');assert.equal(found?.stage,'media');
+ const state=await (await req('active/s-test?take=first',sid)).json();
+ assert.equal(state.ref,found.ref);assert(state.restart);
+ const stopped=await req('audio/s-test?take=cancelled',sid);
+ await stopped.body.cancel();await delay(170);
+ assert(!(await events()).some(e=>e.ref===stopped.headers.get('x-music-ref')));
 });
 test('diagnostic history is bounded across time windows, a full journal cannot acknowledge lost reports',async t=>{
  const {diagnostics}=await import('../src/diagnostics.mjs');const events=diagnostics();

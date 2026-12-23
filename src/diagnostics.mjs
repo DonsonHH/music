@@ -25,6 +25,7 @@ export function diagnostics(write){
       op:operations.has(data.op)?data.op:'platform',source:source(data.source),
       kind:kinds.has(data.kind)?data.kind:'unavailable',status:status(data.status),ms:duration(data.ms)};
     if(source(data.actual)!=='all')row.actual=source(data.actual);
+    if(Array.isArray(data.failedSources))row.failedSources=data.failedSources.map(source).filter(s=>s!=='all').slice(0,13);
     if(data.recovered===true)row.recovered=true;
     if(data.upstream)row.upstream=status(data.upstream);
     history.push(row);if(history.length>120)history.shift();
@@ -41,7 +42,7 @@ export function diagnostics(write){
     function finish(code,kind){
       if(done)return;
       done=true;
-      const ms=performance.now()-start;
+      const ms=kind==='interrupted'?performance.now()-start:info.firstByteMs??performance.now()-start;
       kind=kind||info.kind||(code>=400?'response':ms>=4500?'slow':null);
       if(kind)emit(ref,{...info,status:code,ms,kind});
     }
@@ -49,7 +50,7 @@ export function diagnostics(write){
       if(res.writableFinished)finish(res.statusCode);
       else if(op!=='audio'&&op!=='lyrics'&&performance.now()-start>2500)finish(0,'cancelled');
     });
-    return {ref,info,finish};
+    return {ref,info,finish,started(){info.firstByteMs=performance.now()-start}};
   }
   function report(profile,data){
     if(!browse.has(data?.op)||!clientKinds.has(data?.kind))fail(400,'无效的故障类型');

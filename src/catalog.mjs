@@ -196,10 +196,13 @@ async function load(client,request,signal,readBindings){
     params.set('page_size',remotePage?(op==='category'?'60':'200'):op==='match'?'30':'500');
     if(!remotePage||op==='link')params.set('sources',source);
     const response=await client.request(path,params,limited,{'HX-Request':'true'},timeout);
-    if(!response.ok&&sources.length===1&&request.trace)request.trace.upstream=response.status;
+    if(!response.ok&&request.trace){
+      if(sources.length===1)request.trace.upstream=response.status;
+      else failedStatus.set(source,response.status);
+    }
     return parse(await smallText(response,8_000_000),source,op,source==='soda'?client.coverSignatures:undefined);
   }
-  const results=new Array(sources.length);
+  const results=new Array(sources.length),failedStatus=new Map();
   let next=0;
   async function worker(index){
     // The binding read uses a provider connection too. It must not extend
@@ -219,6 +222,18 @@ async function load(client,request,signal,readBindings){
   await Promise.all(Array.from({length:Math.min(6,sources.length)},(_,i)=>worker(i)));
   signal.throwIfAborted();
   const data=results.filter(Boolean);
+  if(request.trace){
+    const failures=sources.filter((_,i)=>!results[i]||results[i].warnings.length);
+    if(failures.length){
+      const trace=request.trace;
+      if(sources.length>1)trace.failedSources=failures;
+      if(failures.length===1){
+        trace.source=failures[0];
+        if(failedStatus.has(failures[0]))trace.upstream=failedStatus.get(failures[0]);
+      }
+      trace.kind??=data.length?'partial':'unavailable';
+    }
+  }
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
   const notes=data.flatMap(d=>d.warnings);
   // These are single-provider paged results. An HTTP 200 error fragment
@@ -251,7 +266,8 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     let read=personalReads.get(key);
     if(!read){
       const controller=new AbortController();
-      read={controller,users:0,result:load(client,request,controller.signal)};
+      const shared={};
+      read={controller,users:0,shared,result:load(client,{...request,trace:shared},controller.signal)};
       personalReads.set(key,read);
     }
     read.users++;
@@ -263,6 +279,7 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       });
       return await Promise.race([read.result,aborted]);
     }finally{
+      if(request.trace&&!signal.aborted)Object.assign(request.trace,read.shared);
       signal.removeEventListener('abort',cancel);
       if(--read.users===0){
         if(personalReads.get(key)===read)personalReads.delete(key);

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Exercise the lazy optical renderer at its public boundary. No account or network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Exercise the real page and local library. Only remote media and failure cases are simulated.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {once} from 'node:events';

@@ -13,7 +13,7 @@ function drawEvents(){
   const rows=[];
   for(const row of list){
     const ok=row.recovered||['checked','recovered','lists'].includes(row.kind);
-    const platform=sources[row.source]??row.source;
+    const platform=(row.failedSources||[row.source]).map(k=>sources[k]??k).join('、');
     const when=new Date(row.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
     const action=[platform,actions[row.op]].filter(Boolean).join(' · ');
     const status=row.upstream||row.status>=400&&row.status;

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 // Run with node test/discover-browser.mjs. No production server or credentials.
 import {strict as assert} from 'node:assert';
 import {createRequire} from 'node:module';

@@ -1,3 +1,4 @@
+import './quiet.cjs';
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';

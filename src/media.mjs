@@ -36,12 +36,17 @@ export async function serveMedia(req,res,kind,track,context){
     if(trace)trace.info.stage='media';
     const stream=await dl.stream(track,req.headers.range,signal,retry,params.get('retryId'),trace);
     if(trace){
+      trace.started();
       const actual=dl.active(track).source;
       if(actual!==track.source)trace.info.actual=actual;
       const initial=!req.headers.range||/^bytes=0+-/.test(req.headers.range);
-      if(stream.status===416)trace.finish(416,'range');
-      else trace.finish(stream.status,actual!==track.source&&initial?'fallback':trace.info.upstream?'recovered':undefined);
+      if(stream.status===416)trace.info.kind='range';
+      else if(actual!==track.source&&initial)trace.info.kind='fallback';
+      else if(trace.info.upstream)trace.info.kind='recovered';
     }
-    return await relay(stream,res,req.method==='HEAD',false,signal);
+    return await relay(stream,res,req.method==='HEAD',false,signal,()=>{
+      dl.markFailure(track,trace?.ref,true);
+      trace?.finish(stream.status,'interrupted');
+    });
   }finally{pool[slot]--}
 }

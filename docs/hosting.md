@@ -84,6 +84,7 @@ node test/slow-playlists.mjs
 npm install
 npx playwright install chromium firefox webkit
 node test/packed-client.mjs
+# 所有浏览器回归默认静音，覆盖独立页面及后台换源播放器
 node test/browser.mjs
 node test/settings-browser.mjs
 node test/review-browser.mjs

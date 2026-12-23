@@ -2,7 +2,7 @@
   "name":"donson-music",
   "private":true,
   "type":"module",
-  "scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs","qa":"node --require ./test/quiet.cjs test/browser.mjs"},
+  "scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs","qa":"node test/browser.mjs"},
   "engines":{"node":">=22.16"},
   "devDependencies":{"playwright":"1.63.0","esbuild":"0.28.2"}
 }
