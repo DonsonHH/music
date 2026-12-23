@@ -68,6 +68,97 @@ test('album and playlist search isolate provider errors and cancellation stops q
 });
 
 const track={id:'s-one',source:'qq',remoteId:'1',artist:'Ada',title:'River',duration:152};
+test('temporary QQ failures retry once with the same profile, tier and range',async t=>{
+  const seen=[];
+  const client=await resolver(t,(p,res,path,req)=>{
+    seen.push([path,p.get('source'),p.get('quality'),req.headers.range]);
+    if(seen.length===1)return res.writeHead(502).end();
+    res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 0-3/8000'}).end('song');
+  },{quality:'lossless',fallback:false,retryTransient:true});
+  assert.equal(await (await client.stream(track,'bytes=0-3',signal)).text(),'song');
+  assert.deepEqual(seen,Array(2).fill(['download','qq','lossless','bytes=0-3']));
+  for(const code of [401,403,404,416,429,503]){
+    let requests=0;
+    const d=await resolver(t,(_,res)=>{requests++;res.writeHead(code,{'retry-after':'60'}).end()},{fallback:false,retryTransient:true});
+    if(code===416)assert.equal((await d.stream(track,'bytes=0-3',signal)).status,416);
+    else await assert.rejects(d.stream(track,'bytes=0-3',signal));
+    assert.equal(requests,1);
+  }
+});
+test('an established range must never splice in another recording or a changed file',async t=>{
+  let mode='start',searches=0;
+  const d=await resolver(t,(p,res,path,req)=>{
+    if(path==='search'){searches++;return res.end(song('kuwo'))}
+    if(p.get('source')==='qq'&&mode==='offline')return res.writeHead(404).end();
+    const prefix=req.headers.range==='bytes=0-3';
+    const range=mode==='shift'||prefix?'0-3':'30-33';
+    const total=mode==='resize'?9000:8000;
+    res.writeHead(206,{'content-type':mode==='format'?'audio/flac':'audio/mpeg','content-range':'bytes '+range+'/'+total}).end('song');
+  });
+  for(const value of ['offline','shift','resize','format']){
+    mode='start';
+    await (await d.stream(track,'bytes=0-3',signal,'manual',value)).text();
+    mode=value;
+    await assert.rejects(d.stream(track,'bytes=30-33',signal));
+    assert.equal(d.details(track).restart,true);
+    assert.equal(d.active(track).source,'qq');
+    assert.equal(searches,0);
+  }
+});
+test('QQ fallback matches exact multi-artist credits but never another edit, short cut or artist',async t=>{
+  let requests=0;
+  const client=await resolver(t,(p,res,path)=>{
+    if(path==='search'){
+      if(p.get('q')!=='River Ada Tim')return res.end('没有找到');
+      const card=(name,artist,id,duration)=>'<li class="song-card" data-source="kuwo" data-name="'+name+'" data-id="'+id+'" data-artist="'+artist+'" data-duration="'+duration+'"></li>';
+      return res.end(card('River (Live)','Tim、Ada','live',152)+card('River','Tim','solo',152)+card('River','Tim、Ada','edit',157)+card('River','Tim、Ada','full',153));
+    }
+    if(p.get('source')==='qq')return res.writeHead(404).end();
+    requests++;res.writeHead(200,{'content-type':'audio/mpeg'}).end(p.get('id'));
+  });
+  assert.equal(await (await client.stream({...track,artist:'Ada / Tim'},null,signal)).text(),'full');
+  assert.equal(requests,1);
+});
+test('a working exact substitute starts without waiting for an unrelated slow platform',async t=>{
+  const blocked=Promise.withResolvers(),seen=[];
+  const client=new MusicDL('http://localhost/music','',{socket:'fixture',priority:'auto',transport:async(_,u,init)=>{
+    const p=u.searchParams,source=p.get('sources')||p.get('source');
+    if(u.pathname.endsWith('/search')){
+      seen.push(source);
+      if(source==='kugou')return new Promise((_,reject)=>{
+        init.signal.addEventListener('abort',()=>{blocked.resolve();reject(init.signal.reason)},{once:true});
+      });
+      return new Response(source==='kuwo'?song('kuwo'):'没有找到');
+    }
+    return source==='qq'?new Response(null,{status:404}):new Response('alternative',{headers:{'content-type':'audio/mpeg'}});
+  }});
+  const response=await client.stream(track,undefined,AbortSignal.timeout(1700));
+  assert.equal(await response.text(),'alternative');assert.equal(client.active(track).source,'kuwo');
+  await Promise.race([blocked.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('search not cancelled')),350).unref())]);
+  assert.deepEqual(seen.sort(),['kugou','kuwo','netease']);
+});
+test('same-song playback on two devices keeps separate renditions and their own subsequent ranges',async t=>{
+  let available=false;
+  const client=await resolver(t,(p,res,path,req)=>{
+    if(path==='search')return res.end(song('kuwo'));
+    const qq=p.get('source')==='qq';
+    if(qq&&!available)return res.writeHead(404).end();
+    const from=req.headers.range==='bytes=0-1'?0:10;
+    res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes '+from+'-'+(from+1)+'/'+(qq?9000:8000)}).end(qq?'QQ':'KW');
+  });
+  const pool={get:()=>client,audio:0};
+  const site=createServer(async(req,res)=>{
+    const params=new URL(req.url,'http://localhost').searchParams;
+    try{await serveMedia(req,res,'audio',track,{personal:true,pool,params,signal})}
+    catch{res.writeHead(502).end()}
+  });
+  site.listen(0,'127.0.0.1');await once(site,'listening');
+  t.after(()=>{site.closeAllConnections();site.close()});
+  const get=async(take,range='0-1')=>(await fetch('http://127.0.0.1:'+site.address().port+'/?take='+take,{headers:{range:'bytes='+range}})).text();
+  assert.equal(await get('desktop'),'KW');available=true;
+  assert.equal(await get('phone'),'QQ');
+  assert.deepEqual(await Promise.all([get('desktop','10-11'),get('phone','10-11')]),['KW','QQ']);
+});
 test('an explicit source switch can recover while automatic repeats stay in cooldown',async t=>{
   const calls=[];
   let healthy=false;

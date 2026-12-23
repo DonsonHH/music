@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+import {matchQuery,sameCredits} from './variants.mjs';
 import {allowedTrack,sourceNames,previewSource} from './music-rules.mjs';
 import {mp3FrameDuration} from './files.mjs';
 
@@ -17,12 +19,10 @@ const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (_,e)
   const n = Number(e.slice(1).replace(/^x/i,'0x'));
   return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[e] ?? (n>=0 && n<=0x10ffff?String.fromCodePoint(n):'');
 });
-const normalized = s => s.normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
-const same = (a,b) => a.artist && !['','未知歌手','unknown'].includes(normalized(a.artist)) &&
-  normalized(a.title)===normalized(b.title) && normalized(a.artist)===normalized(b.artist) &&
+const same = (a,b) => sameCredits(a,b) &&
   a.source!==b.source && !b.preview && !previewSource(b.source) &&
   (!a.duration||!b.duration||Math.abs(a.duration-b.duration)<=3);
-const safeQuery = q => q && q.length<=100 && !/[:/\\]|www\.|[\x00-\x1f]/i.test(q);
+const safeQuery = q => q && q.length<=120 && !/[:/\\]|www\.|[\x00-\x1f]/i.test(q);
 
 export function attributes(tag){
   return Object.fromEntries(Array.from(tag.matchAll(/\s([\w-]+)=(["'])(.*?)\2/gs),m=>[m[1],decode(m[3])]));
@@ -167,6 +167,16 @@ function metadata(t){
 // stream is a sample. Only read positive evidence in the initial media block.
 // A byte count alone says nothing about duration for a variable bitrate stream.
 const mediaFacts=new WeakMap();
+function continuesFile(range,response,prior){
+  const span=response.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
+  if(response.status!==206||!span)return false;
+  const [first,last]=range.slice(6).split('-'),total=Number(span[3]);
+  const start=first?Number(first):Math.max(0,total-Number(last));
+  const type=(response.headers.get('content-type')||'').split(';')[0].toLowerCase();
+  return Number(span[1])===start&&Number(span[2])>=start&&Number(span[2])<total&&
+    (!first||!last||Number(span[2])<=Number(last))&&
+    (!prior.data.bytes||prior.data.bytes===total)&&(!prior.type||prior.type===type);
+}
 function measuredDuration(headers,bytes){
   const seconds=Number(headers.get('content-duration')||headers.get('x-content-duration'));
   if(Number.isFinite(seconds)&&seconds>0)return seconds;
@@ -334,11 +344,29 @@ export class MusicDL {
     return found.slice(0,60);
   }
   rank(t){return t.source===this.options.priority?0:1}
+  async *replacements(query,sources,signal){
+    const stop=new AbortController();
+    const searchSignal=AbortSignal.any([signal,stop.signal,AbortSignal.timeout(5500)]);
+    // The private transports already search one platform at a time per
+    // request. Consume completed responses while other platforms are busy.
+    const groups=this.options.socket?sources.map(source=>[source]):[sources];
+    const pending=new Map(groups.map(group=>[group[0],this.search(query,searchSignal,group)
+      .then(tracks=>({source:group[0],tracks}),()=>({source:group[0],tracks:[]}))]));
+    try{
+      while(pending.size){
+        const preferred=pending.get(this.options.priority);
+        const {source,tracks}=await (preferred||Promise.race(pending.values()));
+        signal.throwIfAborted();pending.delete(source);
+        if(tracks.length)yield tracks;
+      }
+    }finally{stop.abort()}
+  }
   details(t){
     const obs=this.observed.get(t.id);
     const current=this.active(t),requestedQuality=this.options.quality||'high';
     return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
-      preview:!!current.preview||previewSource(current.source),...(obs?.expires>Date.now()?obs.data:{})};
+      ...(this.failures.get(t.id)?.restartUntil>Date.now()?{restart:true}:{}),
+      preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{})};
   }
   observe(t,response){
     if(!response.ok)return;
@@ -349,13 +377,19 @@ export class MusicDL {
     if(this.observed.size>=128)this.observed.delete(this.observed.keys().next().value);
     const previous=this.observed.get(t.id),source=this.active(t).source;
     const prior=previous?.source===source&&previous.expires>Date.now()?previous.data:{};
-    this.observed.set(t.id,{source,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000});
+    const observation={source,type,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000};
+    this.observed.set(t.id,observation);
+    // The download policy checks the original id, never a playback attempt.
+    if(t.originalId&&source===t.source){
+      if(this.observed.size>=128)this.observed.delete(this.observed.keys().next().value);
+      this.observed.set(t.originalId,observation);
+    }
   }
   active(t){
     const hit=this.resolved.get(t.id);
     return hit?.expires>Date.now()?hit.track:t;
   }
-  failed(t){return (this.failures.get(t.id)||0)>Date.now()}
+  failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
   async lyrics(t,signal){
     const active=this.active(t);
     const r=await this.request('lyric',{...metadata(active),format:'line'},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
@@ -433,14 +467,15 @@ export class MusicDL {
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
     const switchSource=retry===true&&this.options.fallback!==false;
-    const job=this.resolveStream(t,range,limited,switchSource);
+    const continuation=!!range&&!/^bytes=0+-/.test(range)&&(!!t.originalId||this.observed.has(t.id));
+    const job=this.resolveStream(t,range,limited,switchSource,continuation);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
-    try{const response=await job;this.observe(t,response);return response}
+    try{const response=await job;this.failures.delete(t.id);this.observe(t,response);return response}
     catch(e){
       if(!signal.aborted){
         if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
-        this.failures.set(t.id,Date.now()+2000);
+        this.failures.set(t.id,{until:Date.now()+2000,restartUntil:continuation?Date.now()+30000:0});
       }
       throw e;
     }finally{
@@ -448,8 +483,10 @@ export class MusicDL {
       if(this.pending.get(t.id)===done)this.pending.delete(t.id);
     }
   }
-  async resolveStream(t,range,signal,retry){
+  async resolveStream(t,range,signal,retry,continuation){
     const current=this.active(t);
+    const prior=this.observed.get(t.id);
+    if(continuation&&(!prior||prior.expires<=Date.now()||prior.source!==current.source))throw Error('restart required');
     const attempt=async candidate=>{
       const firstByte=new AbortController();
       const limit=this.options.firstByteMs??(this.options.fallback===false?12500:7500);
@@ -461,9 +498,22 @@ export class MusicDL {
         // or a sample. Probe only the track being played, using this profile.
         if(candidate.requiresMembership&&this.options.short!==false&&
           !await this.canDownload(candidate,AbortSignal.any([signal,firstByte.signal])))return;
-        const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
-          AbortSignal.any([signal,firstByte.signal]),range?{range}:{},limit);
+        const budget=AbortSignal.any([signal,firstByte.signal]);
+        const open=()=>this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
+          budget,range?{range}:{},limit);
+        let response;
+        if(this.options.retryTransient&&candidate===current&&current.source==='qq'){
+          try{response=await open()}catch(e){
+            if(!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET'].includes(e.code||e.cause?.code))throw e;
+          }
+          if(!response||[502,503,504].includes(response.status)&&!response.headers.has('retry-after')){
+            await response?.body?.cancel();
+            await delay(240,undefined,{signal:budget});
+            response=await open();
+          }
+        }else response=await open();
         if(response.status===416)return response;
+        if(continuation&&!continuesFile(range,response,prior)){await response.body?.cancel();return}
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
           &&response.headers.get('content-length')!=='0'){
           const started=await startedAudio(response,candidate);
@@ -475,11 +525,13 @@ export class MusicDL {
         await response.body?.cancel();
       }catch(e){signal.throwIfAborted()}finally{clearTimeout(timer)}
     };
-    if(!retry){
+    if(!retry||continuation){
       const primary=await attempt(current);
       if(primary)return primary;
     }
-    if(this.options.fallback===false)throw Error('source unavailable');
+    // A byte offset belongs to one encoded file. To change providers the
+    // browser must open a fresh stream at byte zero and seek in seconds.
+    if(continuation||this.options.fallback===false)throw Error('source unavailable');
     const previous=this.resolved.get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
@@ -487,18 +539,21 @@ export class MusicDL {
     const pool=Object.hasOwn(sourceNames,priority)?[priority,...platforms]:platforms;
     const otherSources=[...new Set(pool)].filter(s=>s!==current.source&&s!==t.source&&
       (!previewSource(s)||this.options.short===false)).slice(0,4);
-    for(const query of [t.title+' '+t.artist,t.title]){
-      const alternatives=await this.search(query,signal,otherSources).catch(()=>{signal.throwIfAborted();return []});
-      const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))
-        .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
-      for(const alt of matches){
+    for(const query of new Set([matchQuery(t),t.title])){
+      if(!safeQuery(query))continue;
+      for await(const alternatives of this.replacements(query,otherSources,signal)){
+        const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))
+          .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
+        for(const alt of matches){
+          if(tried.size>=3)break;
+          tried.add(alt.id);
+          const res=await attempt(alt);
+          if(!res)continue;
+          if(this.resolved.size>=500)this.resolved.delete(this.resolved.keys().next().value);
+          this.resolved.set(t.id,{track:alt,expires:Date.now()+3600_000,tried:[...tried]});
+          return res;
+        }
         if(tried.size>=3)break;
-        tried.add(alt.id);
-        const res=await attempt(alt);
-        if(!res)continue;
-        if(this.resolved.size>=500)this.resolved.delete(this.resolved.keys().next().value);
-        this.resolved.set(t.id,{track:alt,expires:Date.now()+3600_000,tried:[...tried]});
-        return res;
       }
       if(tried.size>=3)break;
     }

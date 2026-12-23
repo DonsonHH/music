@@ -40,7 +40,7 @@ export function socketRequest(socketPath,url,init){
 
 export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberBroker,memberSource}){
   if(!ownerSocket&&new URL(upstream).port===new URL(ownerUpstream).port)throw Error('站主与访客必须使用独立音源');
-  function pool(base,cookie,socket){
+  function pool(base,cookie,socket,retryTransient=true){
     const clients=new Map();
     let coverSignatures=new CoverSignatures();
     function reset(){
@@ -56,7 +56,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
         const existing=clients.get(key);
         clients.delete(key);
         if(clients.size>=8)clients.delete(clients.keys().next().value);
-        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures});
+        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures,retryTransient});
         clients.set(key,client);
         return client;
       },
@@ -82,5 +82,5 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
     }
     return pool('http://127.0.0.1:37784/music','',{broker:memberBroker,id});
   }
-  return {guest:pool(upstream,'',null),owner:pool(ownerUpstream,ownerSession,ownerSocket),member};
+  return {guest:pool(upstream,'',null,false),owner:pool(ownerUpstream,ownerSession,ownerSocket),member};
 }

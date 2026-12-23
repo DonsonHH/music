@@ -9,6 +9,16 @@ const unknown=new Set(['','未知','未知歌手','未知艺术家','佚名','un
 const tolerance=4;
 const edition=/(?<![a-z0-9])(?:live|dj|remix|demo|acoustic|instrumental|karaoke|cover|bootleg|rework|mashup|spee?d[\s‐‑–—-]*up|slowed|nightcore)(?![a-z0-9])|现场|演唱会|混音|伴奏|纯音乐|翻唱|试唱|清唱|加速版|降速版|慢速版/g;
 
+// Automatic playback keeps title punctuation and meaningful symbols. Accept a
+// different ordering of the same credits without matching an unknown artist.
+export function sameCredits(a,b){
+  const credits=t=>[...new Set(fold(t.artist).split(separator).map(name=>name.trim().replace(/\s+/g,' ')))].sort();
+  const first=credits(a),second=credits(b);
+  if(first.length!==second.length||first.some((name,i)=>!name||unknown.has(compact(name))||name!==second[i]))return false;
+  const title=t=>fold(t.title).trim().replace(/\s+/g,' ');
+  return !!title(a)&&title(a)===title(b);
+}
+
 function recordingKey(track){
   const artists=[...new Set(fold(track.artist).split(separator).map(compact))].sort();
   const raw=fold(track.title),title=compact(raw);

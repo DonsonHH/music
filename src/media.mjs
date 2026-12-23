@@ -10,6 +10,11 @@ export async function serveMedia(req,res,kind,track,context){
   const {root,library,personal,pool,params,signal,json}=context;
   const file=track.file&&join(track.source==='studio'?join(root,'starter','audio'):join(library.folder,'files'),track.file);
   const dl=pool.get(params);
+  // Keep the chosen rendition with this play, including its Range requests
+  // and lyrics. A later play or another tab may try the original source again.
+  const take=personal&&params.get('take');
+  if(take&&!file&&kind!=='cover'&&/^[a-zA-Z0-9_-]{1,40}$/.test(take))
+    track={...track,originalId:track.id,id:track.id+'@'+take};
   if(kind==='active'){
     if(!file)return json(res,dl.details(track));
     return json(res,{source:track.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
