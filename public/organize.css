@@ -32,7 +32,8 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 #queue .queueRows::before,#queue .queueRows::after{content:"";display:block;height:var(--queue-before,0px)}
 #queue .queueRows::after{height:var(--queue-after,0px)}
 #queue:has(.insetSearch:not([hidden])){height:var(--find-height,auto)}
-#queue .queueRows .track{content-visibility:auto;contain-intrinsic-size:60px}
+/* The window already bounds the row count. Let every mounted row paint so
+   a focus change cannot hide the hit target between pointerdown and click. */
 #queue .track{min-width:0;gap:2px;padding:5px 3px 5px 7px;height:60px;border-radius:var(--r-md)}
 #queue .track.current{background:var(--frost),var(--chip);box-shadow:var(--edgeLight),var(--tile-rim)}
 #queue .track time{font-size:12px;width:36px;margin-right:4px}
@@ -313,7 +314,7 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 /* Protect type even on software compositors which report support for
    backdrop-filter but render only the unblurred translucent layer. */
 body.light{--float:#fbfafff4;--modal:#fcfbfffa;--chrome:linear-gradient(120deg,#ffffff80,transparent 55%),#faf9fff6}
-@supports (-moz-appearance:none){
+@supports (-moz-appearance:none) or ((-webkit-backdrop-filter:blur(1px)) and (not (font:-apple-system-body))){
   body{--float:#242233f9;--modal:#1f1e2dfa;--chrome:linear-gradient(140deg,#ffffff0c,transparent),#191925f9}
   body.light{--float:#fbfafffc;--modal:#fcfbfffd;--chrome:linear-gradient(135deg,#fff9,transparent),#faf9fffb}
 }
