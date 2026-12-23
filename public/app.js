@@ -50,7 +50,10 @@ let loop=0,random=false,verses=[],activeLine=-1,scrollUntil=0,noticeTimer,playKe
 let playNext=[];
 let trail=[{view:'home',top:0}],at=0;
 function read(key,def){try{return JSON.parse(localStorage.getItem('dm.'+key))??def}catch{return def}}
-function save(key,value){try{localStorage.setItem('dm.'+key,JSON.stringify(value))}catch{}}
+function save(key,value){try{localStorage.setItem('dm.'+key,JSON.stringify(value));return true}catch{return false}}
+function saveGuest(key,value){
+  if(!save(key,value))throw Error('浏览器无法保存，请检查网站存储权限和可用空间');
+}
 function toast(text,confirmed=false){
   const notice=$('notice');
   notice.textContent=text;setSurface(notice,true);clearTimeout(noticeTimer);
@@ -612,6 +615,7 @@ audio.onloadeddata=()=>{
 };
 audio.onseeked=finishSeek;
 audio.onplay=audio.onpause=()=>{controlButtons();syncTrackStates();document.body.classList.toggle('playing',!audio.paused)};
+let guestHistoryWarning=false;
 audio.onplaying=()=>{
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
@@ -621,7 +625,11 @@ audio.onplaying=()=>{
       lastReported=t.id;
       request('history',{id:t.id}).catch(()=>{if(lastReported===t.id)lastReported=''});
     }
-  }else save('history',historyIds);
+  }else{
+    const stored=save('history',historyIds);
+    if(!stored&&!guestHistoryWarning)toast('最近播放无法保存，新的记录仅在本页保留');
+    guestHistoryWarning=!stored;
+  }
   if(view==='history')syncPersonalRows(historyIds);
   loadDetails();
   if(prefs.dockLyrics&&$('stage').hidden&&!lyricSource)loadLyrics();
@@ -845,8 +853,9 @@ async function like(id){
       if(view==='library')syncPersonalRows(library.map(t=>t.id).reverse());
     }
   }
-  likes=likes.filter(x=>x!==id);if(yes)likes.unshift(id);
-  if(!owner)save('likes',likes);
+  const next=likes.filter(x=>x!==id);if(yes)next.unshift(id);
+  if(!owner)saveGuest('likes',next);
+  likes=next;
   const label=yes?'取消喜欢':'喜欢';
   for(const el of document.querySelectorAll('[data-do="like:'+CSS.escape(id)+'"]')){
     el.classList.toggle('liked',yes);el.title=label;el.setAttribute('aria-label',label);
@@ -856,16 +865,41 @@ async function like(id){
   if(view==='likes')syncPersonalRows(likes);
   toast(yes?'已添加到我喜欢的':'已取消喜欢');
 }
+function saveGuestLists(next){
+  saveGuest('lists',next);
+  lists=next;pruneListHistory();shell();render();
+}
 async function updateList(data){
-  if(owner){await request('lists',data);await refresh()}
-  else{
-    if(data.name&&data.id)lists.find(l=>l.id===data.id).name=data.name;
-    else if(data.name)lists.push({id:'p-'+crypto.randomUUID(),name:data.name,ids:[]});
-    else if(!data.track)lists=lists.filter(l=>l.id!==data.id);
-    else{const l=lists.find(l=>l.id===data.id);l.ids=l.ids.filter(x=>x!==data.track);if(!data.remove)l.ids.push(data.track)}
-    save('lists',lists);pruneListHistory();shell();render();
+  const panel=modal.firstElementChild;
+  const active=()=>!leaving&&isShown(modal)&&panel&&modal.contains(panel);
+  const index=data.track?visible.findIndex(t=>t.id===data.track):-1;
+  const neighbors=index<0?[]:[visible[index+1]?.id,visible[index-1]?.id].filter(Boolean);
+  let committed=false;
+  try{
+    if(owner){
+      await request('lists',data);committed=true;
+      if(!leaving)await refresh();
+    }else if(!data.id)saveGuestLists([...lists,{id:'p-'+crypto.randomUUID(),name:data.name,ids:[]}]);
+    else if(!data.name&&!data.track)saveGuestLists(lists.filter(l=>l.id!==data.id));
+    else saveGuestLists(lists.map(l=>{
+      if(l.id!==data.id)return l;
+      if(data.name)return {...l,name:data.name};
+      return {...l,ids:l.ids.filter(x=>x!==data.track)};
+    }));
+  }catch(error){
+    if(!active())return false;
+    if(committed){hideDialog();toast('歌单已更新，刷新页面后查看');return false}
+    if(modal.querySelector('form'))throw error;
+    formError(modal.querySelector('.songChoices')||modal,error.message);return false;
   }
+  if(!active())return false;
   modal.close();
+  if(index>=0&&view===data.id){
+    const neighbor=neighbors.map(key=>$('content').querySelector('.track:not([hidden]) [data-do="more:'+CSS.escape(key)+'"]')).find(Boolean);
+    const target=neighbor||$('content').querySelector('.localSearch:not([hidden]) input,[data-do=fillList]');
+    target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});
+  }
+  return true;
 }
 function listEditor(list,track){
   const form=`<form id="newList"><label>歌单名<input autofocus required maxlength="48" name="name" placeholder="输入歌单名" value="${esc(list?.name)}"></label><button type="submit" class="pill primary">${list?'保存':track?'创建并添加':'创建'}</button></form>`;
@@ -911,7 +945,7 @@ async function submit(e){
       const {track,list:id}=f.dataset,name=fields.name.trim();
       if(!name)throw Error('请填写歌单名');
       if(track)return await fileInList(track,undefined,name);
-      await updateList({id,name});
+      if(!await updateList({id,name}))return;
       if(id)return toast('歌单已重命名');
       toast('歌单已创建');
     }
@@ -966,8 +1000,16 @@ async function action(code){
   }
   case 'clearHistory':confirmRemoval('清空最近播放？','将清空最近播放的 '+historyIds.length+' 条记录，音乐库和歌单会保留。','confirmClear','确认清空');break;
   case 'confirmClear':{
-    if(owner)await request('history',{action:'clear'});else save('history',[]);
-    historyIds=[];lastReported='';closePanels();render();break;
+    const panel=modal.firstElementChild;
+    try{if(owner)await request('history',{action:'clear'});else saveGuest('history',[])}
+    catch(error){
+      if(isShown(modal)&&modal.contains(panel))formError(modal,error.message);
+      break;
+    }
+    if(leaving)break;
+    historyIds=[];lastReported='';guestHistoryWarning=false;
+    if(isShown(modal)&&modal.contains(panel))hideDialog();
+    if(view==='history')render();break;
   }
   case 'tier':if(Object.hasOwn(qualityLabels,id)){selectQuality(id)}break;
   case 'refreshAccounts':await refreshAccounts(true);break;
@@ -1035,7 +1077,7 @@ async function action(code){
     break;
   }
   case 'confirmList':if(view===id&&lists.some(l=>l.id===id)){
-    await updateList({id,remove:true});if(view===id)go('library');
+    if(await updateList({id,remove:true})&&view===id)go('library');
   }break;
   case 'addTo':playlistPicker(id);break;
   case 'put':await fileInList(extra,id);break;

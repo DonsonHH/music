@@ -88,6 +88,7 @@ function queueState(){
 }
 function hideQueue(focus=false,immediate=false){
   if(!isShown(queuePanel)&&!immediate)return;
+  queueSize.disconnect();
   if(focus)queueTrigger()?.focus({preventScroll:true});
   setSurface(queuePanel,false,()=>{
     queuePanel.replaceChildren();queuePanel.style.removeProperty('--find-height');queueMatches=[];
@@ -105,7 +106,8 @@ function showQueue(){
     '<div class="queueModes">'+btn('queueShuffle','随机播放','shuffle',17)+
     '<button data-do="queueLoop"></button><button data-do="locateCurrent">'+icon('locate',16)+'当前</button></div>'+
     '<label class="insetSearch" hidden>'+icon('search',17)+'<input type="search" id="queueFind" aria-label="搜索队列" placeholder="搜歌名、歌手或专辑" autocomplete="off">'+btn('resetQueueFind','结束搜索','close',16)+'</label></div>'+
-    '<div class="queueRows" tabindex="-1"></div><div class="queueUndo" role="status" hidden></div>';
+    '<div class="queueRows" tabindex="-1"></div><div class="queueUndo" role="status" hidden>'+
+    '<span></span><button class="link" data-do="undoQueue">撤销</button></div>';
   $('queueFind').oninput=filterQueue;
   const container=panel.querySelector('.queueRows');
   container.onscroll=()=>{
@@ -114,6 +116,7 @@ function showQueue(){
     ensureQueueRows(top);
   };
   renderQueue(true);
+  queueSize.observe(container);
   const trigger=queueTrigger(),box=panel.getBoundingClientRect(),r=trigger?.getBoundingClientRect();
   if(r)panel.style.transformOrigin=Math.min(box.width-16,Math.max(16,r.x+r.width/2-box.x))+'px bottom';
   (panel.querySelector('.current .rowPlay')||panel.querySelector('[data-do=close]')).focus({preventScroll:true});
@@ -140,7 +143,7 @@ function findInQueue(open){
     input.focus({preventScroll:true});return;
   }
   queuePanel.querySelector('[data-do=findQueue]').setAttribute('aria-pressed','false');
-  input.value='';renderQueue(true);positionCurrent(true);
+  input.value='';renderQueue(true,{locate:true});positionCurrent(true);
   queuePanel.style.removeProperty('--find-height');
 }
 function showUndo(){
@@ -148,12 +151,19 @@ function showUndo(){
   if(!tray)return;
   const t=removedSong&&get(removedSong.id);
   tray.hidden=!t;
-  tray.innerHTML=t?'<span>已移除「'+esc(t.title)+'」</span><button class="link" data-do="undoQueue">撤销</button>':'';
+  const note=tray.firstElementChild,message=t?'已移除「'+t.title+'」':'';
+  if(note.textContent!==message)note.textContent=message;
 }
 // Only mount a small window for long queues. The two spacers in organize.css
 // retain a full scrollbar. Search, undo and keyboard jumps use the whole list.
 const queueLimit=192,queueStep=60;
 let queueMatches=[],queueStart=0;
+const queueSize=new ResizeObserver(records=>{
+  const container=records[0].target,row=document.activeElement.closest('.track');
+  if(!row||!container.contains(row)||!isShown(queuePanel))return;
+  const top=row.offsetTop-container.scrollTop;
+  if(top>=0&&top+row.offsetHeight>container.clientHeight)row.scrollIntoView({block:'nearest'});
+});
 function ensureQueueRows(index){
   if(queueMatches.length<=queueLimit)return;
   const before=index<queueStart+24&&queueStart>0;
@@ -204,12 +214,16 @@ function paintQueue(container,index){
   if(pending)pending.classList.add('isNext');
   for(const button of container.querySelectorAll('[data-do^="dequeue:"]'))button.disabled=queue.length<=1;
 }
-function renderQueue(follow=false,{reset=false,restore}={}){
+function renderQueue(follow=false,{reset=false,restore,locate=false}={}){
   if(!isShown(queuePanel))return;
   const container=queuePanel.querySelector('.queueRows');
   if(!container)return;
   const y=reset?0:container.scrollTop,old=document.activeElement,focus=container.contains(old);
-  const id=focus?old.closest('.track')?.dataset.track:null;
+  const row=focus&&old.closest('.track'),id=row?.dataset?.track;
+  const inView=row&&row.offsetTop+row.offsetHeight>y&&row.offsetTop<y+container.clientHeight;
+  // The listener may be browsing thousands of rows away or undoing an
+  // edit when a track ends. Only "current" deliberately moves that window.
+  if(!locate&&queuePanel.contains(old))follow=false;
   const query=lookupText($('queueFind').value),entries=songs(queue);
   queueMatches=query?entries.filter(t=>matchesSong(t,query)):entries;
   const target=restore||(follow?current?.id:null);
@@ -219,7 +233,9 @@ function renderQueue(follow=false,{reset=false,restore}={}){
   for(const button of queuePanel.querySelectorAll('[data-do=queueShuffle],[data-do=queueLoop],[data-do=locateCurrent],[data-do=findQueue]'))button.disabled=!entries.length;
   queueState();showUndo();
   if(follow)positionCurrent();else container.scrollTop=y;
-  if(focus){
+  if(id&&!locate&&!inView){
+    container.focus({preventScroll:true});
+  }else if(id&&!locate){
     const kept=id&&container.querySelector('[data-track="'+CSS.escape(id)+'"]:not([hidden])');
     if(!old.isConnected||old.closest('[hidden]')){
       const sameAction=old.dataset.do&&kept?.querySelector('[data-do="'+CSS.escape(old.dataset.do)+'"]:enabled');
@@ -245,6 +261,8 @@ function removeFromQueue(id){
   const active=current?.id===id,next=active&&adjacent(1);
   const index=queue.indexOf(id);
   removedSong={id,index,after:queue[index+1],requested:playNext.indexOf(id),when:current?.id};
+  showUndo();
+  queuePanel.querySelector('[data-do=undoQueue]')?.focus({preventScroll:true});
   queue.splice(index,1);playNext=playNext.filter(x=>x!==id&&x!==next);
   if(active){
     if(!audio.paused&&wantPlayback)play(next);
@@ -254,7 +272,6 @@ function removeFromQueue(id){
       if(!$('stage').hidden&&current)loadLyrics();
     }
   }else renderQueue();
-  queuePanel.querySelector('[data-do=undoQueue]')?.focus({preventScroll:true});
 }
 function undoQueueRemoval(){
   if(!removedSong)return;
@@ -286,9 +303,12 @@ queuePanel.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.stopPropagation();return}
   if(e.key==='/'){e.preventDefault();e.stopPropagation();findInQueue(true);return}
   if(!['Home','End','ArrowDown','ArrowUp'].includes(e.key))return;
-  const id=e.target.closest('.track')?.dataset.track;
-  const i=queueMatches.findIndex(t=>t.id===id),last=queueMatches.length-1;
-  const n=e.key==='Home'?0:e.key==='End'?last:Math.max(0,Math.min(last,i+(e.key==='ArrowUp'?-1:1)));
+  const row=e.target.closest('.track'),pane=queuePanel.querySelector('.queueRows');
+  const i=row?queueMatches.findIndex(t=>t.id===row.dataset.track):-1,last=queueMatches.length-1;
+  const offset=row?row.offsetTop-pane.scrollTop:-queueStep;
+  const outside=offset<=-queueStep||offset>=pane.clientHeight;
+  const next=outside?Math.ceil(pane.scrollTop/queueStep):i+(e.key==='ArrowUp'?-1:1);
+  const n=e.key==='Home'?0:e.key==='End'?last:Math.max(0,Math.min(last,next));
   if(!queueMatches[n])return;
   e.preventDefault();ensureQueueRows(n);
   const button=queuePanel.querySelector('[data-track="'+CSS.escape(queueMatches[n].id)+'"] .rowPlay');
@@ -415,9 +435,9 @@ async function commitPlaylist(panel,list,ids,name){
       committed=true;
       if(!leaving)await refresh();
     }else{
-      if(list)list.ids=[...new Set([...list.ids,...ids])];
-      else lists.push({id:'p-'+crypto.randomUUID(),name,ids});
-      save('lists',lists);shell();render();
+      const next=list?lists.map(l=>l.id===list.id?{...l,ids:[...new Set([...l.ids,...ids])]}:l)
+        :[...lists,{id:'p-'+crypto.randomUUID(),name,ids}];
+      saveGuestLists(next);
     }
     if(!active())return;
     const action=picking?'fillList':'more:'+ids[0];
