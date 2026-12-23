@@ -40,6 +40,14 @@ async function check(width,mode){
   try{
     await page.goto(base,{waitUntil:'domcontentloaded',timeout:65000});await page.waitForSelector('main .hero');
     if(mode==='full'&&width>=1100){
+      // The small optical script can preload. A visitor who only reads or
+      // retries the library must not create a GPU worker on each navigation.
+      await wait(()=>!!window.dmLens);
+      await page.evaluate(()=>new Promise(resolve=>{
+        const idle=cb=>window.requestIdleCallback?requestIdleCallback(cb,{timeout:1300}):setTimeout(cb,100);
+        idle(()=>idle(resolve));
+      }));
+      assert.equal(await page.locator('#lensLayer').count(),0,'defer the optical worker until a control needs it');
       const play=page.locator('.mainPlay'),rect=await play.boundingBox();
       await play.hover();
       await page.waitForFunction(before=>{

@@ -567,7 +567,12 @@ try{
         await page.screenshot({path:join(output,engine+'-'+width+'-'+id+'.png'),animations:'disabled'});
       };
       try{
-        await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForSelector(guest?'.hero':'#browseHome');
+        const response=await page.goto(url,{waitUntil:'commit'});
+        assert(response?.ok());
+        // Verify the actual document and ready UI. WebKit occasionally loses
+        // the navigation event even after painting a fully interactive home.
+        await page.waitForFunction(()=>document.readyState!=='loading');
+        await page.waitForSelector(guest?'.hero':'#browseHome');
         const audio=page.locator('audio');
         assert.equal(await audio.evaluate(a=>{a.volume=1;return a.volume}),0);
         await test({page,width,height,click,go,audio,shot});

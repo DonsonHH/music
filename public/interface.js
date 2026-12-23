@@ -104,7 +104,7 @@ rail.addEventListener('change',e=>{
 const lowGlass=matchMedia('(prefers-reduced-transparency:reduce),(forced-colors:active)');
 const finePointer=matchMedia('(hover:hover) and (pointer:fine)');
 const effectsAllowed=()=>!lensFailed&&canAnimate()&&!lowGlass.matches&&!navigator.connection?.saveData;
-let lensFailed=false,lensLoading=false,lensIdle=0,lightFrame=0;
+let lensFailed=false,lensLoading=false,lensUsed=false,lensIdle=0,lightFrame=0;
 const awaitingLens=new Map();
 function lensUnavailable(){
   lensFailed=true;lensLoading=false;syncEffects();
@@ -123,7 +123,8 @@ function requestLens(){
     lensLoading=false;
     if(!window.dmLens)return lensUnavailable();
     if(effectsAllowed()){
-      window.dmLens.warm();
+      // Preload just the script on idle. Starting an OffscreenCanvas worker
+      // as the page is being reloaded can crash Firefox on a rapid retry.
       for(const [el,kind] of awaitingLens)if(el.isConnected)window.dmLens.track(el,kind,true);
     }
     awaitingLens.clear();
@@ -139,6 +140,7 @@ function trackLens(el,kind,active){
     return;
   }
   if(!effectsAllowed()||!el.isConnected||el.closest('dialog'))return;
+  lensUsed=true;
   if(window.dmLens)return window.dmLens.track(el,kind,true);
   if(awaitingLens.size>=6)awaitingLens.delete(awaitingLens.keys().next().value);
   awaitingLens.set(el,kind);requestLens();
@@ -157,7 +159,8 @@ function syncEffects(){
     const idle=()=>{
       lensIdle=0;
       if(!effectsAllowed())return;
-      if(window.dmLens)window.dmLens.warm();else requestLens();
+      if(!window.dmLens)requestLens();
+      else if(lensUsed)window.dmLens.warm();
     };
     lensIdle=window.requestIdleCallback?requestIdleCallback(idle,{timeout:2200}):setTimeout(idle,280);
   }
