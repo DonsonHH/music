@@ -3,6 +3,11 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const closing=new Map(),surfaceSprings=new WeakMap();
 const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
+let keyboardSurface=false;
+document.addEventListener('keydown',e=>{
+  if(['Enter','Escape',' '].includes(e.key))keyboardSurface=true;
+},true);
+document.addEventListener('pointerdown',()=>{keyboardSurface=false},true);
 
 function completeExits(){
   for(const {finish} of [...closing.values()])finish();
@@ -25,12 +30,14 @@ function surfaceScale(el,open){
 }
 function setSurface(el,open,onClosed,immediate=false){
   if(!el)return;
+  const fast=keyboardSurface&&(el===modal||el.id==='queue');
+  if(fast)immediate=true;
   const pending=closing.get(el);
   if(open){
     const enter=!isShown(el);
     pending?.cancel();
     el.inert=false;
-    el.classList.toggle('instant',!canAnimate());
+    el.classList.toggle('instant',fast||!canAnimate());
     if(el===modal){if(!el.open)el.showModal()}
     else el.hidden=false;
     if(enter&&!immediate)surfaceScale(el,true);
@@ -46,7 +53,7 @@ function setSurface(el,open,onClosed,immediate=false){
   function finish(){
     if(closing.get(el)?.finish!==finish)return;
     surfaceSprings.get(el)?.stop();surfaceSprings.delete(el);el.style.removeProperty('scale');
-    if(el===modal)el.close();else el.hidden=true;
+    if(el===modal){resetSheetDrag();el.close()}else el.hidden=true;
     cancel();el.inert=false;
     onClosed?.();
   }

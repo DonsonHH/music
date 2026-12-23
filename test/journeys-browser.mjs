@@ -43,6 +43,172 @@ const provider=await serve(createServer((req,res)=>{
 }));
 const url=await serve(buildServer({username:'listener',password,folder:root,ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+  async longQueue({page,click,audio}){
+    // Keep the huge fixture in this one browser context. Never touch the user's queue.
+    await page.route('**/api/library',async route=>{
+      const response=await route.fetch(),data=await response.json();
+      data.tracks=Array.from({length:3000},(_,i)=>({...data.tracks[0],id:'s-'+i,title:'歌 · '+(i+1)}));
+      data.recent=[];data.lists=[];
+      assert(data.owner);await route.fulfill({status:200,json:data});
+    });
+    await page.reload();await page.waitForSelector('#browseHome');
+    await click('#tools [data-do=queue]');
+    const rows=page.locator('#queue .queueRows'),active=()=>page.evaluate(()=>document.activeElement.closest('[data-track]')?.dataset.track);
+    assert.match(await page.locator('#queueTotal').innerText(),/3000/);
+    assert(await rows.locator('.track').count()<=200,'opening a long queue must not construct thousands of rows');
+    await page.keyboard.press('End');assert.equal(await active(),'s-2999');
+    await page.keyboard.press('ArrowUp');assert.equal(await active(),'s-2998');
+    await page.keyboard.press('Home');assert.equal(await active(),'s-0');
+    await rows.evaluate(el=>{el.scrollTop=el.scrollHeight/2});
+    await rows.locator('[data-track=s-1500]').waitFor({state:'attached'});
+    const offset=await rows.evaluate(el=>el.querySelector('[data-track=s-1500]').getBoundingClientRect().top-el.getBoundingClientRect().top);
+    assert(Math.abs(offset)<65,'virtual rows line up with the scrollbar');
+    await click('#queue [data-do="dequeue:s-1501"]');
+    await page.keyboard.press('Escape');await click('#tools [data-do=queue]');
+    await click('#queue [data-do=undoQueue]');assert.equal(await active(),'s-1501');
+    await click('#queue [data-do=findQueue]');await page.locator('#queueFind').fill('3000');
+    assert.equal(await rows.locator('.track:visible').count(),1);
+    await click('#queue [data-do="prioritize:s-2999"]');
+    assert.equal(await rows.locator('.isNext').getAttribute('data-track'),'s-2999');
+    await click('#queue [data-do=locateCurrent]');assert.equal(await active(),'s-0');
+    await page.keyboard.press('Escape');assert.equal(await audio.getAttribute('src'),null);
+  },
+  async retrySave({page,go,click}){
+    await go('p-4');await click('main [data-do=fillList]');
+    await click('dialog [data-pick=s-81]');
+    const submit=page.locator('#addSongs [type=submit]');
+    let attempts=0;
+    await page.route('**/api/batch',async route=>{
+      attempts++;
+      if(attempts===1)return route.fulfill({status:503,json:{error:'稍后再试'}});
+      return route.fulfill({status:200,json:{ok:true}});
+    });
+    await submit.click();await page.locator('dialog [role=alert]').waitFor();
+    assert.equal(await page.locator('[data-pick=s-81]').getAttribute('aria-pressed'),'true');
+    await page.route('**/api/library',route=>route.fulfill({status:502,json:{error:'暂不可用'}}));
+    await submit.click();await page.locator('dialog').waitFor({state:'hidden'});
+    assert.match(await page.locator('#notice').textContent(),/已.*刷新/);
+    assert.equal(attempts,2,'never repeat a successful import when its refresh failed');
+  },
+  async sheetGesture({page,go,click,width,audio,shot}){
+    await go('p-0');const opener=page.locator('main [data-do="more:s-1"]');
+    await opener.press('Enter');
+    const sheet=page.locator('dialog[open]');
+    await sheet.waitFor();
+    assert(await sheet.evaluate(el=>!el.getAnimations().length&&(!el.style.scale||el.style.scale==='1')),'keyboard activation does not wait for a sheet animation');
+    await page.keyboard.press('Escape');await sheet.waitFor({state:'hidden'});
+    await opener.click();await sheet.waitFor();
+    if(width>560){await click('dialog [data-do=close]');return}
+    const grip=sheet.locator('[data-dismiss-sheet]');
+    await grip.waitFor();
+    await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.getAnimations().length&&!d.style.scale});
+    const drag=async n=>{
+      const box=await grip.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+      await page.mouse.move(x,y);await page.mouse.down();
+      await page.mouse.move(x,y+n,{steps:6});
+      return {x,y};
+    };
+    const {x,y}=await drag(25);await page.mouse.move(x,y+4);await page.mouse.up();
+    assert(await sheet.isVisible());
+    await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.style.translate||d.style.translate==='none'});
+    await drag(124);
+    assert(await sheet.evaluate(d=>parseFloat(d.style.translate.split(' ')[1])>100),'handle is tracking the second drag');
+    assert.equal(await page.evaluate(()=>String(getSelection())),'');
+    await shot('sheet-drag');await page.mouse.up();
+    await sheet.waitFor({state:'hidden'});
+    assert.equal(await audio.getAttribute('src'),null);
+    if(engine==='chromium'){
+      const cdp=await page.context().newCDPSession(page);
+      const swipe=async (steps,end)=>{
+        const b=await grip.boundingBox();
+        const touch=(type,dy)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:dy==null?[]:[
+          {x:b.x+b.width/2,y:b.y+b.height/2+dy,radiusX:3,radiusY:3,force:.65,id:1}
+        ]});
+        await touch('touchStart',0);
+        for(const y of steps)await touch('touchMove',y);
+        await touch(end);
+      };
+      await opener.tap();await grip.waitFor();
+      await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.getAnimations().length&&!d.style.scale});
+      await swipe([10,45,88,106],'touchCancel');
+      await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.getAnimations().length&&!d.style.translate});
+      assert(await sheet.isVisible());
+      await swipe([12,38,62,95,144],'touchEnd');
+      await sheet.waitFor({state:'hidden'});
+      // A native fling must not swallow the next real tap after a drag.
+      await opener.tap();await sheet.waitFor();await cdp.detach();
+      await click('dialog [data-do=close]');await sheet.waitFor({state:'hidden'});
+    }
+    await opener.click();await click('dialog [data-do="addTo:s-1"]');
+    await page.locator('#findList').fill('夜晚');assert(await sheet.isVisible());
+    await click('dialog [data-do=close]');await sheet.waitFor({state:'hidden'});
+  },
+  async removeListAndBack({page,go,click}){
+    const r=await page.request.post(url+'/api/lists',{headers:{origin:url,'x-donson':'1'},data:{name:'准备删除的歌单'}});
+    assert(r.ok());await page.reload();await page.waitForSelector('#browseHome');
+    const lib=await (await page.request.get(url+'/api/library')).json();
+    const list=lib.lists.at(-1);
+    await go('likes');await go(list.id);
+    await click('main [data-do=deleteList]');await click('dialog [data-do^="confirmList:"]');
+    await page.getByRole('heading',{name:'音乐库',exact:true}).waitFor();
+    await click('[data-do=back]');
+    assert.equal(await page.locator('main h1').innerText(),'我喜欢的');
+    assert(!await page.locator('[data-view="'+list.id+'"]').count());
+    assert.equal(await page.locator('main .track').count(),2);
+  },
+  async queueBoundary({page,go,click,audio}){
+    await go('p-0');
+    await click('main [data-do="more:s-1"]');await click('dialog [data-do="enqueue:s-1"]');
+    await page.route('**/api/explore?*',async route=>{
+      const p=new URL(route.request().url()).searchParams;
+      if(p.get('op')==='match')return route.fulfill({json:{tracks:[{id:'s-1',source:'kuwo',title:'海风经过的街道',artist:'夏野乐队',duration:81,cover:'/art/tide.webp'}]}});
+      await route.continue();
+    });
+    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
+    await click('#sourcePicker [data-choice=s-1]');
+    await click('#tools [data-do=queue]');
+    assert.equal(await page.locator('#queue .current.isNext').count(),0,'replacing the active track must not queue it as next');
+    await click('#queue .current [data-do^="dequeue:"]');
+    assert.equal(await page.locator('#queue .current').count(),1);
+    assert.equal(await page.locator('#queue [data-track=s-1]').count(),0);
+    assert.equal(await audio.getAttribute('src'),null);
+  },
+  async queueFocus({page,go,click,shot}){
+    await go('p-0');await click('main [data-play=s-0]');
+    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);await click('.mainPlay');
+    await click('#tools [data-do=queue]');await click('#queue [data-do="dequeue:s-75"]');
+    await page.keyboard.press('Escape');await click('#tools [data-do=queue]');await click('#queue [data-do=undoQueue]');
+    const visibleFocus=()=>page.evaluate(()=>{
+      const el=document.activeElement,b=el.getBoundingClientRect(),p=document.querySelector('#queue .queueRows').getBoundingClientRect();
+      return !!el.closest('#queue')&&b.top>=p.top-1&&b.bottom<=p.bottom+1;
+    });
+    assert(await visibleFocus(),'undo brings a removed song back into view');
+    await shot('undo');
+    await click('#queue [data-do=locateCurrent]');
+    await page.locator('#queue [data-do="dequeue:s-2"]').focus();
+    const count=await page.evaluate(async()=>{
+      let n=0;const watch=new MutationObserver(records=>{for(const r of records)n+=r.removedNodes.length});
+      watch.observe(document.querySelector('#queue .queueRows'),{childList:true});
+      document.querySelector('#queue [data-jump=s-1]').click();
+      await Promise.resolve();watch.disconnect();return n;
+    });
+    assert(count<=3,'advancing should not move all the unmodified queue rows');
+    assert(await page.locator('#queue [data-do="dequeue:s-2"]').evaluate(b=>b===document.activeElement),'a focused action must not turn into play');
+  },
+  async selectionScope({page,click}){
+    const list=Array.from({length:155},(_,i)=>({id:'s-group'+i,title:'山海 '+i,artist:'听风',source:'qq',duration:150,cover:'/art/tide.webp'}));
+    await page.route('**/api/explore?*',r=>r.fulfill({json:{tracks:list,items:[],warnings:[],more:false}}));
+    await page.fill('#query','山海专场');await page.press('#query','Enter');
+    await click('[data-do="browse:select"]');
+    assert.equal(await page.locator('[data-track-select]').count(),100);
+    await click('[data-do="browse:all"]');
+    assert.match(await page.locator('.browseSelected').innerText(),/已选 100 首/);
+    await click('[data-do="browse:more"]');
+    assert.equal(await page.locator('[data-track-select]').count(),155);
+    assert.equal(await page.locator('[data-track-select]:checked').count(),100);
+    await click('[data-do="browse:all"]');
+    assert.equal(await page.locator('[data-track-select]:checked').count(),155);
+  },
   async visitorBack({page,click,audio}){
     for(const query of ['海岸','晨光']){
       await page.fill('#query',query);await page.press('#query','Enter');

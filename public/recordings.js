@@ -222,7 +222,7 @@ function switchRecording(state,id){
   transferLyrics(from,id);
   if(idle){
     const intent=requestedLyrics;
-    queue=replaceRecording(from,id);stopMedia();current=get(id);lockedRecording=id;
+    queue=replaceRecording(from,id);syncNext(id);stopMedia();current=get(id);lockedRecording=id;
     requestedLyrics=intent;
     player();syncTrackStates();
     if(isShown(stageUI))loadLyrics();
@@ -231,7 +231,7 @@ function switchRecording(state,id){
   const wasPlayable=!audio.error&&audio.readyState>=2;
   const rollback=wasPlayable?{id:from,lock:lockedRecording,take:new URLSearchParams(playParams).get('take')}:sourceReturn;
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
-  play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,fresh:true,
+  play(id,replaceRecording(from,id),{position,paused,keepQuality:true,manualSource:true,fresh:true,sameQueue:true,
     rollback:rollback?.id===id&&rollback.lock?null:rollback});
 }
 // A switch requested during playback may prepare exactly one silent candidate.
@@ -276,7 +276,7 @@ function prepareRecording(from,id){
     if(paused)candidate.pause();
     release();
     transferLyrics(from,id);
-    play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,prepared:{audio:candidate,query:params}});
+    play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,sameQueue:true,prepared:{audio:candidate,query:params}});
   }
   function start(url){
     candidate.src=url;
@@ -323,7 +323,7 @@ function restoreRecording(){
   if(!target||!get(target.id))return false;
   const from=current.id,position=playbackPosition(),paused=!wantPlayback;
   transferLyrics(from,target.id);
-  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock,restoring:true,take:target.take});
+  play(target.id,replaceRecording(from,target.id),{position,paused,keepQuality:true,manualSource:!!target.lock,restoring:true,sameQueue:true,take:target.take});
   toast('所选音源暂不可用，正在尝试原音源');
   return true;
 }

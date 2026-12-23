@@ -6,6 +6,11 @@ function confirmRemoval(title,message,action,label){
     '<button class="pill" autofocus data-do="close">取消</button>'+pill(action,label,'trash','destructive')+'</div>');
 }
 let removedSong;
+function syncNext(id){
+  if(!playNext.length)return;
+  const inQueue=new Set(queue);
+  playNext=playNext.filter(key=>key!==id&&inQueue.has(key)&&get(key));
+}
 const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
 const totalTime=tracks=>{
@@ -84,7 +89,9 @@ function queueState(){
 function hideQueue(focus=false,immediate=false){
   if(!isShown(queuePanel)&&!immediate)return;
   if(focus)queueTrigger()?.focus({preventScroll:true});
-  setSurface(queuePanel,false,()=>{queuePanel.replaceChildren();queuePanel.style.removeProperty('--find-height')},immediate);
+  setSurface(queuePanel,false,()=>{
+    queuePanel.replaceChildren();queuePanel.style.removeProperty('--find-height');queueMatches=[];
+  },immediate);
   queueState();
 }
 function showQueue(){
@@ -98,27 +105,25 @@ function showQueue(){
     '<div class="queueModes">'+btn('queueShuffle','随机播放','shuffle',17)+
     '<button data-do="queueLoop"></button><button data-do="locateCurrent">'+icon('locate',16)+'当前</button></div>'+
     '<label class="insetSearch" hidden>'+icon('search',17)+'<input type="search" id="queueFind" aria-label="搜索队列" placeholder="搜歌名、歌手或专辑" autocomplete="off">'+btn('resetQueueFind','结束搜索','close',16)+'</label></div>'+
-    '<div class="queueRows"></div><div class="queueUndo" role="status" hidden></div>';
+    '<div class="queueRows" tabindex="-1"></div><div class="queueUndo" role="status" hidden></div>';
   $('queueFind').oninput=filterQueue;
+  const container=panel.querySelector('.queueRows');
+  container.onscroll=()=>{
+    if(queueMatches.length<=queueLimit||!container.isConnected||!isShown(panel))return;
+    const top=Math.floor(container.scrollTop/queueStep);
+    ensureQueueRows(top);
+  };
   renderQueue(true);
   const trigger=queueTrigger(),box=panel.getBoundingClientRect(),r=trigger?.getBoundingClientRect();
   if(r)panel.style.transformOrigin=Math.min(box.width-16,Math.max(16,r.x+r.width/2-box.x))+'px bottom';
   (panel.querySelector('.current .rowPlay')||panel.querySelector('[data-do=close]')).focus({preventScroll:true});
 }
-function filterQueue(){
-  const query=lookupText($('queueFind').value),container=queuePanel.querySelector('.queueRows');
-  let visible=0;
-  for(const row of container.querySelectorAll('.track')){
-    const matches=matchesSong(get(row.dataset.track),query);
-    row.hidden=!matches;
-    if(matches)visible++;
-  }
-  $('queueTotal').textContent=query?visible+' / '+queue.length:queue.length+' 首';
-  container.querySelector('.queueEmpty').hidden=visible>0;
-  container.scrollTop=0;
-}
+function filterQueue(){renderQueue(false,{reset:true})}
 function positionCurrent(focus=false){
-  const panel=queuePanel,container=panel.querySelector('.queueRows'),row=container?.querySelector('.current');
+  const i=queueMatches.findIndex(t=>t.id===current?.id);
+  if(i<0)return;
+  ensureQueueRows(i);
+  const container=queuePanel.querySelector('.queueRows'),row=container?.querySelector('.current');
   if(!row||row.hidden)return;
   const center=container.clientHeight/2;
   container.scrollTop=Math.max(0,row.offsetTop+row.offsetHeight/2-center);
@@ -135,7 +140,7 @@ function findInQueue(open){
     input.focus({preventScroll:true});return;
   }
   queuePanel.querySelector('[data-do=findQueue]').setAttribute('aria-pressed','false');
-  input.value='';filterQueue();positionCurrent(true);
+  input.value='';renderQueue(true);positionCurrent(true);
   queuePanel.style.removeProperty('--find-height');
 }
 function showUndo(){
@@ -145,44 +150,83 @@ function showUndo(){
   tray.hidden=!t;
   tray.innerHTML=t?'<span>已移除「'+esc(t.title)+'」</span><button class="link" data-do="undoQueue">撤销</button>':'';
 }
-function renderQueue(follow=false){
-  if(!isShown(queuePanel))return;
-  const container=queuePanel.querySelector('.queueRows');
-  if(!container)return;
-  const y=container.scrollTop,old=document.activeElement,focus=container.contains(old);
-  const id=focus?old.closest('.track')?.dataset.track:null;
-  const entries=songs(queue);
+// Only mount a small window for long queues. The two spacers in organize.css
+// retain a full scrollbar. Search, undo and keyboard jumps use the whole list.
+const queueLimit=192,queueStep=60;
+let queueMatches=[],queueStart=0;
+function ensureQueueRows(index){
+  if(queueMatches.length<=queueLimit)return;
+  const before=index<queueStart+24&&queueStart>0;
+  const after=index>=queueStart+queueLimit-24&&queueStart+queueLimit<queueMatches.length;
+  if(!before&&!after)return;
+  const container=queuePanel.querySelector('.queueRows'),focus=container.contains(document.activeElement);
+  paintQueue(container,index);
+  if(focus&&!container.contains(document.activeElement))container.focus({preventScroll:true});
+}
+function paintQueue(container,index){
+  const length=queueMatches.length;
+  queueStart=Math.max(0,Math.min(length-queueLimit,index-queueLimit/2));
+  const entries=queueMatches.slice(queueStart,queueStart+queueLimit);
+  container.style.setProperty('--queue-before',queueStart*queueStep+'px');
+  container.style.setProperty('--queue-after',(length-queueStart-entries.length)*queueStep+'px');
   if(!container.firstElementChild)container.innerHTML=rows(entries,true)+'<p class="queueEmpty" hidden></p>';
   else{
     // Keep decoded thumbnails and running requests alive across queue edits.
     const existing=new Map([...container.querySelectorAll('.track')].map(row=>[row.dataset.track,row]));
+    const keep=new Set(entries.map(t=>t.id));
+    for(const [id,row] of existing)if(!keep.has(id)){
+      row.remove();existing.delete(id);
+    }
     let cursor=container.firstElementChild;
     for(const track of entries){
       let row=existing.get(track.id);
-      if(!row||row.classList.contains('current')!==(track.id===current?.id)){
+      if(!row){
         cursor.insertAdjacentHTML('beforebegin',rows([track],true));
         row=cursor.previousElementSibling;
       }else{
         existing.delete(track.id);
         if(cursor!==row)container.insertBefore(row,cursor);
+        if(row.classList.contains('current')!==(track.id===current?.id)){
+          row.insertAdjacentHTML('beforebegin',rows([track],true));
+          const replaced=row;row=replaced.previousElementSibling;replaced.remove();
+        }
       }
       row.classList.remove('isNext');
       cursor=row.nextElementSibling;
     }
     for(const row of existing.values())row.remove();
   }
-  container.querySelector('.queueEmpty').textContent=entries.length?'没有匹配的歌曲':'还没有歌曲';
+  const empty=container.querySelector('.queueEmpty');
+  empty.textContent=queue.length?'没有匹配的歌曲':'还没有歌曲';empty.hidden=length>0;
   const selected=container.querySelector('.current');
   selected?.querySelector('.rowPlay')?.setAttribute('aria-current','true');
-  for(const button of queuePanel.querySelectorAll('[data-do=queueShuffle],[data-do=queueLoop],[data-do=locateCurrent],[data-do=findQueue]'))button.disabled=!entries.length;
   const pending=playNext[0]&&container.querySelector('[data-track="'+CSS.escape(playNext[0])+'"]');
   if(pending)pending.classList.add('isNext');
-  for(const button of container.querySelectorAll('[data-do^="dequeue:"]'))button.disabled=entries.length<=1;
-  queueState();filterQueue();showUndo();
+  for(const button of container.querySelectorAll('[data-do^="dequeue:"]'))button.disabled=queue.length<=1;
+}
+function renderQueue(follow=false,{reset=false,restore}={}){
+  if(!isShown(queuePanel))return;
+  const container=queuePanel.querySelector('.queueRows');
+  if(!container)return;
+  const y=reset?0:container.scrollTop,old=document.activeElement,focus=container.contains(old);
+  const id=focus?old.closest('.track')?.dataset.track:null;
+  const query=lookupText($('queueFind').value),entries=songs(queue);
+  queueMatches=query?entries.filter(t=>matchesSong(t,query)):entries;
+  const target=restore||(follow?current?.id:null);
+  const index=target?queueMatches.findIndex(t=>t.id===target):-1;
+  paintQueue(container,index>=0?index:Math.floor(y/queueStep));
+  $('queueTotal').textContent=query?queueMatches.length+' / '+entries.length:entries.length+' 首';
+  for(const button of queuePanel.querySelectorAll('[data-do=queueShuffle],[data-do=queueLoop],[data-do=locateCurrent],[data-do=findQueue]'))button.disabled=!entries.length;
+  queueState();showUndo();
   if(follow)positionCurrent();else container.scrollTop=y;
   if(focus){
     const kept=id&&container.querySelector('[data-track="'+CSS.escape(id)+'"]:not([hidden])');
-    (kept?.querySelector('.rowPlay')||container.querySelector('.current:not([hidden]) .rowPlay')||queuePanel.querySelector('[data-do=close]')).focus({preventScroll:true});
+    if(!old.isConnected||old.closest('[hidden]')){
+      const sameAction=old.dataset.do&&kept?.querySelector('[data-do="'+CSS.escape(old.dataset.do)+'"]:enabled');
+      const target=sameAction||kept?.querySelector('.rowPlay')||container.querySelector('.current:not([hidden]) .rowPlay')||queuePanel.querySelector('[data-do=close]');
+      target.focus({preventScroll:true});
+    }
+    if(container.contains(document.activeElement))document.activeElement.scrollIntoView({block:'nearest'});
   }
 }
 function requestNext(id){
@@ -192,7 +236,7 @@ function requestNext(id){
   playNext=[id,...playNext.filter(x=>x!==id)];
   removedSong=null;
   if(isShown(queuePanel)){
-    renderQueue();findInQueue(false);
+    findInQueue(false);
     queuePanel.querySelector('.isNext [data-do^="prioritize:"]')?.focus({preventScroll:true});
   }else toast('将在下一首播放');
 }
@@ -221,9 +265,10 @@ function undoQueueRemoval(){
     queue.splice(following>=0?following:index,0,id);
     if(requested>=0&&when===current?.id)playNext.splice(requested,0,id);
   }
-  renderQueue();
+  renderQueue(false,{restore:id});
   const restored=queuePanel.querySelector('[data-track="'+CSS.escape(id)+'"]:not([hidden]) .rowPlay');
   (restored||queuePanel.querySelector('[data-do=close]')).focus({preventScroll:true});
+  restored?.scrollIntoView({block:'nearest'});
 }
 queuePanel.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
@@ -233,30 +278,91 @@ queuePanel.addEventListener('keydown',e=>{
     return;
   }
   if(e.key==='Tab'){
-    const all=[...queuePanel.querySelectorAll('input,button:not([disabled])')].filter(b=>b.getClientRects().length);
-    if(e.target===(e.shiftKey?all[0]:all.at(-1))){e.preventDefault();hideQueue(true)}
+    const edge=e.shiftKey?queuePanel.querySelector('.heading button:enabled'):lastQueueButton();
+    if(e.target===edge){e.preventDefault();hideQueue(true)}
     return;
   }
   if(e.target.tagName==='INPUT')return;
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.stopPropagation();return}
   if(e.key==='/'){e.preventDefault();e.stopPropagation();findInQueue(true);return}
   if(!['Home','End','ArrowDown','ArrowUp'].includes(e.key))return;
-  const items=[...queuePanel.querySelectorAll('.track:not([hidden]) .rowPlay')];
-  const i=items.indexOf(e.target.closest('.track')?.querySelector('.rowPlay'));
-  const n=e.key==='Home'?0:e.key==='End'?items.length-1:Math.max(0,Math.min(items.length-1,i+(e.key==='ArrowUp'?-1:1)));
-  if(items[n]){e.preventDefault();items[n].focus();items[n].scrollIntoView({block:'nearest'})}
+  const id=e.target.closest('.track')?.dataset.track;
+  const i=queueMatches.findIndex(t=>t.id===id),last=queueMatches.length-1;
+  const n=e.key==='Home'?0:e.key==='End'?last:Math.max(0,Math.min(last,i+(e.key==='ArrowUp'?-1:1)));
+  if(!queueMatches[n])return;
+  e.preventDefault();ensureQueueRows(n);
+  const button=queuePanel.querySelector('[data-track="'+CSS.escape(queueMatches[n].id)+'"] .rowPlay');
+  button.focus({preventScroll:true});button.scrollIntoView({block:'nearest'});
 });
+
+function lastQueueButton(){
+  const undo=queuePanel.querySelector('.queueUndo:not([hidden]) button');
+  if(undo)return undo;
+  let row=queuePanel.querySelector('.queueEmpty')?.previousElementSibling;
+  while(row?.hidden)row=row.previousElementSibling;
+  if(row)return row.querySelector('[data-do^="dequeue:"]:enabled')||row.querySelector('.rowPlay');
+  return queuePanel.querySelector('.insetSearch:not([hidden]) [data-do=resetQueueFind]')||queuePanel.querySelector('[data-do=close]');
+}
 
 // Keep the recording identifiable while moving through nested actions. The
 // title and chosen source stay separate from the actual playback fallback.
+const mobileSheet=matchMedia('(max-width:560px)');
+const sheetHandle='<div class="sheetHandle" data-dismiss-sheet aria-hidden="true"><i></i></div>';
+function installSheetGrip(){
+  // A fast downward drag can start a native fling even after the modal closes.
+  // Consume that gesture on the grip only, leaving the list free to scroll.
+  modal.querySelector('[data-dismiss-sheet]').addEventListener('touchstart',e=>{
+    if(e.touches.length===1&&e.cancelable)e.preventDefault();
+  },{passive:false});
+}
+let sheetDrag,sheetReturn;
+function resetSheetDrag(){
+  sheetDrag=null;
+  sheetReturn?.cancel();sheetReturn=null;
+  modal.style.removeProperty('translate');modal.removeAttribute('data-release');
+}
+modal.addEventListener('pointerdown',e=>{
+  if(!mobileSheet.matches||e.button!==0||!e.isPrimary||!isShown(modal)||!e.target.closest('[data-dismiss-sheet]'))return;
+  if(e.pointerType==='mouse')e.preventDefault();
+  const offset=sheetReturn?parseFloat(getComputedStyle(modal).translate.split(' ')[1])||0:0;
+  resetSheetDrag();modal.setPointerCapture(e.pointerId);
+  sheetDrag={id:e.pointerId,from:e.clientY-offset,at:e.timeStamp,last:e.clientY,speed:0,y:offset};
+});
+modal.addEventListener('pointermove',e=>{
+  const drag=sheetDrag;
+  if(drag?.id!==e.pointerId)return;
+  const dy=e.clientY-drag.from,dt=e.timeStamp-drag.at;
+  if(dt>0){drag.speed=(e.clientY-drag.last)/dt;drag.at=e.timeStamp;drag.last=e.clientY}
+  drag.y=dy<0?-10*Math.tanh(-dy/60):dy;
+  modal.style.translate='0 '+drag.y+'px';
+});
+function endSheetDrag(e){
+  const drag=sheetDrag;
+  if(drag?.id!==e.pointerId)return;
+  sheetDrag=null;
+  const speed=e.timeStamp-drag.at<=90?drag.speed:0;
+  if(e.type==='pointerup'&&(drag.y>Math.min(98,modal.offsetHeight*.26)||drag.y>32&&speed>.65)){
+    modal.dataset.release='';hideDialog();return;
+  }
+  const from=modal.style.translate;
+  modal.style.removeProperty('translate');
+  if(canAnimate()&&from){
+    const motion=sheetReturn=modal.animate([{translate:from},{translate:'0 0'}],{duration:205,easing:'cubic-bezier(.23,1,.32,1)'});
+    motion.finished.then(()=>{if(sheetReturn===motion)sheetReturn=null},()=>{});
+  }
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])modal.addEventListener(event,endSheetDrag);
+mobileSheet.addEventListener('change',resetSheetDrag);
 function songSheet(t,body,{title=t.title,back=''}={}){
   closePanels(true);
+  resetSheetDrag();
   const sub=title===t.title?[t.artist,sources[t.source]]:[t.title,t.artist];
   modal.dataset.panel='song';
-  modal.innerHTML='<div class="songCap">'+(back?btn(back,'返回上一步','left',20):'')+picture(t)+
+  modal.innerHTML=sheetHandle+'<div class="songCap">'+(back?btn(back,'返回上一步','left',20):'')+picture(t)+
     '<div class="meta"><h2 id="sheetName">'+esc(title)+'</h2><small>'+esc(sub.filter(Boolean).join(' · '))+'</small></div>'+
     btn('close','关闭','close',19)+'</div>'+body;
   modal.setAttribute('aria-labelledby','sheetName');
+  installSheetGrip();
   modal.scrollTop=0;
   setSurface(modal,true);
 }
@@ -287,35 +393,49 @@ function playlistPicker(id){
     container.querySelector('.pickEmpty').hidden=n>0;container.scrollTop=0;
   };
 }
-async function fileInList(track,id,name){
+function fileInList(track,id,name){
   if(!get(track))throw Error('曲目已过期，请重新选择');
   const list=id&&lists.find(row=>row.id===id);
   if(id&&!list)throw Error('歌单不存在，请重新打开');
   if(list?.ids.includes(track))return;
-  const panel=modal.querySelector('.listChooser,#newList');
-  if(!panel||panel.getAttribute('aria-busy')==='true')return;
+  return commitPlaylist(modal.querySelector('.listChooser,#newList'),list,[track],name);
+}
+// The same import covers a one-song shortcut, creating its destination, and
+// picking many from the library. Refresh failures must not resubmit a write.
+async function commitPlaylist(panel,list,ids,name){
+  if(!panel||panel.getAttribute('aria-busy')==='true'||!isShown(modal))return;
+  const picking=panel.id==='addSongs',submit=panel.querySelector('[type=submit]');
+  const active=()=>!leaving&&isShown(modal)&&modal.contains(panel);
   panel.setAttribute('aria-busy','true');
+  if(picking)markPending(submit,true);
   let committed=false;
   try{
     if(owner){
-      // The existing import transaction handles create + add as one operation
-      // and appends only missing ids, even if another tab beat this one.
-      await request('batch',{action:'import',ids:[track],list:id,name});
+      await request('batch',{action:'import',ids,list:list?.id,name});
       committed=true;
-      await refresh();
+      if(!leaving)await refresh();
     }else{
-      if(list)list.ids.push(track);
-      else lists.push({id:'p-'+crypto.randomUUID(),name,ids:[track]});
+      if(list)list.ids=[...new Set([...list.ids,...ids])];
+      else lists.push({id:'p-'+crypto.randomUUID(),name,ids});
       save('lists',lists);shell();render();
     }
-    if(panel.isConnected&&modal.open){hideDialog();toast('已加入「'+(list?.name||name)+'」',true)}
+    if(!active())return;
+    const action=picking?'fillList':'more:'+ids[0];
+    const opener=$('content').querySelector('[data-do="'+CSS.escape(action)+'"]');
+    hideDialog();toast(picking?'已添加 '+ids.length+' 首':'已加入「'+(list?.name||name)+'」',true);
+    const restore=()=>{if(!modal.open&&opener?.isConnected)opener.focus({preventScroll:true})};
+    if(modal.open)modal.addEventListener('close',restore,{once:true});else restore();
   }catch(error){
-    if(!panel.isConnected||leaving)return;
+    if(!active())return;
     if(committed){hideDialog();toast('歌曲已加入，刷新页面后查看');return}
+    if(picking)return formError(panel,error.message);
     if(panel.id==='newList')throw error;
     const note=panel.querySelector('[role=alert]')||document.createElement('p');
     note.className='error';note.setAttribute('role','alert');note.textContent=error.message;panel.prepend(note);
-  }finally{panel.removeAttribute('aria-busy')}
+  }finally{
+    panel.removeAttribute('aria-busy');
+    if(picking)markPending(submit,false);
+  }
 }
 
 // A single local selection survives changes to the filter. Submitting adds
@@ -333,6 +453,8 @@ function pickSongsForList(){
     '<label class="insetSearch">'+icon('search',17)+'<input type="search" aria-label="在音乐库中查找" placeholder="搜歌名、歌手或专辑" autocomplete="off"></label>'+
     '<div class="listChoices"></div><button class="pill primary" type="submit" disabled>添加到歌单</button></form>');
   modal.dataset.panel='library';
+  modal.insertAdjacentHTML('afterbegin',sheetHandle);
+  installSheetGrip();
   const form=$('addSongs'),container=form.querySelector('.listChoices'),input=form.querySelector('input'),saveButton=form.querySelector('[type=submit]');
   let limit=60;
   function update(){
@@ -357,7 +479,9 @@ function pickSongsForList(){
     const row=e.target.closest('button');
     if(!row)return;
     if(row.classList.contains('morePicks')){
-      const n=limit;limit+=60;show();container.children[n]?.focus({preventScroll:true});return;
+      const n=limit;limit+=60;show();
+      const first=[...container.children].slice(n).find(button=>button.matches('button:enabled'));
+      (first||input).focus({preventScroll:true});first?.scrollIntoView({block:'nearest'});return;
     }
     const id=row.dataset.pick;
     if(!id||included.has(id))return;
@@ -367,21 +491,7 @@ function pickSongsForList(){
   form.onsubmit=async event=>{
     event.preventDefault();event.stopPropagation();
     if(!chosen.size||saveButton.disabled)return;
-    const ids=[...chosen];markPending(saveButton,true);
-    let added=false;
-    try{
-      if(owner){
-        await request('batch',{action:'import',list:list.id,ids});
-        added=true;await refresh();
-      }else{
-        list.ids=[...new Set([...list.ids,...ids])];save('lists',lists);shell();render();
-      }
-      if(form.isConnected&&modal.open){hideDialog();toast('已添加 '+ids.length+' 首',true)}
-    }catch(error){
-      if(!form.isConnected||leaving)return;
-      if(added){hideDialog();toast('已加入歌单，刷新页面后查看')}
-      else formError(form,error.message);
-    }finally{markPending(saveButton,false);update()}
+    await commitPlaylist(form,list,[...chosen]);update();
   };
   show();
 }

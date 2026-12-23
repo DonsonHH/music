@@ -171,6 +171,7 @@ async function refresh(initial){
   }
   likes=owner?data.likes:read('likes',[]).filter(id=>library.some(t=>t.id===id));
   lists=owner?data.lists:read('lists',[]);
+  pruneListHistory();
   historyIds=owner?data.recent.map(t=>t.id):read('history',[]).filter(id=>db.has(id));
   if(!current){current=owner?get(historyIds[0])||library[0]:library[0];queue=owner&&historyIds.length?[...historyIds]:library.map(t=>t.id)}
   else current=get(current.id)||current;
@@ -225,6 +226,20 @@ function go(target,index){
     if(priorType)moveIndicator(document.querySelector('.browseTabs [aria-pressed=true]'),priorType);
     if(!mobileNav.matches)moveIndicator($('rail').querySelector('.selected'),prior);
   }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-pressed=true]'),activeTab);
+}
+function pruneListHistory(){
+  const live=new Set(lists.map(list=>list.id));
+  const valid=key=>!key.startsWith('p-')||live.has(key);
+  if(trail.every(item=>valid(item.view)))return;
+  const kept=[];
+  let pos=0;
+  for(const [i,item] of trail.entries()){
+    const next=valid(item.view)?item:i===at?{view:'library',top:0}:null;
+    if(next&&next.view!==kept.at(-1)?.view)kept.push(next);
+    if(i===at)pos=Math.max(0,kept.length-1);
+  }
+  trail=kept;at=pos;
+  if(!valid(view)){view='library';$('rightPane').scrollTop=0}
 }
 function hero(){
   const m=mixes[slide],sunset=m.art==='sunset';
@@ -502,9 +517,9 @@ function play(id,group,opts={}){
   const retry=!opts.restoring&&owner&&audio.error&&current?.id===id&&id.startsWith('s-');
   if(group){
     queue=[...new Set(group)].filter(x=>db.has(x));
-    if(!opts.manualSource&&!opts.restoring){playNext=[];removedSong=null}
+    if(!opts.sameQueue){playNext=[];removedSong=null}
   }
-  playNext=playNext.filter(x=>x!==id&&queue.includes(x));
+  syncNext(id);
   if(!queue.includes(id))queue.push(id);
   current=get(id);switched=false;failedOnce=false;playKey++;
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality||'';
@@ -548,6 +563,7 @@ function canReplaceAudio(){
 }
 function adjacent(dir,ended=false){
   if(!current||!queue.length)return;
+  syncNext(current.id);
   if(dir===1&&playNext.length)return playNext[0];
   const i=queue.indexOf(current.id);
   let n=i+dir;
@@ -847,7 +863,7 @@ async function updateList(data){
     else if(data.name)lists.push({id:'p-'+crypto.randomUUID(),name:data.name,ids:[]});
     else if(!data.track)lists=lists.filter(l=>l.id!==data.id);
     else{const l=lists.find(l=>l.id===data.id);l.ids=l.ids.filter(x=>x!==data.track);if(!data.remove)l.ids.push(data.track)}
-    save('lists',lists);shell();render();
+    save('lists',lists);pruneListHistory();shell();render();
   }
   modal.close();
 }

@@ -327,13 +327,13 @@ const discovery=(()=>{
   }
   function batchBar(e){
     const count=e.selected.size,none=e.selecting&&!count;
-    const all=visible.length===count;
+    const shown=Math.min(visible.length,e.limit),all=shown===count;
     const can=typeof canDownload==='function'&&canDownload();
     const control=(act,label,ico,cls='')=>`<button class="pill ${cls}" data-do="browse:batch:${act}" aria-label="${label}" ${none?'disabled':''}>${ico?icon(ico,17):''}<span>${label}</span></button>`;
     if(e.batch)return `<div class="browseBatch" role="status">${wait('正在读取整单 · 已加载 '+visible.length+' 首')}<button class="link" data-do="browse:cancel">取消</button></div>`;
     const scope=!e.selecting&&e.result?.more&&e.params.op==='search'?'当前已加载 · '+visible.length+' 首':'';
     return `<div class="browseBatch${e.selecting?' selecting':''}">
-      ${e.selecting?`<div class="browseSelected"><button class="link" data-do="browse:all">${all?'清空':'全选'}</button><span aria-live="polite">已选 ${count} 首</span><button class="link" data-do="browse:select">取消</button></div>`:''}
+      ${e.selecting?`<div class="browseSelected"><button class="link" data-do="browse:all">${all?'清空':shown<visible.length?'全选 '+shown+' 首':'全选'}</button><span aria-live="polite">已选 ${count} 首</span><button class="link" data-do="browse:select">取消</button></div>`:''}
       <div class="browseActions">
         ${control('play',e.selecting?'播放':scope?'播放列表':'播放全部','play','primary')}
         ${control('import','导入歌单','plus')}
@@ -355,7 +355,8 @@ const discovery=(()=>{
     const bar=$('content').querySelector('.browseBatch.selecting');
     if(!bar)return;
     bar.querySelector('[aria-live]').textContent='已选 '+e.selected.size+' 首';
-    bar.querySelector('[data-do="browse:all"]').textContent=e.selected.size===visible.length?'清空':'全选';
+    const shown=Math.min(visible.length,e.limit);
+    bar.querySelector('[data-do="browse:all"]').textContent=e.selected.size===shown?'清空':shown<visible.length?'全选 '+shown+' 首':'全选';
     for(const button of bar.querySelectorAll('.browseActions button'))button.disabled=e.selected.size===0;
   }
   function selectionMode(e,enabled){
@@ -543,7 +544,8 @@ const discovery=(()=>{
         setSurface(tray,filterOpen,()=>tray.remove());return}
       case 'select':return selectionMode(e,!e.selecting);
       case 'all':{
-        e.selected=e.selected.size===visible.length?new Set():new Set(visible.map(t=>t.id));
+        const shown=visible.slice(0,e.limit);
+        e.selected=e.selected.size===shown.length?new Set():new Set(shown.map(t=>t.id));
         for(const box of $('content').querySelectorAll('[data-track-select]'))box.checked=e.selected.has(box.dataset.trackSelect);
         selectionChanged(e);return;
       }

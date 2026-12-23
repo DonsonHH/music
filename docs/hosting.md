@@ -103,9 +103,12 @@ node test/shell-browser.mjs
 node test/quality-browser.mjs
 node test/interaction-browser.mjs
 node test/lens-browser.mjs
+node test/journeys-browser.mjs
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。
+
+`journeys-browser.mjs` 在隔离的模拟账号和访客页面检查歌单、批量选择、键盘焦点、队列和返回位置。默认宽度为 1440 与 390 像素，可用 `JOURNEY_WIDTHS=320,390,844,1440` 扩展，`MOVE=1` 开启动画，`LIGHT=1` 检查浅色主题。测试启动后先验证媒体输出静音，再开始交互。Chromium 还会发送触摸事件，检查取消拖动、快速下滑和紧接着的下一次点击。
 
 `review-browser.mjs` 使用本地模拟音源，不需要外部账号。它会延迟首个音质响应，验证连续切档、暂停续播、授权回执、音质查询失败后的断开入口和偏好隔离。若只需复查这些路径，可以单独运行它。`catalog-memory.mjs` 使用大页面和少量记录的模拟数据，检查短字符串是否导致整页内容继续留在内存中。
 
