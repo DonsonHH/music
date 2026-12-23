@@ -116,6 +116,8 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 .listPick small{margin-top:2px;font-size:12px}
 .listPick+.listPick:before{left:60px}
 .listPick>svg{margin-right:8px;color:var(--muted)}
+.listPick img[data-cover-url]:not([src]){background:var(--frost),var(--chip);box-shadow:inset 0 1px #fff2}
+#addSongs .pill[disabled]{background:var(--tile);color:var(--muted);opacity:1;box-shadow:var(--tile-rim)}
 .listPick:disabled{opacity:1;cursor:default}
 .already{display:flex;align-items:center;justify-content:center;font-size:12px;gap:3px;color:var(--accent);flex:none;padding-right:2px}
 .listChoices .pickEmpty{padding:24px 0;text-align:center;margin:0}
@@ -143,4 +145,157 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   #modal[data-panel=song]{max-height:calc(100dvh - 18px)}
   .songCap{padding-block:0 8px}.songCap>img{width:40px;height:40px}
   .listChooser{gap:6px}.newChoice{min-height:44px;padding-block:3px}
+}
+#modal[data-panel=library]{
+  width:min(432px,calc(100vw - 24px));padding:16px;overflow:hidden;
+  background:var(--sheet-wash),var(--light-edge),var(--float);box-shadow:var(--panel-shadow);
+  max-height:calc(100dvh - var(--safeTop) - 14px)
+}
+#modal[open][data-panel=library]{display:flex;flex-direction:column}
+#modal[data-panel=library] .heading{margin:0 0 5px 4px}
+#addSongs{min-height:0;display:flex;flex-direction:column;gap:10px}
+#addSongs .targetList{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;margin:0 0 3px 4px}
+#addSongs .targetList span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#addSongs .listChoices{height:min(48dvh,440px);min-height:55px}
+#addSongs [type=submit]{flex:none;margin:0}
+#addSongs label.insetSearch{display:flex;padding-right:13px;min-height:44px;font-size:16px}
+#addSongs .insetSearch input{background:none;box-shadow:none;border:0;outline:none;padding:0;font-size:16px}
+#addSongs .listPick{outline-offset:-2px}
+#addSongs .listPick .pickMark{height:24px;width:24px;border:1px solid var(--glint);border-radius:50%;box-shadow:var(--tile-rim),var(--rim)}
+#addSongs .listPick[aria-pressed=false] .pickMark svg{opacity:0}
+#addSongs .listPick[aria-pressed=true] .pickMark{background:var(--tint);color:var(--tintInk)}
+#addSongs .listPick[aria-pressed=true]:enabled{background:var(--chip)}
+#addSongs .morePicks{display:flex;width:100%;min-height:44px;color:var(--accent)}
+.sub .empty{display:flex;flex-direction:column;align-items:center;gap:18px}
+.sub .empty .primary{background:var(--tint);color:var(--tintInk)}
+.subactions [data-do=deleteList]{margin-left:auto}
+@media(max-width:560px){
+  #modal[data-panel=library]{margin:auto auto max(10px,env(safe-area-inset-bottom));transform-origin:50% 100%;--from:translateY(38px) scale(.97);--away:translateY(24px) scale(.98);--curve:var(--morph)}
+}
+@media(max-height:420px){
+  #modal[data-panel=library]{padding:10px}
+  #addSongs{gap:6px}#addSongs .targetList{display:none}
+}
+/* Collection artwork is drawn from the tracks already on the first page. */
+.collection{padding-top:0}
+.collectionTop{display:flex;align-items:flex-start;gap:12px;padding:clamp(18px,2.2vw,30px);border-radius:var(--r-xl);
+  background:radial-gradient(ellipse 270px 220px at 10% 4%,#ab8aff25,transparent),var(--sheet);
+  border:1px solid var(--glint);box-shadow:var(--edgeLight),var(--islandShadow)}
+.collection .subhead{flex:1;min-width:0;margin:0;gap:clamp(20px,3.8vw,54px)}
+.collection .collectionInfo{flex:1;min-width:0}
+.collection .listTitle{justify-content:flex-start;gap:10px;align-items:center}
+.listKind,.collectionInfo small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+.collection .listTitle h1{white-space:normal;overflow-wrap:anywhere;text-wrap:balance;line-height:1.32;min-width:0;
+  font-size:clamp(26px,2.9vw,42px);margin:10px 0 12px;letter-spacing:-.025em;overflow:visible}
+.coverFan{position:relative;isolation:isolate;flex:none;display:grid;place-items:center;
+  width:clamp(104px,11.5vw,150px);aspect-ratio:1;margin:2px 1.7% 2px 0}
+.subhead .coverFan :is(img,i){grid-area:1/1;width:100%;height:100%;object-fit:cover;border-radius:var(--r-md);
+  box-shadow:0 6px 18px #0704123d;background:var(--surface);border:1px solid var(--glint)}
+.coverFan i{display:grid;place-items:center;color:var(--accent)}
+.coverFan img:first-child{z-index:2}
+.coverFan img:nth-child(2){transform:translate(10%,0) rotate(6deg) scale(.95);z-index:1}
+.coverFan img:nth-child(3){transform:translate(19%,1%) rotate(12deg) scale(.88)}
+.subactions{gap:9px;margin:18px 0 12px}
+.subactions:empty{display:none}
+.subactions .pill:not(.primary),.subactions .ic,.collection .subhead .ic,.collectionTop>.ic{
+  box-shadow:var(--tile-rim),var(--edgeLight);background:var(--frost);color:var(--font)}
+.subactions [data-do=findSongs]{margin-left:auto;flex:none}
+.subactions [data-do=findSongs][aria-expanded=true]{color:var(--accent);background:var(--chip)}
+.collectionTop>.ic{flex:none;color:var(--muted);margin:-6px -6px 0 0}
+.localSearch{margin:4px 0 12px}
+.localSearch .insetSearch{width:100%;padding-left:17px}
+.localSearch small{font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;font-size:12px}
+.collection .empty{margin:0;padding:56px 0}
+@media(max-width:680px){
+  .collectionTop{gap:4px;position:relative;padding:16px 13px;border-radius:var(--r-lg)}
+  .collection .subhead{gap:22px}
+  .collectionTop>.ic{position:absolute;top:10px;right:10px}
+  .collection .listTitle{display:block;margin-top:8px}
+  .collection .listTitle h1{font-size:21px;margin:5px 0 7px;line-height:1.35}
+  .collection .subhead .ic,.collectionTop>.ic{width:36px;height:36px}
+  .collection .subhead .ic{position:absolute;top:4px;right:43px}
+  .collection .listKind{font-size:12px;min-height:22px;gap:4px}
+  .coverFan{width:clamp(64px,20vw,98px);margin:0}
+  .subhead .coverFan :is(img,i){border-radius:12px}
+  .subactions{gap:6px;margin:13px 0}
+  .subactions .pill{padding:0 12px;gap:6px}
+  .subactions .pill:is([data-do=downloadVisible],[data-do=clearHistory]){font-size:0;width:41px;padding:0;gap:0}
+  .subactions .ic,.subactions .pill{min-height:42px}
+}
+@media(max-width:370px){
+  .subactions .pill{font-size:13px;padding-inline:10px;gap:4px}
+  .subactions{gap:4px}
+  .collection .listTitle h1{font-size:19px}
+  .collection .listKind svg{display:none}
+  .collection .subhead{gap:15px}
+  .collection .collectionInfo small{font-size:12px}
+}
+@media(max-height:480px) and (min-width:560px){
+  .collectionTop{padding:10px 14px;border-radius:var(--r-lg)}
+  .collection .subhead{gap:20px}
+  .collection .listTitle h1{font-size:20px;margin:1px 0 4px}
+  .collection .listKind{display:none}
+  .collection .coverFan{width:58px;margin-block:0}
+  .collectionTop>.ic{margin:0}
+  .collection .coverFan img{border-radius:10px}
+  .subactions{margin:9px 0}
+}
+
+/* One sticky sheet for multi-select. Its controls stay put as counts change. */
+.browseActions .downloadTracks svg{transform:none}
+.discovery .browseBatch.selecting{
+  border-radius:var(--r-lg);border:1px solid var(--glint);padding:8px 10px;
+  background:var(--light-edge),var(--float);box-shadow:var(--edgeLight),var(--islandShadow);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
+  justify-content:space-between;gap:4px 8px;top:calc(var(--safeTop) + var(--head) + 7px)
+}
+.selecting .browseSelected{gap:10px;min-width:0;font-weight:500;font-variant-numeric:tabular-nums}
+.selecting .browseSelected .link{border-radius:var(--r-sm);min-height:40px;min-width:44px;padding:0 9px;font-size:14px}
+.selecting .browseSelected .link:first-child{background:var(--chip);box-shadow:var(--tile-rim)}
+.selecting .browseSelected .link:last-child{color:var(--muted)}
+.selecting .browseSelected span{white-space:nowrap}
+.selecting .browseActions{gap:5px;margin-left:auto}
+.selecting .browseActions .pill{height:40px;padding-inline:12px;font-size:13px}
+.selecting .browseActions .pill:not(.primary){background:var(--frost);box-shadow:var(--tile-rim)}
+.browseRows.choosing .track{scroll-margin-top:124px;border-radius:var(--r-md);padding-inline:9px}
+.browseRows.choosing .track:has(input:checked){background:var(--frost),var(--chip);box-shadow:var(--edgeLight),var(--tile-rim)}
+.browseRows.choosing input[data-track-select]{appearance:none;width:22px;height:22px;position:relative;
+  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--muted) 54%,transparent),var(--rim);
+  background:var(--well);border-radius:50%;display:grid;place-items:center}
+.browseRows.choosing input[data-track-select]:checked{background:var(--tint);box-shadow:var(--edgeLight)}
+.browseRows.choosing input[data-track-select]:checked:after{
+  content:"";width:9px;height:5px;transform:translateY(-1px) rotate(-45deg);border-left:2px solid var(--tintInk);border-bottom:2px solid var(--tintInk)}
+.browseRows.choosing .track>.ic,.browseRows.choosing .sourceChip{display:none}
+.browseRows.choosing .rowPlay{border-radius:var(--r-sm)}
+@media(max-width:1090px){
+  .selecting .browseActions .pill{padding-inline:11px}
+  .selecting .browseSelected{margin-right:0}
+}
+@media(max-width:780px),(min-width:971px) and (max-width:1130px){
+  .selecting .browseSelected{width:100%;justify-content:space-between}
+  .selecting .browseSelected button:last-child{margin-left:0}
+  .selecting .browseActions{display:grid;width:100%;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  .selecting .browseActions .pill{padding:0 4px;gap:4px;border-radius:var(--r-sm);min-width:0}
+}
+@media(max-width:560px){
+  .discovery .browseBatch.selecting{padding:5px 7px 7px;gap:4px}
+  .selecting .browseActions .pill{height:48px;flex-direction:column;gap:1px;font-size:11px;line-height:1.3;font-weight:550}
+  .browseBatch.selecting .browseActions .pill svg{display:block}
+  .selecting .browseSelected{font-size:13px}
+  .browseRows.choosing .track{gap:12px;padding-inline:10px}
+}
+@media(max-height:480px) and (min-width:560px){
+  .discovery .browseBatch.selecting{padding:5px 8px}
+  .selecting .browseSelected,.selecting .browseActions{width:auto}
+  .selecting .browseActions .pill{min-width:44px}
+  .selecting .browseActions .pill span{display:none}
+  .selecting .browseActions .pill svg{display:block}
+  .browseRows.choosing .track{scroll-margin-top:65px}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  #queue,#modal[data-panel],.discovery .browseBatch.selecting{background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media(forced-colors:active){
+  .browseRows.choosing input[data-track-select]{appearance:auto}
+  .browseRows.choosing input:checked:after{display:none}
 }

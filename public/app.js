@@ -34,7 +34,7 @@ function picture(t,cls=''){
   return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${alternate}${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
-const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
+const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}"${['downloadVisible','clearHistory'].includes(act)?' aria-label="'+esc(label)+'" title="'+esc(label)+'"':''}>${icon(name,16)}${esc(label)}</button>`;
 const db=new Map(),get=id=>db.get(id),songs=ids=>ids.map(get).filter(Boolean);
 const sources={studio:'原创器乐',local:'本地',...sourceNames};
 const nav=[['home','发现音乐','compass'],['library','音乐库','library'],['likes','我喜欢的','heart'],['history','最近播放','recent']];
@@ -76,7 +76,7 @@ function clearSession(){
   audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
-  clearTimeout(expiry);db.clear();library=[];queue=[];playNext=[];results=[];current=null;tintPlayer(null);
+  clearTimeout(expiry);db.clear();library=[];queue=[];playNext=[];localSongs=[];results=[];current=null;tintPlayer(null);
   document.body.hidden=true;location.replace('/');
 }
 function armExpiry(ms){
@@ -291,8 +291,11 @@ function syncPersonalRows(ids){
   }
   for(const row of previous.values())row.remove();
   list.querySelector('.subhead small').textContent=visible.length+' 首';
+  localSongs=visible;
+  if($('localFind'))filterLocal();
 }
 function render(){
+  localSongs=[];
   if(discoveryRender())return;
   if(view==='settings'){
     const inTabs=document.activeElement?.closest('.prefTabs');
@@ -318,11 +321,15 @@ function render(){
     visible=[...local,...results.filter(t=>!local.some(a=>a.id===t.id)).map(t=>get(t.id))];
     title='“'+query+'”';
   }else visible=view==='likes'?songs(likes):view==='history'?songs(historyIds):mix?songs(mix.ids):list?songs(list.ids):[...library].reverse();
-  const empty=view==='library'&&owner?'从搜索结果加入歌曲，或补录本地文件。':view==='likes'?'点一下爱心，把想再听的歌留在这里。':view==='history'?'听过的歌会出现在这里。':list?'从歌曲的更多菜单添加到这张歌单。':'没有找到匹配的歌曲';
-  $('content').innerHTML=`<section class="sub"><div class="subhead">${mix||list?picture({cover:mix?'/art/'+mix.thumb+'.webp':get(list.ids[0])?.cover||'/art/radio.webp'}):''}<div><div class="listTitle"><h1>${esc(title)}</h1>${list?btn('renameList','重命名歌单','edit',18):''}</div><small>${view==='search'?(owner?'曲库及在线音源':'公开精选')+' · ':''}${visible.length} 首</small></div></div>
-    <div class="subactions">${visible.length?pill('all','播放全部','play','primary'):''}${owner&&view==='library'?pill('upload','本地补录','upload'):''}${canDownload()&&visible.length?pill('downloadVisible','下载','download'):''}${view==='history'&&visible.length?pill('clearHistory','清空记录','trash'):''}${list?pill('deleteList','删除歌单','trash'):''}</div>
+  const empty=view==='library'&&owner?'从搜索结果加入歌曲，或补录本地文件。':view==='likes'?'点一下爱心，把想再听的歌留在这里。':view==='history'?'听过的歌会出现在这里。':list?'这张歌单还没有歌曲':'没有找到匹配的歌曲';
+  localSongs=visible;
+  const searchable=visible.length>0&&view!=='search';
+  const head=list||mix?collectionHeader(list,mix,title):`<div class="subhead"><div><div class="listTitle"><h1>${esc(title)}</h1></div><small>${view==='search'?(owner?'曲库及在线音源':'公开精选')+' · ':''}${visible.length} 首</small></div></div>`;
+  $('content').innerHTML=`<section class="sub${mix||list?' collection':''}">${head}
+    <div class="subactions">${visible.length?pill('all','播放全部','play','primary'):''}${list&&visible.length?pill('fillList','添加歌曲','plus'):''}${owner&&view==='library'?pill('upload','本地补录','upload'):''}${canDownload()&&visible.length?pill('downloadVisible','下载','download'):''}${view==='history'&&visible.length?pill('clearHistory','清空记录','trash'):''}${searchable?btn('findSongs','在当前列表中查找','search'):''}</div>
+    ${searchable?listFindBar()+'<p id="noLocalResults" class="empty" hidden>没有匹配的歌曲</p>':''}
     ${view==='search'&&loading?'<p class="empty">正在搜索各个音源…</p>':''}${view==='search'&&searchError?'<p class="empty">'+esc(searchError)+'</p>':''}
-    ${visible.length?rows(visible):(view!=='search'||(!loading&&!searchError)?'<p class="empty">'+empty+'</p>':'')}</section>`;
+    ${visible.length?rows(visible):(view!=='search'||(!loading&&!searchError)?'<div class="empty">'+empty+(list?pill('fillList','添加歌曲','plus','primary'):pill('startSearch','去搜索','search'))+'</div>':'')}</section>`;
 }
 async function search(){
   const term=$('query').value.trim();
@@ -988,6 +995,10 @@ async function action(code){
   case 'remove':popup('从曲库移除',`<p>移除《${esc(get(id).title)}》？${get(id).source==='local'?'同时删除这次补录的音频副本。':''}</p>${pill('confirmRemove:'+id,'确认移除','trash','primary')}`);break;
   case 'confirmRemove':await change(id,'remove');toast('曲目已移除');break;
   case 'create':listEditor(null,id);break;
+  case 'fillList':pickSongsForList();break;
+  case 'findSongs':findSongs($('localFind')?.closest('.localSearch').hidden);break;
+  case 'stopFinding':findSongs(false);break;
+  case 'startSearch':closePanels(true);$('query').focus();$('query').select();break;
   case 'renameList':listEditor(lists.find(l=>l.id===view));break;
   case 'deleteList':popup('删除歌单','<p>歌曲仍会保留在曲库中。</p>'+pill('confirmList','确认删除','trash','primary'));break;
   case 'confirmList':await updateList({id:view,remove:true});go('library');break;
@@ -1023,6 +1034,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
     if(!$('queue').hidden||document.body.classList.contains('menu'))closePanels();
     else if(!$('stage').hidden)stage(false);
+    else if(e.target!==$('query')&&discovery.escapeSelection())e.preventDefault();
     else $('query').blur();
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.closest('.glassChoice'))return;

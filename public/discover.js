@@ -329,7 +329,7 @@ const discovery=(()=>{
     const count=e.selected.size,none=e.selecting&&!count;
     const all=visible.length===count;
     const can=typeof canDownload==='function'&&canDownload();
-    const control=(act,label,ico,cls='')=>`<button class="pill ${cls}" data-do="browse:batch:${act}" ${none?'disabled':''}>${ico?icon(ico,15):''}${label}</button>`;
+    const control=(act,label,ico,cls='')=>`<button class="pill ${cls}" data-do="browse:batch:${act}" aria-label="${label}" ${none?'disabled':''}>${ico?icon(ico,17):''}<span>${label}</span></button>`;
     if(e.batch)return `<div class="browseBatch" role="status">${wait('正在读取整单 · 已加载 '+visible.length+' 首')}<button class="link" data-do="browse:cancel">取消</button></div>`;
     const scope=!e.selecting&&e.result?.more&&e.params.op==='search'?'当前已加载 · '+visible.length+' 首':'';
     return `<div class="browseBatch${e.selecting?' selecting':''}">
@@ -338,7 +338,7 @@ const discovery=(()=>{
         ${control('play',e.selecting?'播放':scope?'播放列表':'播放全部','play','primary')}
         ${control('import','导入歌单','plus')}
         ${e.selecting?control('queue','加入队列','queue')+control('like','喜欢','heart'):''}
-        ${can?control('download','下载','upload','downloadTracks'):''}
+        ${can?control('download','下载','download','downloadTracks'):''}
         ${!e.selecting?`<button class="pill" data-do="browse:select">多选</button>`:''}
       </div>${scope?`<small>${scope}</small>`:''}</div>`;
   }
@@ -350,6 +350,26 @@ const discovery=(()=>{
       input.setAttribute('aria-label','选择'+(get(row.dataset.track)?.title||'曲目'));
       input.checked=e.selected.has(row.dataset.track);row.prepend(input);
     }
+  }
+  function selectionChanged(e){
+    const bar=$('content').querySelector('.browseBatch.selecting');
+    if(!bar)return;
+    bar.querySelector('[aria-live]').textContent='已选 '+e.selected.size+' 首';
+    bar.querySelector('[data-do="browse:all"]').textContent=e.selected.size===visible.length?'清空':'全选';
+    for(const button of bar.querySelectorAll('.browseActions button'))button.disabled=e.selected.size===0;
+  }
+  function selectionMode(e,enabled){
+    const list=$('content').querySelector('.browseRows'),bar=$('content').querySelector('.browseBatch');
+    if(!bar||!list)return;
+    const focused=document.activeElement?.closest('.track')?.dataset.track;
+    e.selecting=enabled;e.selected.clear();
+    list.classList.toggle('choosing',enabled);
+    if(enabled)selectRows(e);
+    else for(const control of list.querySelectorAll('[data-track-select]'))control.remove();
+    bar.outerHTML=batchBar(e);
+    const fallback=$('content').querySelector(enabled?'[data-do="browse:all"]':'[data-do="browse:select"]');
+    const previous=!enabled&&focused&&list.querySelector('[data-track="'+CSS.escape(focused)+'"] .rowPlay');
+    (previous||fallback)?.focus({preventScroll:true});
   }
   function extendRecording(id,items){
     if(!aggregate(active)||prefs.merge===false)return;
@@ -521,8 +541,12 @@ const discovery=(()=>{
         if(filterOpen&&!$('content').querySelector('.filterTray'))tools.insertAdjacentHTML('afterend',filters());
         const tray=$('content').querySelector('.filterTray');
         setSurface(tray,filterOpen,()=>tray.remove());return}
-      case 'select':e.selecting=!e.selecting;e.selected.clear();break;
-      case 'all':e.selected=e.selected.size===visible.length?new Set():new Set(visible.map(t=>t.id));break;
+      case 'select':return selectionMode(e,!e.selecting);
+      case 'all':{
+        e.selected=e.selected.size===visible.length?new Set():new Set(visible.map(t=>t.id));
+        for(const box of $('content').querySelectorAll('[data-track-select]'))box.checked=e.selected.has(box.dataset.trackSelect);
+        selectionChanged(e);return;
+      }
       case 'batch':return batch(e,arg);
       case 'cancel':clear(e);break;
       case 'more':
@@ -542,7 +566,7 @@ const discovery=(()=>{
     }
     if(id&&active.selecting){
       if(target.checked)active.selected.add(id);else active.selected.delete(id);
-      $('content').querySelector('.browseBatch').outerHTML=batchBar(active);
+      selectionChanged(active);
     }
   });
   $('content').addEventListener('click',event=>{
@@ -551,7 +575,11 @@ const discovery=(()=>{
     if(!row)return;
     event.stopPropagation();row.querySelector('input[data-track-select]')?.click();
   });
-  return {nav,search,action,render,stop,selectRecording,extendRecording};
+  function escapeSelection(){
+    if(!active?.selecting||active?.batch)return false;
+    selectionMode(active,false);return true;
+  }
+  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

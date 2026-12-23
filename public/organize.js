@@ -4,6 +4,54 @@ const queuePanel=$('queue');
 let removedSong;
 const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
+const totalTime=tracks=>{
+  if(!tracks.length||tracks.some(t=>!t.duration))return '';
+  const seconds=tracks.reduce((n,t)=>n+t.duration,0);
+  if(seconds<60)return ' · '+Math.round(seconds)+' 秒';
+  const minutes=Math.round(seconds/60),hours=Math.floor(minutes/60);
+  return ' · '+(hours?hours+' 小时 ':'')+(minutes%60?minutes%60+' 分':'');
+};
+let localSongs=[];
+function collectionHeader(list,mix,title){
+  const mine=!!list;
+  const art=mix?[{cover:'/art/'+mix.thumb+'.webp'}]:localSongs.slice(0,3);
+  const artStack=art.length?art.map(t=>picture(t)).join(''):'<i>'+icon('music',38)+'</i>';
+  const label=mine?'我的歌单':'精选歌单';
+  return '<div class="collectionTop"><div class="subhead"><div class="coverFan" aria-hidden="true">'+artStack+'</div><div class="collectionInfo">'+
+    '<div class="listKind">'+icon('songs',15)+label+'</div><div class="listTitle"><h1>'+esc(title)+'</h1>'+
+    (mine?btn('renameList','重命名歌单','edit',18):'')+'</div><small>'+localSongs.length+' 首'+totalTime(localSongs)+'</small></div></div>'+
+    (mine?btn('deleteList','删除歌单','trash',18):'')+'</div>';
+}
+function listFindBar(){
+  return '<div class="localSearch" hidden><label class="insetSearch">'+icon('search',18)+
+    '<input id="localFind" type="search" autocomplete="off" aria-label="在当前列表中查找" placeholder="查找歌名、歌手或专辑">'+
+    '<small id="localHits" role="status"></small>'+btn('stopFinding','收起查找','close',17)+'</label></div>';
+}
+function filterLocal(){
+  const input=$('localFind');
+  if(!input)return;
+  const needle=lookupText(input.value),matches=localSongs.filter(t=>matchesSong(t,needle));
+  visible=matches;
+  const section=input.closest('.sub'),rows=section.querySelectorAll('.track');
+  for(const row of rows)row.hidden=!matchesSong(get(row.dataset.track),needle);
+  $('localHits').textContent=needle?matches.length+' / '+localSongs.length:'';
+  $('noLocalResults').hidden=!!matches.length;
+  for(const el of section.querySelectorAll('[data-do=all],[data-do=downloadVisible]'))el.disabled=!matches.length;
+  const playButton=section.querySelector('[data-do=all]');
+  if(playButton)playButton.lastChild.textContent=needle?'播放结果':'播放全部';
+}
+function findSongs(open){
+  const input=$('localFind');
+  if(!input)return;
+  const trigger=document.querySelector('[data-do=findSongs]'),bar=input.closest('.localSearch');
+  bar.hidden=!open;trigger.setAttribute('aria-expanded',String(open));
+  if(open){
+    input.focus({preventScroll:true});input.select();
+    input.oninput=filterLocal;
+    input.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();findSongs(false)}};
+    filterLocal();
+  }else{input.value='';filterLocal();trigger.focus({preventScroll:true})}
+}
 const repeatLabels=['顺序播放','列表循环','单曲循环'];
 function queueTrigger(){return $('tools').querySelector('[data-do=queue]')}
 function queueState(){
@@ -252,4 +300,72 @@ async function fileInList(track,id,name){
     const note=panel.querySelector('[role=alert]')||document.createElement('p');
     note.className='error';note.setAttribute('role','alert');note.textContent=error.message;panel.prepend(note);
   }finally{panel.removeAttribute('aria-busy')}
+}
+
+// A single local selection survives changes to the filter. Submitting adds
+// songs in the order they were picked and never replaces the playing queue.
+function pickSongsForList(){
+  const list=lists.find(l=>l.id===view);
+  if(!list)return;
+  const available=[...library].reverse(),included=new Set(list.ids),chosen=new Set();
+  if(!available.length){
+    popup('添加歌曲','<p>音乐库里还没有歌曲。</p>'+pill('startSearch','去搜索','search','primary')+
+      (owner?option('upload','本地补录','upload'):''));
+    return;
+  }
+  popup('添加歌曲','<form id="addSongs"><div class="targetList">'+icon('music',15)+'<span>'+esc(list.name)+'</span></div>'+
+    '<label class="insetSearch">'+icon('search',17)+'<input type="search" aria-label="在音乐库中查找" placeholder="搜歌名、歌手或专辑" autocomplete="off"></label>'+
+    '<div class="listChoices"></div><button class="pill primary" type="submit" disabled>添加到歌单</button></form>');
+  modal.dataset.panel='library';
+  const form=$('addSongs'),container=form.querySelector('.listChoices'),input=form.querySelector('input'),saveButton=form.querySelector('[type=submit]');
+  let limit=60;
+  function update(){
+    saveButton.disabled=!chosen.size;
+    saveButton.textContent=chosen.size?'添加 '+chosen.size+' 首':'添加到歌单';
+  }
+  function show(){
+    const query=lookupText(input.value),matches=available.filter(t=>matchesSong(t,query));
+    if(query)matches.sort((a,b)=>Number(lookupText(b.title)===query)-Number(lookupText(a.title)===query));
+    container.innerHTML=matches.slice(0,limit).map(t=>{
+      const already=included.has(t.id),selected=chosen.has(t.id);
+      return '<button class="listPick" data-pick="'+t.id+'" type="button" aria-pressed="'+(already||selected)+'" '+(already?'disabled':'')+'>'+
+        picture(t)+'<span class="meta"><strong>'+esc(t.title)+'</strong><small>'+esc(t.artist)+' · '+esc(sources[t.source])+'</small></span>'+
+        (already?'<span class="already">已添加</span>':'<i class="pickMark">'+icon('check',15)+'</i>')+'</button>';
+    }).join('')+(matches.length>limit?'<button class="link morePicks" type="button">加载更多</button>':'')+
+      (!matches.length?'<p class="pickEmpty">音乐库中没有匹配的歌曲</p>':'');
+  }
+  input.oninput=()=>{limit=60;show();container.scrollTop=0};
+  input.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+  container.onclick=e=>{
+    if(saveButton.hasAttribute('aria-busy'))return;
+    const row=e.target.closest('button');
+    if(!row)return;
+    if(row.classList.contains('morePicks')){
+      const n=limit;limit+=60;show();container.children[n]?.focus({preventScroll:true});return;
+    }
+    const id=row.dataset.pick;
+    if(!id||included.has(id))return;
+    if(chosen.has(id))chosen.delete(id);else chosen.add(id);
+    row.setAttribute('aria-pressed',String(chosen.has(id)));update();
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();event.stopPropagation();
+    if(!chosen.size||saveButton.disabled)return;
+    const ids=[...chosen];markPending(saveButton,true);
+    let added=false;
+    try{
+      if(owner){
+        await request('batch',{action:'import',list:list.id,ids});
+        added=true;await refresh();
+      }else{
+        list.ids=[...new Set([...list.ids,...ids])];save('lists',lists);shell();render();
+      }
+      if(form.isConnected&&modal.open){hideDialog();toast('已添加 '+ids.length+' 首',true)}
+    }catch(error){
+      if(!form.isConnected||leaving)return;
+      if(added){hideDialog();toast('已加入歌单，刷新页面后查看')}
+      else formError(form,error.message);
+    }finally{markPending(saveButton,false);update()}
+  };
+  show();
 }
