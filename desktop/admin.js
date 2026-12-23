@@ -17,7 +17,7 @@ function drawEvents(){
     const when=new Date(row.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
     const action=[platform,actions[row.op]].filter(Boolean).join(' · ');
     const status=row.upstream||row.status>=400&&row.status;
-    const label=[outcomes[row.kind],row.actual&&(sources[row.actual]||row.actual),status,row.recovered&&'重试成功'].filter(Boolean).join(' · ');
+    const label=[outcomes[row.kind],row.actual&&(sources[row.actual]||row.actual),status,row.recovered&&'重试成功',row.cached&&'缓存'].filter(Boolean).join(' · ');
     const cells=[when,stages[row.stage],action,label,row.ms+' ms',row.ref];
     if(query&&!cells.join(' ').toLowerCase().includes(query))continue;
     rows.push('<tr>'+cells.map((value,i)=>'<td'+(i===3&&!ok?' class="eventIssue"':'')+'>'+esc(value)+'</td>').join('')+'</tr>');

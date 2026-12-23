@@ -213,6 +213,12 @@ test('a shared QQ outage reports the same upstream code to both callers and name
   assert.equal(value.items.length,1);assert.equal(info.source,'qq');
   assert.deepEqual(info.failedSources,['qq']);assert.equal(info.kind,'partial');
   assert(!JSON.stringify(info).includes('sensitive'));
+  const repeated={};
+  const cached=await catalog.explore(params,signal,repeated);
+  assert.equal(calls,2);assert.equal(cached.warnings.length,1);
+  assert.equal(repeated.kind,'partial');assert.deepEqual(repeated.failedSources,['qq']);
+  assert.equal(repeated.source,'qq');assert.equal(repeated.upstream,503);
+  assert.equal(repeated.cached,true);assert.equal(cached.diagnostics,undefined);
 });
 test('the last consumer of a pending personal fetch releases the connection and reset invalidates it',async()=>{
   let calls=0,closed=0;

@@ -27,6 +27,7 @@ export function diagnostics(write){
     if(source(data.actual)!=='all')row.actual=source(data.actual);
     if(Array.isArray(data.failedSources))row.failedSources=data.failedSources.map(source).filter(s=>s!=='all').slice(0,13);
     if(data.recovered===true)row.recovered=true;
+    if(data.cached===true)row.cached=true;
     if(data.upstream)row.upstream=status(data.upstream);
     history.push(row);if(history.length>120)history.shift();
     if(count<120){

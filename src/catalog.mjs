@@ -222,17 +222,16 @@ async function load(client,request,signal,readBindings){
   await Promise.all(Array.from({length:Math.min(6,sources.length)},(_,i)=>worker(i)));
   signal.throwIfAborted();
   const data=results.filter(Boolean);
-  if(request.trace){
-    const failures=sources.filter((_,i)=>!results[i]||results[i].warnings.length);
-    if(failures.length){
-      const trace=request.trace;
-      if(sources.length>1)trace.failedSources=failures;
-      if(failures.length===1){
-        trace.source=failures[0];
-        if(failedStatus.has(failures[0]))trace.upstream=failedStatus.get(failures[0]);
-      }
-      trace.kind??=data.length?'partial':'unavailable';
+  const failures=sources.filter((_,i)=>!results[i]||results[i].warnings.length);
+  let diagnostics;
+  if(failures.length){
+    diagnostics={kind:request.trace?.kind||(data.length?'partial':'unavailable'),failedSources:failures};
+    if(failures.length===1){
+      diagnostics.source=failures[0];
+      const status=failedStatus.get(failures[0])||request.trace?.upstream;
+      if(status)diagnostics.upstream=status;
     }
+    if(request.trace)Object.assign(request.trace,diagnostics);
   }
   if(!data.length)throw bad(sources.length===1?sourceNames[sources[0]]+' 暂时无法连接，请稍后重试。':'音乐平台暂时无法连接，请稍后重试。',502);
   const notes=data.flatMap(d=>d.warnings);
@@ -249,7 +248,7 @@ async function load(client,request,signal,readBindings){
   const items=[...new Map(data.flatMap(d=>d.items).map(t=>[[t.source,t.type,t.remoteId||t.title].join('\n'),t])).values()];
   if(op==='charts')items.sort((a,b)=>Number(/热歌榜|热门单曲/.test(b.title))-Number(/热歌榜|热门单曲/.test(a.title)));
   return {tracks:interleave(tracks,sources),items:interleave(items,sources),warnings:[...new Set(notes)],title:data[0].title||request.title,pages:data[0].pages,
-    expires:Date.now()+(op==='mine'?30000:90000)};
+    expires:Date.now()+(op==='mine'?30000:90000),diagnostics};
 }
 
 export function createCatalog({getClient,remember,info,lookup,getBindings=async()=>new Map()}){
@@ -336,9 +335,12 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       found=op==='mine'?await personalPage(key,client,request,signal):
         await load(client,request,signal,merge?readBindings:null);
       check();save(key,found);
-    }else if(merge){
-      await readBindings(AbortSignal.any([signal,AbortSignal.timeout(4200)]));
-      check();
+    }else{
+      if(trace)Object.assign(trace,found.diagnostics,{cached:true});
+      if(merge){
+        await readBindings(AbortSignal.any([signal,AbortSignal.timeout(4200)]));
+        check();
+      }
     }
     const clean=params.get('clean')!=='0',short=params.get('short')!=='0',priority=params.get('priority');
     const warnings=[...found.warnings];
