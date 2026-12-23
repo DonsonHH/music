@@ -211,7 +211,7 @@ async function scenario(width){
     step='playing';
     await click('.mainPlay');await wait(()=>!document.querySelector('audio').paused);
     await click('#now .open');await click('#lyricSource');
-    const before=await audio.evaluate(a=>({src:a.src,time:a.currentTime}));
+    const before=await audio.evaluate(a=>({src:a.src,time:a.currentTime,volume:a.volume}));
     await click('[data-lyric-source=netease]');
     await wait(()=>document.querySelector('#lyricSource').textContent.includes('网易云'));
     assert(await audio.evaluate((a,prev)=>a.src===prev.src&&!a.paused&&a.currentTime>=prev.time-.1,before));
@@ -226,7 +226,7 @@ async function scenario(width){
     }finally{waitingAudio.gate.resolve();waitingAudio=null}
     await wait(()=>{const a=document.querySelector('audio');return a.currentTime>=26.5&&!a.paused&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('QQ')});
     assert.equal(await page.locator('audio').count(),1);
-    assert(await audio.evaluate(a=>!a.muted&&a.volume>0));
+    assert(await audio.evaluate((a,v)=>!a.muted&&a.volume===v,before.volume),'preserve the prior player volume, including zero');
     assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
     await click('.mainPlay');
     step='late lyric reply';
