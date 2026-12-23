@@ -168,6 +168,10 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 #addSongs .morePicks{display:flex;width:100%;min-height:44px;color:var(--accent)}
 .sub .empty{display:flex;flex-direction:column;align-items:center;gap:18px}
 .sub .empty .primary{background:var(--tint);color:var(--tintInk)}
+.removalText{overflow-wrap:anywhere;line-height:1.75}
+.removalActions{display:flex;gap:10px}
+.removalActions .pill{min-height:44px;flex:1;white-space:nowrap;background:var(--frost);box-shadow:var(--edgeLight),var(--tile-rim)}
+.removalActions .destructive{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,transparent)}
 .subactions [data-do=deleteList]{margin-left:auto}
 @media(max-width:560px){
   #modal[data-panel=library]{margin:auto auto max(10px,env(safe-area-inset-bottom));transform-origin:50% 100%;--from:translateY(38px) scale(.97);--away:translateY(24px) scale(.98);--curve:var(--morph)}
@@ -205,6 +209,11 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 .localSearch{margin:4px 0 12px}
 .localSearch .insetSearch{width:100%;padding-left:17px}
 .localSearch small{font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;font-size:12px}
+.insetSearch input[type=search]::-webkit-search-cancel-button{appearance:none}
+.insetSearch:has(#findList) input[type=search]::-webkit-search-cancel-button{appearance:auto}
+.rowPlay img[data-cover-url]:not([src]),.listPick img[data-cover-url]:not([src]),.songCap>img[data-cover-url]:not([src]){
+  background:linear-gradient(138deg,#9275c26e,transparent 68%),var(--surface);
+  border:0;box-shadow:var(--tile-rim)}
 .collection .empty{margin:0;padding:56px 0}
 @media(max-width:680px){
   .collectionTop{gap:4px;position:relative;padding:16px 13px;border-radius:var(--r-lg)}
@@ -299,3 +308,17 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   .browseRows.choosing input[data-track-select]{appearance:auto}
   .browseRows.choosing input:checked:after{display:none}
 }
+/* Protect type even on software compositors which report support for
+   backdrop-filter but render only the unblurred translucent layer. */
+body.light{--float:#fbfafff4;--modal:#fcfbfffa;--chrome:linear-gradient(120deg,#ffffff80,transparent 55%),#faf9fff6}
+@supports (-moz-appearance:none){
+  body{--float:#242233f9;--modal:#1f1e2dfa;--chrome:linear-gradient(140deg,#ffffff0c,transparent),#191925f9}
+  body.light{--float:#fbfafffc;--modal:#fcfbfffd;--chrome:linear-gradient(135deg,#fff9,transparent),#faf9fffb}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  body,body.light{--float:var(--side);--modal:var(--side);--chrome:var(--side)}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  body,body.light{--float:var(--side);--modal:var(--side);--chrome:var(--side);--frost:var(--tile)}
+}
+body.still{--float:var(--side);--modal:var(--side);--chrome:var(--side)}

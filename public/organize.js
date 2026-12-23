@@ -1,6 +1,10 @@
 // The queue belongs to the current listening session. No search terms, private
 // track references or pending operations are written to browser storage.
 const queuePanel=$('queue');
+function confirmRemoval(title,message,action,label){
+  popup(title,'<p class="removalText">'+esc(message)+'</p><div class="removalActions">'+
+    '<button class="pill" autofocus data-do="close">取消</button>'+pill(action,label,'trash','destructive')+'</div>');
+}
 let removedSong;
 const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
@@ -30,23 +34,32 @@ function listFindBar(){
 function filterLocal(){
   const input=$('localFind');
   if(!input)return;
-  const needle=lookupText(input.value),matches=localSongs.filter(t=>matchesSong(t,needle));
-  visible=matches;
+  if(trail[at]?.view===view)trail[at].find=input.closest('.localSearch').hidden?undefined:input.value;
+  const needle=lookupText(input.value),matches=[];
   const section=input.closest('.sub'),rows=section.querySelectorAll('.track');
-  for(const row of rows)row.hidden=!matchesSong(get(row.dataset.track),needle);
+  for(const row of rows){
+    const track=get(row.dataset.track),include=track&&matchesSong(track,needle);
+    if(row.hidden===!!include)row.hidden=!include;
+    if(include)matches.push(track);
+  }
+  visible=matches;
   $('localHits').textContent=needle?matches.length+' / '+localSongs.length:'';
   $('noLocalResults').hidden=!!matches.length;
   for(const el of section.querySelectorAll('[data-do=all],[data-do=downloadVisible]'))el.disabled=!matches.length;
   const playButton=section.querySelector('[data-do=all]');
-  if(playButton)playButton.lastChild.textContent=needle?'播放结果':'播放全部';
+  if(playButton){
+    const text=[...playButton.childNodes].find(node=>node.nodeType===Node.TEXT_NODE);
+    if(text)text.textContent=needle?'播放结果':'播放全部';
+  }
 }
-function findSongs(open){
+function findSongs(open,restore){
   const input=$('localFind');
   if(!input)return;
   const trigger=document.querySelector('[data-do=findSongs]'),bar=input.closest('.localSearch');
   bar.hidden=!open;trigger.setAttribute('aria-expanded',String(open));
   if(open){
-    input.focus({preventScroll:true});input.select();
+    if(restore!==undefined)input.value=restore;
+    else{input.focus({preventScroll:true});input.select()}
     input.oninput=filterLocal;
     input.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();findSongs(false)}};
     filterLocal();
@@ -63,6 +76,8 @@ function queueState(){
   if(!shuffle)return;
   shuffle.setAttribute('aria-pressed',String(random));
   const repeat=queuePanel.querySelector('[data-do=queueLoop]');
+  repeat.setAttribute('aria-label',repeatLabels[loop]);
+  if(repeat.dataset.mode===String(loop))return;
   repeat.innerHTML=icon('repeat',17)+'<span>'+repeatLabels[loop]+'</span>';
   repeat.dataset.mode=String(loop);
 }
@@ -121,6 +136,7 @@ function findInQueue(open){
   }
   queuePanel.querySelector('[data-do=findQueue]').setAttribute('aria-pressed','false');
   input.value='';filterQueue();positionCurrent(true);
+  queuePanel.style.removeProperty('--find-height');
 }
 function showUndo(){
   const tray=queuePanel.querySelector('.queueUndo');

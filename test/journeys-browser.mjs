@@ -43,6 +43,72 @@ const provider=await serve(createServer((req,res)=>{
 }));
 const url=await serve(buildServer({username:'listener',password,folder:root,ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
 const scenarios={
+  async visitorBack({page,click,audio}){
+    for(const query of ['海岸','晨光']){
+      await page.fill('#query',query);await page.press('#query','Enter');
+      await page.getByRole('heading',{name:'“'+query+'”'}).waitFor();
+      assert(await page.locator('main .track').count());
+    }
+    await click('[data-do=back]');
+    assert.equal(await page.locator('#query').inputValue(),'海岸');
+    assert.equal(await page.locator('main [data-track=coast]').count(),1);
+    assert.equal(await page.locator('main [data-track^="s-"]').count(),0);
+    assert.equal(await audio.getAttribute('src'),null);
+    assert(!await page.locator('[data-do=upload]').count());
+  },
+  async focusAndScope({page,click,go,audio}){
+    await go('p-0');
+    const opener=page.locator('main [data-do="more:s-6"]');
+    await opener.focus();await page.keyboard.press('Enter');
+    await page.locator('dialog').waitFor({state:'visible'});
+    await page.locator('dialog [data-do="addTo:s-6"]').press('Enter');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog').waitFor({state:'hidden'});
+    assert(await opener.evaluate(el=>el===document.activeElement),'return keyboard focus to the song');
+    await page.keyboard.press('Enter');
+    await click('dialog [data-do="addTo:s-6"]');
+    await click('dialog [data-do="create:s-6"]');
+    await page.locator('#newList input').fill('临时输入');
+    await click('dialog [aria-label="返回上一步"]');await page.locator('#findList').waitFor();
+    await click('dialog [aria-label="返回上一步"]');await page.locator('dialog [data-do="enqueue:s-6"]').waitFor();
+    await click('dialog [data-do=close]');await page.locator('dialog').waitFor({state:'hidden'});
+    await click('main [data-do=deleteList]');
+    const confirm=page.locator('dialog');
+    assert.match(await confirm.innerText(),/日落公路/);
+    await confirm.getByRole('button',{name:'取消',exact:true}).click();
+    await confirm.waitFor({state:'hidden'});
+    assert.equal(await page.locator('main .track').count(),85);
+    assert.equal(await audio.getAttribute('src'),null);
+  },
+  async returnToFilter({page,go,click,audio}){
+    await go('p-0');
+    await click('[data-do=findSongs]');
+    await page.fill('#localFind','早班车');
+    const shown=page.locator('main .track:visible');
+    const count=await shown.count();
+    assert.equal(count,7);
+    await click('main .track:visible [data-do^="more:"]');
+    await click('dialog [data-do^="addTo:"]');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#localFind').inputValue(),'早班车');
+    await click('#account [data-do=preferences]');
+    await click('#arrows [data-do=back]');
+    assert.equal(await page.locator('#localFind').inputValue(),'早班车','back restores the same on-page filter');
+    assert.equal(await shown.count(),count);
+    assert.equal(await audio.getAttribute('src'),null);
+    await go('library');
+    assert(!await page.locator('#localFind').isVisible());
+    await click('[data-do=findSongs]');await page.fill('#localFind','夏夜');
+    await click('main .track:visible [data-do^="more:"]');
+    await click('dialog [data-do^="addTo:"]');
+    await click('dialog [data-do^="put:p-5:"]');
+    await page.locator('dialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#localFind').inputValue(),'夏夜');
+    assert.equal(await shown.count(),7);
+    const track=await shown.first().getAttribute('data-track');
+    const reset=await page.request.post(url+'/api/lists',{headers:{origin:url,'x-donson':'1'},data:{id:'p-5',track,remove:true}});
+    assert(reset.ok());
+  },
   async chooseSeveral({page,click,shot,audio}){
     await page.fill('#query','听风');await page.press('#query','Enter');
     await page.waitForSelector('.browseBatch');
@@ -222,7 +288,8 @@ try{
     if(process.env.CASES&&!process.env.CASES.split(',').includes(name))continue;
     for(const width of (process.env.JOURNEY_WIDTHS||'1440,390').split(',').map(Number)){
       const height=width>=1100?900:width===844?390:width===320?640:844;
-      const page=await browser.newPage({storageState,viewport:{width,height},hasTouch:width<980,colorScheme:process.env.LIGHT?'light':'dark',reducedMotion:process.env.MOVE?'no-preference':'reduce'});
+      const guest=name.startsWith('visitor');
+      const page=await browser.newPage({storageState:guest?undefined:storageState,viewport:{width,height},hasTouch:width<980,colorScheme:process.env.LIGHT?'light':'dark',reducedMotion:process.env.MOVE?'no-preference':'reduce'});
       const errors=[];page.on('pageerror',err=>errors.push(err.message));
       page.setDefaultTimeout(engine==='webkit'?40000:8500);
       const click=async selector=>page.locator(selector).first().click();
@@ -236,7 +303,7 @@ try{
         await page.screenshot({path:join(output,engine+'-'+width+'-'+id+'.png'),animations:'disabled'});
       };
       try{
-        await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForSelector('#browseHome');
+        await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForSelector(guest?'.hero':'#browseHome');
         const audio=page.locator('audio');
         assert.equal(await audio.evaluate(a=>{a.volume=1;return a.volume}),0);
         await test({page,width,height,click,go,audio,shot});

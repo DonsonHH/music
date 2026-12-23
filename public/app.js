@@ -76,7 +76,7 @@ function clearSession(){
   audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
-  clearTimeout(expiry);db.clear();library=[];queue=[];playNext=[];localSongs=[];results=[];current=null;tintPlayer(null);
+  clearTimeout(expiry);db.clear();library=[];queue=[];playNext=[];removedSong=null;localSongs=[];trail=[];results=[];current=null;tintPlayer(null);
   document.body.hidden=true;location.replace('/');
 }
 function armExpiry(ms){
@@ -204,6 +204,7 @@ function go(target,index){
   const priorType=canAnimate()&&document.querySelector('.browseTabs [aria-pressed=true]')?.getBoundingClientRect();
   closePanels();
   trail[at].top=$('rightPane').scrollTop;
+  if(view==='search'&&trail[at].query===undefined)trail[at].query=query;
   if(index!==undefined)at=index;
   else if(trail[at].view!==target){
     trail.splice(at+1,Infinity,{view:target,top:0});
@@ -212,7 +213,12 @@ function go(target,index){
   }
   const hash=target==='settings'?'#settings'+(settingsTab==='playback'?'':'/'+settingsTab):'';
   if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash);
-  view=target; $('query').value=view==='search'?query:'';
+  view=target;
+  if(view==='search'){
+    if(index!==undefined)query=trail[at].query||'';
+    else trail[at].query=query;
+  }
+  $('query').value=view==='search'?query:'';
   shell();render();$('rightPane').scrollTop=index===undefined?0:trail[at].top;
   if(changed){
     glide($('content'),[{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],180);
@@ -330,11 +336,18 @@ function render(){
     ${searchable?listFindBar()+'<p id="noLocalResults" class="empty" hidden>没有匹配的歌曲</p>':''}
     ${view==='search'&&loading?'<p class="empty">正在搜索各个音源…</p>':''}${view==='search'&&searchError?'<p class="empty">'+esc(searchError)+'</p>':''}
     ${visible.length?rows(visible):(view!=='search'||(!loading&&!searchError)?'<div class="empty">'+empty+(list?pill('fillList','添加歌曲','plus','primary'):pill('startSearch','去搜索','search'))+'</div>':'')}</section>`;
+  if(searchable&&trail[at]?.find!==undefined)findSongs(true,trail[at].find);
 }
 async function search(){
   const term=$('query').value.trim();
   if(!term)return;
   if(owner)return discoverySearch(term);
+  if(view==='search'&&query!==term){
+    trail[at].top=$('rightPane').scrollTop;
+    trail.splice(at+1,Infinity,{view:'search',top:0,query:term});
+    if(trail.length>80)trail.shift();
+    at=trail.length-1;
+  }
   query=term;results=[];loading=false;searchError='';go('search');$('query').blur();
 }
 
@@ -935,7 +948,7 @@ async function action(code){
     if(pendingBatch)await startDownload(pendingBatch.ids.slice(part*40,(part+1)*40),pendingBatch.title+' '+(part+1));
     break;
   }
-  case 'clearHistory':popup('清空最近播放？',pill('confirmClear','确认清空','trash','primary'));break;
+  case 'clearHistory':confirmRemoval('清空最近播放？','将清空最近播放的 '+historyIds.length+' 条记录，音乐库和歌单会保留。','confirmClear','确认清空');break;
   case 'confirmClear':{
     if(owner)await request('history',{action:'clear'});else save('history',[]);
     historyIds=[];lastReported='';closePanels();render();break;
@@ -992,7 +1005,7 @@ async function action(code){
     else popup('加入公开精选',`<p>访客将能听到《${esc(get(id).title)}》。请确认你有权公开播放这首歌及其匹配版本。</p>${pill('publish:'+id,'确认公开','radio','primary')}`);
     break;
   case 'publish':await change(id,'visibility',true);toast('已加入公开精选');break;
-  case 'remove':popup('从曲库移除',`<p>移除《${esc(get(id).title)}》？${get(id).source==='local'?'同时删除这次补录的音频副本。':''}</p>${pill('confirmRemove:'+id,'确认移除','trash','primary')}`);break;
+  case 'remove':confirmRemoval('从曲库移除？','《'+get(id).title+'》将从曲库、喜欢和相关歌单中移除。'+(get(id).source==='local'?'同时删除这次补录的音频副本。':''),'confirmRemove:'+id,'确认移除');break;
   case 'confirmRemove':await change(id,'remove');toast('曲目已移除');break;
   case 'create':listEditor(null,id);break;
   case 'fillList':pickSongsForList();break;
@@ -1000,8 +1013,14 @@ async function action(code){
   case 'stopFinding':findSongs(false);break;
   case 'startSearch':closePanels(true);$('query').focus();$('query').select();break;
   case 'renameList':listEditor(lists.find(l=>l.id===view));break;
-  case 'deleteList':popup('删除歌单','<p>歌曲仍会保留在曲库中。</p>'+pill('confirmList','确认删除','trash','primary'));break;
-  case 'confirmList':await updateList({id:view,remove:true});go('library');break;
+  case 'deleteList':{
+    const list=lists.find(l=>l.id===view);
+    if(list)confirmRemoval('删除歌单？','「'+list.name+'」将被删除，歌曲仍保留在音乐库。','confirmList:'+list.id,'确认删除');
+    break;
+  }
+  case 'confirmList':if(view===id&&lists.some(l=>l.id===id)){
+    await updateList({id,remove:true});if(view===id)go('library');
+  }break;
   case 'addTo':playlistPicker(id);break;
   case 'put':await fileInList(extra,id);break;
   case 'unlist':await updateList({id:view,track:id,remove:true});break;
