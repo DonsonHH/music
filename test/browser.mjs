@@ -91,7 +91,7 @@ async function scenario(width,height){
    await page.waitForSelector('.track .rowPlay:has-text("周杰伦")',{timeout:25000});
    stat.onlineResults=await page.locator('.track').count();
    const track=page.locator('.track .rowPlay').filter({has:page.getByText('周杰伦',{exact:true})}).filter({has:page.getByText('晴天',{exact:true})}).first();
-   const source=await track.locator('..').locator('.src,.sourceChip').first().textContent();stat.platform=source;
+   const source=await track.locator('xpath=..').locator('.src,.sourceChip').first().textContent();stat.platform=source;
    await track.click();await page.waitForFunction(()=>{let a=document.querySelector('audio');return a.currentTime>.25&&a.src.includes('/s-')},null,{timeout:45000});
    stat.onlineDuration=await page.locator('audio').evaluate(a=>a.duration);
    await click('.mainPlay');await click('.open');await page.waitForSelector('#verses button,#verses p',{timeout:16000});stat.lyricRows=await page.locator('#verses button').count();

@@ -101,6 +101,21 @@ async function review(width,height,storageState){
       assert.equal(await page.locator('.prefTabs [aria-pressed=true]').count(),1);
       await first.press('Enter');await page.waitForSelector('#sleepSelect');
       assert.equal(await page.locator('.prefTabs .movingHighlight').count(),0,'keyboard activation does not drift');
+      if(mobile&&engine==='chromium'){
+        const session=await page.context().newCDPSession(page);
+        const touch=async (type,fraction)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:fraction==null?[]:[
+          {x:a.x+a.width/2+(b.x+b.width/2-a.x-a.width/2)*fraction,y:a.y+a.height/2,id:7}
+        ]});
+        for(const end of ['touchCancel','touchEnd']){
+          await touch('touchStart',0);
+          for(const fraction of [.15,.36,.58,.8,1])await touch('touchMove',fraction);
+          assert.equal(await first.getAttribute('aria-pressed'),'true');
+          await touch(end);
+          await settle();
+          assert.equal(await next.getAttribute('aria-pressed'),String(end==='touchEnd'),'touch drag commits only when released');
+        }
+        await session.detach();
+      }
       if(width<=970)await click('#arrows [data-do=menu]');
       await click('#nav [data-view=home]');await page.waitForSelector('#browseHome');
     }
@@ -158,7 +173,14 @@ async function review(width,height,storageState){
       await click('#verses button[data-do="line:5"]');
       await page.waitForFunction(()=>document.querySelector('audio').currentTime>=6.8);
       await click('#controls .mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
-      await page.waitForFunction(()=>document.querySelector('#verses .active')?.dataset.do==='line:5');
+      await page.waitForFunction(()=>document.querySelector('#verses .active')?.dataset.do==='line:5'||
+        document.querySelector('audio').currentTime>=9.9);
+      if(await audio.evaluate(a=>a.currentTime>=9.9)){
+        // The slower software engines may deliver the pause after this short
+        // cue ends. Seek back while paused, then verify the actual line.
+        await audio.evaluate(a=>{a.currentTime=7.05});
+        await page.waitForFunction(()=>!document.querySelector('audio').seeking&&document.querySelector('#verses .active')?.dataset.do==='line:5');
+      }
       await shot('lyrics');
       if(!shotsOnly){
         const pane=page.locator('#verses');
@@ -213,6 +235,10 @@ async function review(width,height,storageState){
         assert(await audio.evaluate(a=>a.paused),'resuming follow does not resume audio');
         const n=requested.length;await active().press('ArrowDown');
         assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'line:7');
+        await page.keyboard.press('End');await page.keyboard.press('Escape');
+        assert(await active().evaluate(el=>document.activeElement===el),'restored lyrics need the active keyboard focus');
+        await page.keyboard.press('End');await resume.waitFor({state:'hidden',timeout:7000});
+        assert(await active().evaluate(el=>document.activeElement===el),'automatic follow leaves focus on the sung line');
         assert.equal(requested.length,n);
       }
       await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
@@ -234,6 +260,26 @@ async function review(width,height,storageState){
           return {edge:Math.min(menu.left,menu.top,innerWidth-menu.right,innerHeight-menu.bottom),title:covers(info),seek:covers(rail),button:covers(button)};
         });
         assert(layout.edge>=5&&!layout.title&&!layout.seek&&!layout.button,'quality panel should avoid the title, timeline and trigger '+JSON.stringify(layout));
+      }
+      await page.keyboard.press('Escape');await page.locator('#qualityMenu').waitFor({state:'hidden'});
+      await click('#lyricSource');await page.waitForSelector('#sourcePicker .sourceOption');
+      await page.waitForTimeout(460);await shot('lyric-source');
+      if(!shotsOnly){
+        const covered=await page.evaluate(()=>{
+          const b=document.querySelector('#sourcePicker').getBoundingClientRect();
+          return ['.stageMeta','.timeline','#grabber','#lyricSource','.qualityBadge'].filter(selector=>{
+            const c=document.querySelector(selector).getBoundingClientRect();
+            return c.width>0&&c.left<b.right&&c.right>b.left&&c.top<b.bottom&&c.bottom>b.top;
+          });
+        });
+        assert.deepEqual(covered,[],'lyric choices must stay clear of controls and metadata');
+        assert(await page.locator('#sourcePicker .sourceList').evaluate(el=>el.clientHeight>=44),'at least one complete source target must fit');
+        const inside=await page.locator('#sourcePicker .sourceOption').last().evaluate(el=>{
+          el.scrollIntoView({block:'nearest'});
+          const r=el.getBoundingClientRect(),p=el.closest('#sourcePicker').getBoundingClientRect();
+          return r.top>=p.top-1&&r.bottom<=p.bottom+1;
+        });
+        assert(inside,'the last source can be reached even in a short window');
       }
       await page.keyboard.press('Escape');await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
     }
@@ -343,7 +389,7 @@ try{
   assert(response.ok());const state=await login.storageState();await login.dispose();
   const cases=process.env.CASES;
   if(cases!=='admin')for(const width of (process.env.GLASS_WIDTHS||'1860,390').split(',').map(Number))
-    await review(width,width>1600?1072:width===844?390:width===320?640:width>900?900:844,state);
+    await review(width,Number(process.env.GLASS_HEIGHT)||(width>1600?1072:width===844?390:width===568?320:width===480?315:width===320?640:width>900?900:844),state);
   if(!cases||cases.includes('admin'))await manage();
 }finally{
   await browser.close();

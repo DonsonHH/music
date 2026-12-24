@@ -355,3 +355,24 @@ body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#ff
   .browseBatch:not(.selecting) small{font-size:11px}
 }
 @media(forced-colors:active){.platformMark{color:CanvasText;background:none}.platformMark use{fill:currentColor}}
+#sourcePicker.shortPicker{display:block;overflow-y:auto;scrollbar-width:thin;scroll-padding-block:6px}
+#sourcePicker.shortPicker .sourceList{display:grid;overflow:visible;min-height:max-content}
+#sourcePicker.shortPicker .pickerHead{min-height:34px}
+#sourcePicker.shortPicker .sourceOption{min-height:44px}
+#sourcePicker.shortPicker .matchNote{padding-top:6px}
+#qualityMenu.shortPicker{padding:6px 10px;scrollbar-width:thin;overscroll-behavior:contain}
+#qualityMenu.shortPicker .qualityHead{margin:0}
+#qualityMenu.shortPicker .levelRail{height:42px;margin-top:1px}
+#qualityMenu.shortPicker .levelTrack{inset-block:9px}
+#qualityMenu.shortPicker .levelThumb{top:7px}
+#qualityMenu.shortPicker .sourceActions{margin:3px 0 0}
+#qualityMenu.shortPicker .tiers button{min-width:0}
+@media(max-height:415px) and (max-width:519px){
+  body.immersive{--stageBottom:114px}
+  .immersive #player{grid-template-rows:52px 54px;padding-bottom:4px}
+  .immersive #controls{grid-column:1/-1;grid-row:2;display:flex;align-items:center;justify-content:center;gap:0;width:100%}
+  .immersive #controls .ic{width:clamp(34px,10vw,44px);height:40px}
+  .immersive #controls .mainPlay{height:44px;width:44px}
+  .immersive #tools :is([data-do=queue],[data-do=lyricView]){grid-row:2;grid-column:1;justify-self:start;margin:0;width:34px;height:40px}
+  .immersive #tools [data-do=queue]{grid-column:5;justify-self:end}
+}

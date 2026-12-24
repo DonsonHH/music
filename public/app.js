@@ -1,7 +1,6 @@
 import {icon} from './icons.js';
 const $=id=>document.getElementById(id),modal=$('modal');
 let audio=$('audio');
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
 const artworkURL=path=>artworkURLs[path]||path;
 let coverRevision=0;

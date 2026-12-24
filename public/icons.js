@@ -1,3 +1,4 @@
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
   addList:'M3 5h13M3 11h9M3 17h7M17.5 11v10m-5-5h10',
   multi:'M3 6l1.8 1.8L8.5 4M12 6h9M3 13l1.8 1.8L8.5 11M12 13h9M3.5 20h4M12 20h9',
@@ -80,16 +81,13 @@ function providerMark(source){
   }
   return '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" class="platformMark pm-'+source+'"><use href="#'+id+'" fill="currentColor"/></svg>';
 }
-function escapeName(label){
-  return String(label||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
 function actionGlyph(action,label,glyph,cls='',locked=false){
-  const name=escapeName(label);
+  const name=esc(label);
   return '<button type="button" class="pill glyphAction '+cls+'" data-do="'+action+'" title="'+name+'" aria-label="'+name+'" '+
     (locked?'disabled':'')+'>'+icon(glyph,19)+'</button>';
 }
 function platformBadge(source,label){
-  const mark=providerMark(source),name=escapeName(label);
+  const mark=providerMark(source),name=esc(label);
   if(!mark)return name;
   return '<span class="platformBadge" title="'+name+'">'+mark+'<span class="spoken">'+name+'</span></span>';
 }

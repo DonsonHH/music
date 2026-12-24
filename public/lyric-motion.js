@@ -65,10 +65,14 @@ const lyricFollow=(()=>{
       for(let i=Math.max(0,index-4);i<=Math.min(verses.length-1,index+4);i++)
         pane.children[i].dataset.distance=Math.abs(index-i);
     }
-    if(!scrollUntil)center(index,!instant&&previous>=0&&index===previous+1);
+    if(!scrollUntil){
+      center(index,!instant&&previous>=0&&index===previous+1);
+      if(previous!==index&&pane.contains(document.activeElement)&&document.activeElement!==pane)
+        pane.children[index]?.focus({preventScroll:true});
+    }
   }
   function follow(){
-    const focus=document.activeElement===back;
+    const focus=document.activeElement===back||pane.contains(document.activeElement);
     clearTimeout(timer);scrollUntil=0;held=false;back.hidden=true;
     pane.classList.remove('browsing');
     center(activeLine,!keyboardSurface);

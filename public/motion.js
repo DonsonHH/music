@@ -9,25 +9,36 @@ function placeListeningMenu(el,target){
   const rect=target.getBoundingClientRect(),cx=rect.left+rect.width/2;
   const inset=10,docked=!!target.closest('#player'),inside=!!target.closest('#stage');
   const dock=$('player').getBoundingClientRect(),info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
+  const staged=info&&isShown($('stage'));
+  const free=staged?Math.floor(innerWidth-info.right-2*inset):0;
+  // A short landscape window can fit a complete picker to the right of
+  // the sleeve. Do not shrink the active controls into the title or grip.
+  const alongside=staged&&!portrait()&&free>=232&&(inside||info.top<274);
+  el.style.maxWidth=alongside?free+'px':'';
   const maxX=innerWidth-el.offsetWidth-inset;
   const clampX=x=>Math.max(inset,Math.min(maxX,x));
   let x=clampX(cx-el.offsetWidth/2),ceiling=inset;
   let end=docked?dock.top-inset:rect.top-inset,start=rect.bottom+inset;
-  const floor=(inside?dock.top:innerHeight)-inset;
-  if(info&&isShown($('stage'))){
-    if(docked){
+  const floor=(inside||docked?dock.top:innerHeight)-inset;
+  if(staged){
+    const safeTop=$('stage').querySelector('.stageTop').getBoundingClientRect().bottom+5;
+    if(alongside){
+      x=clampX(Math.max(x,info.right+inset));
+      ceiling=safeTop;start=Math.max(start,safeTop);
+    }else if(docked){
       if(!portrait()){
-        x=clampX(Math.max(x,info.left));
+        x=clampX(Math.max(x,info.left));ceiling=safeTop;
         end=Math.min(end,info.top-inset);
       }else ceiling=info.bottom+inset;
-    }else if(inside&&x<info.right&&x+el.offsetWidth>info.left&&info.top<start+el.offsetHeight){
+    }else if(inside&&x<info.right&&x+el.offsetWidth>info.left){
       start=Math.max(start,info.bottom+inset);
     }
   }
   const above=docked||(!inside&&(end-ceiling>=el.offsetHeight||end-ceiling>floor-start));
   const room=above?end-ceiling:floor-start;
-  const limit=Math.max(100,Math.min(innerHeight-2*inset,room));
+  const limit=Math.max(staged?44:100,Math.min(innerHeight-2*inset,room));
   el.style.maxHeight=(el.id==='sourcePicker'?Math.min(limit,innerHeight*.65,490):limit)+'px';
+  el.classList.toggle('shortPicker',limit<245);
   const y=Math.max(inset,Math.min(innerHeight-el.offsetHeight-inset,above?end-el.offsetHeight:start));
   el.style.top=y+'px';el.style.left=x+'px';
   el.dataset.side=above?'above':'below';
@@ -175,7 +186,13 @@ document.addEventListener('pointerdown',event=>{
   if(!bar||event.button||!event.isPrimary||first.disabled)return;
   const items=[...bar.querySelectorAll('button')].map(el=>({el,box:el.getBoundingClientRect()}));
   segmentDrag={bar,first,items,id:event.pointerId,x:event.clientX,y:event.clientY};
+  if(event.pointerType==='touch')bar.addEventListener('touchmove',holdSegment,{passive:false});
 });
+function holdSegment(event){
+  if(!segmentDrag||event.touches.length!==1||!event.cancelable)return;
+  const t=event.touches[0],dx=Math.abs(t.clientX-segmentDrag.x),dy=Math.abs(t.clientY-segmentDrag.y);
+  if(dx>=6&&dx>dy)event.preventDefault();
+}
 document.addEventListener('pointermove',event=>{
   const drag=segmentDrag;
   if(!drag||event.pointerId!==drag.id)return;
@@ -183,7 +200,7 @@ document.addEventListener('pointermove',event=>{
   if(!bar.isConnected)return releaseSegment();
   const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
   if(!drag.lens){
-    if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){segmentDrag=null;return}
+    if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx))return releaseSegment();
     if(Math.abs(dx)<6)return;
     bar.setPointerCapture(drag.id);
     const lens=drag.lens=document.createElement('i');
@@ -208,7 +225,11 @@ document.addEventListener('pointermove',event=>{
 function releaseSegment(event){
   const drag=segmentDrag;
   if(!drag||event?.pointerId!=null&&event.pointerId!==drag.id)return;
+  // Touch starts with implicit capture on the button. Its loss is the
+  // expected hand-off to the bar, not a cancellation of the gesture.
+  if(event?.type==='lostpointercapture'&&event.target!==drag.bar)return;
   segmentDrag=null;
+  drag.bar.removeEventListener('touchmove',holdSegment);
   if(!drag.lens)return;
   const {bar,lens,next,bounds}=drag;
   const origin=lens.getBoundingClientRect();
