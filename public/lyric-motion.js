@@ -2,15 +2,21 @@
 // nearby lines while following, never the entire lyric or an idle timeline.
 const lyricFollow=(()=>{
   const pane=$('verses'),back=$('lyricFollow'),moving=new Map();
-  let timer,cueTimer,held=false;
+  let timer,cueTimer,held=false,nextCue;
   function schedule(){
-    clearTimeout(cueTimer);
     const next=verses[activeLine+1];
-    if(!next||audio.paused||audio.seeking||document.hidden||!isShown($('stage'))||audio.readyState<2)return;
+    if(!next||audio.paused||audio.seeking||document.hidden||!isShown($('stage'))||audio.readyState<2){
+      clearTimeout(cueTimer);nextCue=null;return;
+    }
+    if(next===nextCue)return;
+    clearTimeout(cueTimer);nextCue=null;
     // Media timeupdate can be several hundred milliseconds apart. Wake at
     // the next cue only, and re-read the media clock if playback stalled.
     const seconds=(next.time-prefs.offset-.09-audio.currentTime)/Math.max(.1,audio.playbackRate);
-    if(seconds>0&&seconds<30)cueTimer=setTimeout(()=>syncLyrics(),Math.ceil(seconds*1000)+6);
+    if(seconds>0&&seconds<30){
+      nextCue=next;
+      cueTimer=setTimeout(()=>{nextCue=null;syncLyrics()},Math.ceil(seconds*1000)+6);
+    }
   }
   const translate=el=>parseFloat(getComputedStyle(el).translate.split(' ')[1])||0;
   function cancel(){
@@ -18,7 +24,7 @@ const lyricFollow=(()=>{
     moving.clear();
   }
   function reset(){
-    clearTimeout(timer);clearTimeout(cueTimer);cancel();scrollUntil=0;held=false;
+    clearTimeout(timer);clearTimeout(cueTimer);nextCue=null;cancel();scrollUntil=0;held=false;
     pane.classList.remove('browsing');back.hidden=true;
   }
   function center(index,animate){
@@ -52,6 +58,7 @@ const lyricFollow=(()=>{
   }
   function sync(index,previous,instant){
     if(!isShown($('stage')))return;
+    if(instant)nextCue=null;
     schedule();
     if(index!==previous||instant){
       for(const el of pane.querySelectorAll('[data-distance]'))delete el.dataset.distance;

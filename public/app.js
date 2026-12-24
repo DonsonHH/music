@@ -34,7 +34,12 @@ function picture(t,cls=''){
   return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${alternate}${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
-const pill=(act,label,name,cls='')=>`<button class="pill ${cls}" data-do="${act}"${['downloadVisible','clearHistory'].includes(act)?' aria-label="'+esc(label)+'" title="'+esc(label)+'"':''}>${icon(name,16)}${esc(label)}</button>`;
+const pill=(act,label,name,cls='')=>['hero','all','fillList','downloadVisible','clearHistory','browse:featured'].includes(act)?
+  actionGlyph(act,label,name,cls):`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
+function rowSource(track){
+  return platformBadge(track.source,sources[track.source])+
+    (owner&&track.saved&&!track.public?'<span class="privateTrack" title="私人曲目">'+icon('lock',13)+'<span class="spoken">私人</span></span>':'');
+}
 const db=new Map(),get=id=>db.get(id),songs=ids=>ids.map(get).filter(Boolean);
 const sources={studio:'原创器乐',local:'本地',...sourceNames};
 const nav=[['home','发现音乐','compass'],['library','音乐库','library'],['likes','我喜欢的','heart'],['history','最近播放','recent']];
@@ -270,9 +275,9 @@ function rows(ts,compact=false,grouped=false,offset=0){
     const i=index+offset,chip=grouped?sourceChip(t):'';
     return `<div class="track ${t.id===current?.id?'current':''}" data-track="${t.id}">
     <button class="rowPlay" data-${compact?'jump':'play'}="${t.id}"><span class="num" data-number="${i+1}">${t.id===current?.id&&!audio.paused?icon('wave',17):String(i+1).padStart(2,'0')}</span>
-    ${picture(t)}<span class="meta"><strong>${t.preview?'<em class="previewTag">试听</em>':''}${esc(t.title)}</strong><small>${!compact&&!chip&&owner?'<span class="phoneSource">'+esc(sources[t.source])+(t.saved&&!t.public?' · 私人':'')+' · </span>':''}<span>${esc(t.artist)}</span></small></span>
+    ${picture(t)}<span class="meta"><strong>${t.preview?'<em class="previewTag">试听</em>':''}${esc(t.title)}</strong><small>${!compact&&!chip&&owner?'<span class="phoneSource">'+rowSource(t)+'</span>':''}<span>${esc(t.artist)}</span></small></span>
     ${compact?'':`<span class="album">${esc(t.album)}</span>`}</button>
-    ${compact?'':(chip||`<span class="src">${esc(sources[t.source])}${owner&&t.saved&&!t.public?' · 私人':''}</span>`)+heart(t.id)}<time>${t.duration?fmt(t.duration):'—'}</time>${compact?(t.id===current?.id?'<span class="queueWave">'+icon('wave',18)+'</span>':btn('prioritize:'+t.id,'下一首播放','queue',18)):''}${btn(compact?'dequeue:'+t.id:'more:'+t.id,compact?'从队列移除':'更多',''+(compact?'close':'more'),19)}</div>`;
+    ${compact?'':(chip||`<span class="src">${rowSource(t)}</span>`)+heart(t.id)}<time>${t.duration?fmt(t.duration):'—'}</time>${compact?(t.id===current?.id?'<span class="queueWave">'+icon('wave',18)+'</span>':btn('prioritize:'+t.id,'下一首播放','queue',18)):''}${btn(compact?'dequeue:'+t.id:'more:'+t.id,compact?'从队列移除':'更多',''+(compact?'close':'more'),19)}</div>`;
   }).join('');
 }
 function syncTrackStates(){
@@ -860,7 +865,7 @@ async function like(id){
       track.saved=true;
       if(!library.some(t=>t.id===id))library.push(track);
       for(const el of document.querySelectorAll('[data-track="'+CSS.escape(id)+'"] :is(.src,.phoneSource)')){
-        el.textContent=sources[track.source]+(track.public?'':' · 私人')+(el.classList.contains('phoneSource')?' · ':'');
+        el.innerHTML=rowSource(track);
       }
       if(view==='library')syncPersonalRows(library.map(t=>t.id).reverse());
     }

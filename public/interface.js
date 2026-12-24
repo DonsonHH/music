@@ -243,6 +243,77 @@ function opticalTarget(el){
 }
 let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
+// Hover and keyboard users get the same short label. Holding an icon on
+// touch reveals its meaning without accidentally downloading or playing.
+const helpSelector='.glyphAction:not(:disabled),.sourceChip,#lyricSource,.platformBadge[title]';
+let hintWait,hintNode,hintOwner,heldHint,blockHintClick;
+function closeHint(){
+  clearTimeout(hintWait);
+  hintNode?.remove();hintNode=hintOwner=heldHint=null;
+}
+function showHint(el){
+  if(!el.isConnected||!el.title||el.closest('[hidden],[inert],dialog')||modal.open)return closeHint();
+  const node=hintNode=document.createElement('div');
+  node.id='actionHint';node.setAttribute('aria-hidden','true');node.textContent=el.title;
+  document.body.append(node);
+  const r=el.getBoundingClientRect(),w=node.offsetWidth,h=node.offsetHeight;
+  node.style.left=Math.min(innerWidth-w-9,Math.max(9,r.left+(r.width-w)/2))+'px';
+  node.style.top=(r.top-h>16?r.top-h-9:r.bottom+9)+'px';
+}
+function helpOwner(node){
+  return node.closest('.glyphAction:not(:disabled),.sourceChip,#lyricSource')||node.closest(helpSelector);
+}
+document.addEventListener('pointerover',event=>{
+  if(event.pointerType!=='mouse'||!finePointer.matches||event.buttons)return;
+  const el=helpOwner(event.target);
+  if(!el||el===hintOwner)return;
+  const warm=!!hintNode;closeHint();hintOwner=el;
+  hintWait=setTimeout(()=>showHint(el),warm?50:460);
+});
+document.addEventListener('pointerout',event=>{
+  if(event.pointerType==='mouse'&&hintOwner&&!hintOwner.contains(event.relatedTarget)&&!heldHint)closeHint();
+});
+document.addEventListener('focusin',event=>{
+  if(heldHint||event.target===hintOwner)return;
+  closeHint();
+  const el=helpOwner(event.target);
+  if(el&&el.matches(':focus-visible')){hintOwner=el;showHint(el)}
+});
+document.addEventListener('pointerdown',event=>{
+  blockHintClick=null;closeHint();
+  if(event.pointerType!=='touch'||!event.isPrimary)return;
+  const el=helpOwner(event.target);
+  if(!el)return;
+  hintOwner=el;heldHint={id:event.pointerId,x:event.clientX,y:event.clientY};
+  hintWait=setTimeout(()=>{
+    showHint(el);
+    if(hintNode)blockHintClick=el.closest('button')||el;
+  },470);
+},true);
+document.addEventListener('pointermove',event=>{
+  if(heldHint?.id===event.pointerId&&Math.hypot(event.clientX-heldHint.x,event.clientY-heldHint.y)>10)closeHint();
+},{passive:true});
+document.addEventListener('pointerup',event=>{
+  if(event.pointerId!==heldHint?.id)return;
+  heldHint=null;
+  if(!hintNode)return closeHint();
+  hintWait=setTimeout(closeHint,1150);
+},true);
+document.addEventListener('click',event=>{
+  if(blockHintClick&&blockHintClick.contains(event.target)&&event.detail){
+    event.preventDefault();event.stopImmediatePropagation();
+  }else closeHint();
+  blockHintClick=null;
+},true);
+document.addEventListener('keydown',closeHint,true);
+document.addEventListener('pointercancel',closeHint,true);
+document.addEventListener('scroll',event=>{
+  if(hintOwner&&event.target!==$('verses'))closeHint();
+},{capture:true,passive:true});
+window.addEventListener('blur',closeHint);
+window.addEventListener('resize',closeHint);
+function forgetDetachedHint(){if(hintOwner&&!hintOwner.isConnected)closeHint()}
+new MutationObserver(forgetDetachedHint).observe($('content'),{childList:true,subtree:true});
 function hoverControl(button){
   if(hoverButton===button)return;
   const old=hoverButton;hoverButton=button;

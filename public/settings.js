@@ -149,11 +149,17 @@ function shortQuality(){
 function updateStream(){
   const title=document.querySelector('.prefHead strong');
   if(title)title.textContent=current?.title||'未选择曲目';
-  for(const el of document.querySelectorAll('[data-stream-info]'))el.textContent=streamInfo();
+  const info=streamInfo(),sourceKey=playingDetails?.source||current?.source;
+  const label=sources[sourceKey];
+  for(const el of document.querySelectorAll('[data-stream-info]')){
+    if(el.closest('#qualityMenu')&&label&&info.startsWith(label+' · ')){
+      el.innerHTML=platformBadge(sourceKey,label)+esc(info.slice(label.length+3));
+    }else el.textContent=info;
+  }
   for(const el of document.querySelectorAll('[data-do="quality"]')){
     const selected=el.dataset.pref==='quality'?'在线默认音质 '+qualityLabels[prefs.quality]:
       current&&!current.id.startsWith('s-')?'原文件':(current?'本曲选择':'默认音质')+' '+shortQuality();
-    el.title=selected+'，实际 '+streamInfo();
+    el.title=selected+'，实际 '+info;
     el.setAttribute('aria-label','播放音质，'+el.title);
     el.setAttribute('aria-expanded',String(isShown($('qualityMenu'))&&el===qualityAnchor));
     el.setAttribute('aria-controls','qualityMenu');
@@ -174,7 +180,7 @@ function updateStream(){
     artist.textContent=current.artist;
     if(playingDetails?.source&&current.id.startsWith('s-')){
       const source=document.createElement('span');
-      source.className='currentSource';source.textContent=' · '+(sources[playingDetails.source]||'在线音源');
+      source.className='currentSource';source.innerHTML=platformBadge(playingDetails.source,sources[playingDetails.source]||'在线音源');
       artist.append(source);
     }
   }
@@ -499,7 +505,7 @@ function accountRows(){
     const state=connectionStatus(data);
     const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
     const action=`<button class="connect" data-do="connect:${src}">${qrNames.includes(src)?data?.bound?'重新扫码':'扫码连接':data?.bound?'更新授权':'配置授权'}</button>`;
-    return `<div class="platformLine"><span class="serviceIcon service-${src}">${icon(src==='qq'?'music':src==='netease'?'disc':'wave',23)}</span>
+    return `<div class="platformLine"><span class="serviceIcon service-${src}">${providerMark(src)||icon('music',23)}</span>
       <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${esc(state)}${tiers?' · '+esc(tiers):''}</small></div>
       <div class="serviceButtons">${action}${data?.bound?`<button class="link" data-do="unlink:${src}">断开</button>`:''}</div></div>`;
   }).join('');

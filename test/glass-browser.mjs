@@ -91,12 +91,13 @@ async function review(width,height,storageState){
     if(run('travel')){
       step='travel';await click('#account [data-do=preferences]');
       const first=page.locator('.prefTabs [data-do="tab:playback"]'),next=page.locator('.prefTabs [data-do="tab:appearance"]');
+      await page.locator('#content').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
       const a=await first.boundingBox(),b=await next.boundingBox();
       await page.mouse.move(a.x+a.width/2,a.y+a.height/2);
       await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:6});
       assert.equal(await first.getAttribute('aria-pressed'),'true','no premature action during drag');
       await page.mouse.up();
-      await page.waitForSelector('.prefTabs [data-do="tab:appearance"][aria-pressed=true]',{timeout:2400});
+      await page.waitForSelector('.prefTabs [data-do="tab:appearance"][aria-pressed=true]');
       assert.equal(await page.locator('.prefTabs [aria-pressed=true]').count(),1);
       await first.press('Enter');await page.waitForSelector('#sleepSelect');
       assert.equal(await page.locator('.prefTabs .movingHighlight').count(),0,'keyboard activation does not drift');
@@ -124,6 +125,10 @@ async function review(width,height,storageState){
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+2),'settings should fit');
       }
       step='choices';await click('.prefRow .glassChoice');await page.waitForSelector('.glassOptions[role=listbox]');
+      if(!shotsOnly){
+        assert(await page.locator('.choiceOption[data-value=qq] .platformMark').count());
+        assert(await page.locator('.choiceOption[data-value=netease] .platformMark').count());
+      }
       await shot('dropdown');await page.keyboard.press('Escape');
       step='library';await nav('#nav [data-view=library]');await shot('library');
       await click('main .track [data-do^="more:"]');await shot('actions');
@@ -217,6 +222,11 @@ async function review(width,height,storageState){
       await page.waitForTimeout(470);await click('.qualityBadge');await page.waitForSelector('#qualityMenu');
       await shot('quality');
       if(!shotsOnly){
+        assert(await page.locator('#qualityMenu [data-stream-info] .platformMark').count(),'the quality panel should identify the platform next to the actual stream');
+        assert(await page.locator('#lyricSource .platformMark').count());
+        assert.match(await page.locator('#lyricSource').getAttribute('aria-label'),/歌词源/);
+      }
+      if(!shotsOnly){
         const layout=await page.evaluate(()=>{
           const rect=s=>document.querySelector(s).getBoundingClientRect();
           const menu=rect('#qualityMenu'),info=rect('.stageMeta'),rail=rect('.timeline'),button=rect('.qualityBadge');
@@ -250,6 +260,41 @@ async function review(width,height,storageState){
       if(!shotsOnly)assert(await page.locator('#browseHome .browseCompact button').first().locator('img').count()>0,'retain learned artwork within this session');
       step='search';await page.fill('#query','夜色信笺');await page.press('#query','Enter');
       await page.waitForSelector('.browseRows .sourceChip');await settle();await shot('results');
+      if(!shotsOnly){
+        const group=page.getByRole('toolbar',{name:'曲目操作'});
+        const controls=group.getByRole('button');
+        assert.equal(await controls.count(),4,'one glass group with four named shortcuts');
+        const labels=await controls.evaluateAll(els=>els.map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.querySelector('svg')?.getBoundingClientRect().width,b.getBoundingClientRect().height]));
+        assert.deepEqual(labels.map(x=>x[0]),['播放列表','导入歌单','下载','多选']);
+        assert(labels.every(([label,title,w,h])=>label===title&&w>=16&&h>=38),'each action has a glyph, hint, accessible name and hit target');
+        assert(await page.locator('.browseRows .sourceChip').first().getAttribute('aria-label').then(v=>v.includes('QQ 音乐')));
+        assert(await page.locator('.browseRows .sourceChip .platformMark').first().evaluate(el=>el.getBoundingClientRect().width>=16&&el.getBBox().width>0));
+        assert(await page.locator('.browseRows .track .src .platformMark').count()>0);
+        assert.equal(await page.locator('.browseActions [tabindex="0"]').count(),1);
+        if(engine==='chromium'&&mobile){
+          const cdp=await page.context().newCDPSession(page),download=controls.nth(2);
+          await download.scrollIntoViewIfNeeded();
+          const box=await download.boundingBox();
+          let writes=0;
+          await page.route('**/api/download**',r=>{writes++;return r.fulfill({status:403,json:{error:'test'}})});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2,id:1}]});
+          await page.waitForSelector('#actionHint:has-text("下载")',{timeout:2300});await shot('press-hint');
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await page.waitForTimeout(170);assert.equal(writes,0,'looking up a shortcut must not start a download');
+          await cdp.detach();
+        }
+        await controls.first().focus();await page.keyboard.press('ArrowRight');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:batch:import','toolbar arrows should not change track');
+        await page.waitForSelector('#actionHint:has-text("导入歌单")',{timeout:2000});
+        await page.keyboard.press('End');await page.keyboard.press('Enter');
+        assert(await page.locator('.browseSelected').isVisible());await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-do="browse:select"]');
+        assert.equal(await page.locator('.browseActions [tabindex="0"]').count(),1);
+        assert.equal(await page.locator('.browseActions button[tabindex="0"]').getAttribute('data-do'),'browse:select');
+        await click('[data-do="browse:batch:import"]');await page.waitForSelector('#importList');
+        assert.equal(await page.locator('#actionHint').count(),0);
+        await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
+      }
       if(!shotsOnly&&width>=1080){
         const result=await page.locator('.browseRows .track').evaluateAll(rows=>rows.slice(0,8).map(row=>{
           const x=s=>Math.round(row.querySelector(s).getBoundingClientRect().x);

@@ -76,8 +76,9 @@ function showChoice(anchor){
   panel.className='glassOptions';panel.id=id;panel.setAttribute('role','listbox');
   panel.setAttribute('aria-label',anchor.getAttribute('aria-label'));
   const entries=JSON.parse(anchor.dataset.choices);
+  const platforms=anchor.matches('[data-browse-source],[data-pref=priority]');
   panel.innerHTML=entries.map(([key,text],i)=>'<div class="choiceOption" id="'+id+'-'+i+'" role="option" aria-selected="'+
-    (key===anchor.value)+'" data-value="'+esc(key)+'"><span>'+esc(text)+'</span>'+icon('check',16)+'</div>').join('');
+    (key===anchor.value)+'" data-value="'+esc(key)+'">'+(platforms?providerMark(key):'')+'<span>'+esc(text)+'</span>'+icon('check',16)+'</div>').join('');
   const parent=anchor.closest('dialog')||document.body;
   if(parent!==document.body&&panel.showPopover)panel.popover='manual';
   panel.hidden=true;

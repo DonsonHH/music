@@ -47,7 +47,7 @@ function sourceChip(track){
   if(variants.length<2)return '';
   const label=sources[track.source],extra=variants.length-1;
   return '<button class="sourceChip" data-source-mode="audio" data-song="'+track.id+'" aria-haspopup="dialog" aria-label="'+
-    esc(label+'，另有 '+extra+' 个音源')+'"><span>'+esc(label)+'</span><b>+'+extra+'</b>'+icon('down',13)+'</button>';
+    esc(label+'，另有 '+extra+' 个音源')+'" title="'+esc(label+' · 切换音源')+'">'+platformBadge(track.source,label)+'<b>+'+extra+'</b>'+icon('down',13)+'</button>';
 }
 const canChoose=t=>owner&&t&&t.source!=='studio';
 const sourcePicker=$('sourcePicker');
@@ -64,8 +64,9 @@ function paintLyricSource(){
   if(trigger.hidden){trigger.replaceChildren();return}
   const actual=get(displayedLyric||lyricChoices.get(current.id));
   const follow=actual?.id===current.id&&!lyricChoices.has(current.id);
-  const label=actual?sources[follow&&playingDetails?.source||actual.source]:'自动';
-  trigger.innerHTML='<span>歌词 · '+esc(label)+'</span>'+icon('down',14);
+  const source=actual&&(follow&&playingDetails?.source||actual.source);
+  const label=actual?sources[source]:'自动';
+  trigger.innerHTML=icon('lyrics',16)+platformBadge(source,label)+icon('down',14);
   trigger.title='切换歌词源，当前'+label;
   trigger.setAttribute('aria-label',trigger.title);
 }
@@ -107,7 +108,7 @@ function drawSourceSheet(message='',busy=false){
   const row=(track,name,description)=>{
     const value=track?.id||'auto',checked=selected===value;
     return '<button class="sourceOption" data-'+(audioMode?'audio':'lyric')+'-source="'+(track?.source||'auto')+
-      '" data-choice="'+value+'" aria-pressed="'+checked+'"><span>'+esc(name)+'</span><small>'+esc(description)+'</small>'+
+      '" data-choice="'+value+'" aria-pressed="'+checked+'"><span>'+providerMark(track?.source)+esc(name)+'</span><small>'+esc(description)+'</small>'+
       (checked?icon('check',17):'')+'</button>';
   };
   const entry=track=>row(track,sources[track.source],

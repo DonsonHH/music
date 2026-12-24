@@ -124,7 +124,15 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 .browseTools [aria-expanded=true]{background:var(--cup),var(--chip);color:var(--accent)}
 .filterTray .browseChecks{padding:11px 15px;border-radius:18px;margin-bottom:14px}
 .browseWarning{border-radius:18px;padding-block:6px}
-.browseWarning summary{line-height:1.6;cursor:pointer}
+.browseWarning details{flex:1;min-width:0}
+.browseWarning summary{display:flex;align-items:center;gap:8px;line-height:1.55;cursor:pointer;list-style:none}
+.browseWarning summary::-webkit-details-marker{display:none}
+.browseWarning summary svg{transform:rotate(-90deg);transition:transform 170ms var(--enter)}
+.browseWarning [open] summary svg{transform:none}
+.browseWarning summary b{font:inherit;font-size:12px;flex:none;min-width:26px;padding:2px 6px;border-radius:12px;text-align:center;box-shadow:var(--tile-rim);background:var(--wash);color:var(--accent)}
+.browseWarning details[open] summary{align-items:flex-start}
+.browseWarning details[open] summary b{display:none}
+.browseWarning details[open] p{padding-left:23px}
 .browseWarning details[open] p{font-size:13px;margin-top:5px}
 .browseWarning .link{min-width:44px;min-height:38px}
 .browseTitle.searchHeading{margin-top:4px;margin-bottom:13px}
@@ -253,3 +261,97 @@ body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePic
   button,[role=option],.browseArt,.collectionTop,.remoteAlbum,.browseGrid .card,.prefBox{border:1px solid ButtonText}
   [aria-pressed=true],.navrow.selected,.track.current{outline:2px solid Highlight;outline-offset:-3px}
 }
+
+/* Repeated controls use silhouettes, never colour alone. Keep real names
+   on every choice and retain the private marker for assistive technology. */
+.spoken{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;
+  clip-path:inset(50%);white-space:nowrap;overflow:hidden!important;border:0!important}
+.platformBadge,.privateTrack{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex:none;gap:0}
+.platformMark{display:block;width:20px;height:20px;flex:none;vertical-align:middle;overflow:visible}
+.pm-qq{color:#26d687;background:radial-gradient(circle,#ffeb42 0 49%,transparent 52%)}
+.pm-netease{color:#fa4e5b;background:radial-gradient(circle,#fff 0 53%,transparent 54%)}
+.pm-spotify{color:#1ed760;background:radial-gradient(circle,#102816 0 62%,transparent 64%)}
+.pm-bilibili{color:#57c5f5}.pm-apple{color:#ff5570;background:radial-gradient(circle,#fff 0 51%,transparent 53%)}
+.pm-kugou{color:#56baff}.pm-kuwo{color:#ecbd3a}.pm-joox{color:#1dbf8b}.pm-soda{color:#ff6792}
+.pm-qianqian{color:#48b7ff}.pm-fivesing{color:#6bd193}.pm-jamendo{color:#bd93ff}.pm-migu{color:#fe76aa}
+.light :is(.pm-kugou,.pm-bilibili,.pm-qianqian){color:#066fab}
+.light .pm-kuwo{color:#97610a}.light :is(.pm-migu,.pm-soda){color:#c62664}
+.light :is(.pm-fivesing,.pm-joox){color:#007745}.light .pm-jamendo{color:#7845b5}
+.privateTrack{color:var(--muted);margin-left:5px}
+.platformLine .serviceIcon{background:var(--cup),var(--sub,var(--tile));box-shadow:var(--glassLip)}
+.serviceIcon .platformMark{width:24px;height:24px}
+.sourceOption>span{display:flex;align-items:center;gap:10px}
+.choiceOption .platformMark{margin-left:0;opacity:1;width:19px;height:19px}
+.choiceOption:has(.platformMark){gap:9px}
+.choiceOption[aria-selected=true]{background-color:var(--wash)}
+#qualityMenu [data-stream-info] .platformBadge{margin-right:5px;vertical-align:-4px}
+#qualityMenu [data-stream-info] .platformMark{width:16px;height:16px}
+#qualityMenu [data-stream-info]{font-variant-numeric:tabular-nums}
+.sourceChip .platformMark,#lyricSource .platformMark,.browseCaption .platformMark,.eyebrow .platformMark{
+  display:block;position:static;width:18px;height:18px;transform:none;margin:0
+}
+#lyricSource .platformBadge,.sourceChip .platformBadge{overflow:visible}
+#lyricSource{gap:8px;min-width:86px;padding-inline:12px}
+#lyricSource>.platformBadge{margin:0}
+.currentSource .platformBadge{margin-left:7px;vertical-align:-3px}
+.currentSource .platformMark,.phoneSource .platformMark{width:16px;height:16px}
+.phoneSource .platformBadge{vertical-align:-3px;margin-right:4px}
+.phoneSource .privateTrack{margin:0 5px 0 0;vertical-align:-1px}
+.browseCaption small .platformBadge,.remoteAlbum small .platformBadge{vertical-align:-4px;margin-right:6px}
+.browseCaption .platformMark{height:16px;width:16px}
+.browseCaption small{line-height:1.5}
+.remoteAlbum small .platformBadge{vertical-align:-5px}
+.browseFeature .eyebrow .platformMark{width:22px;height:22px}
+.browseFeature .eyebrow .platformBadge{filter:drop-shadow(0 2px 5px #04041230)}
+.sourceChip>svg:last-child{width:13px;height:13px}
+@media(min-width:761px){
+  main .track>.sourceChip,main .track>.src{width:92px;min-width:0;padding-inline:11px}
+  main .track>.sourceChip{min-height:36px;gap:7px}
+  main .track>.src{display:inline-flex;gap:3px;align-items:center;min-height:36px}
+  main .track>.src .platformMark{width:19px;height:19px}
+  .browseRows.choosing .track>.src{display:none}
+}
+#content .glyphAction,#content .browseBatch .browseActions .glyphAction{
+  display:inline-flex;flex:none;align-items:center;justify-content:center;gap:0;border-radius:50%;
+  height:42px;width:42px;min-width:42px;min-height:42px;padding:0;position:relative
+}
+#content .glyphAction svg,#content .browseBatch .browseActions .glyphAction svg{display:block;width:19px;height:19px}
+#content .heroActs .glyphAction{width:48px;height:48px}
+#content .heroActs .glyphAction svg{width:22px;height:22px}
+body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#fff,#e8e4fa);color:#1b1934}
+.browseBatch:not(.selecting) .browseActions{align-items:center;gap:3px}
+.browseActions[role=toolbar],.sourceChip,#lyricSource,.glyphAction{
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation
+}
+.browseBatch:not(.selecting) .browseActions button:not(.primary){color:var(--muted)}
+.browseBatch:not(.selecting) .browseActions button:focus-visible{outline-offset:-2px}
+.browseBatch:not(.selecting) .browseActions button:not(.primary):not(:first-child):hover{color:var(--accent);background-color:var(--chip)}
+.subactions .glyphAction{font-size:14px}
+.subactions .pill:not(.glyphAction):not(.primary){padding-inline:15px}
+#actionHint{
+  position:fixed;z-index:45;pointer-events:none;background:var(--glaze),var(--modal);color:var(--font);
+  padding:7px 12px;font-size:13px;font-weight:530;white-space:nowrap;max-width:calc(100vw - 18px);
+  text-overflow:ellipsis;overflow:hidden;border-radius:13px;box-shadow:var(--glassLip),var(--depth)
+}
+@media(max-width:760px){
+  main .track>.sourceChip{height:36px;min-width:58px;max-width:72px;padding:0 7px;gap:4px}
+  main .track>.sourceChip .platformMark{display:block;width:17px;height:17px}
+  .track:has(.sourceChip) time{display:block}
+  #content .glyphAction,#content .browseBatch .browseActions .glyphAction{width:44px;min-width:44px;height:44px;min-height:44px}
+  .browseBatch:not(.selecting) .browseActions{gap:1px}
+  .browseBatch:not(.selecting) small{margin-left:auto}
+  #content .heroActs .glyphAction{width:43px;height:43px}
+  #content .heroActs .glyphAction svg{width:19px;height:19px}
+}
+@media(max-width:470px){
+  .browseRows:has(.sourceChip) .track time{display:none}
+  .browseRows:has(.sourceChip) .track:not(:has(.sourceChip))>.src{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:58px}
+  .browseRows:has(.sourceChip) .track:not(:has(.sourceChip)) .phoneSource{display:none}
+  .browseRows.choosing:has(.sourceChip) .track:not(:has(.sourceChip))>.src{display:none}
+  .subactions .pill[data-do=upload]{font-size:13px;gap:5px;padding-inline:10px}
+}
+@media(max-width:370px){
+  #content .glyphAction,#content .browseBatch .browseActions .glyphAction{width:40px;height:40px;min-width:40px;min-height:40px}
+  .browseBatch:not(.selecting) small{font-size:11px}
+}
+@media(forced-colors:active){.platformMark{color:CanvasText;background:none}.platformMark use{fill:currentColor}}

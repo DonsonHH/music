@@ -97,7 +97,7 @@ function stageArt(){
     edge.addEventListener('lostpointercapture',cancelEdge);
     edge.addEventListener('pointercancel',cancelEdge);
   }
-  sleeve.querySelector('.stageMeta').innerHTML=`<div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.album?' · '+esc(t.album):''}</small></div>
+  sleeve.querySelector('.stageMeta').innerHTML=`<div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.album&&t.album!==t.title?' · '+esc(t.album):''}</small></div>
     ${heart(t.id)}${btn('more:'+t.id,'更多操作','more',24)}`;
   progress();
 }

@@ -53,8 +53,8 @@ function filterLocal(){
   for(const el of section.querySelectorAll('[data-do=all],[data-do=downloadVisible]'))el.disabled=!matches.length;
   const playButton=section.querySelector('[data-do=all]');
   if(playButton){
-    const text=[...playButton.childNodes].find(node=>node.nodeType===Node.TEXT_NODE);
-    if(text)text.textContent=needle?'播放结果':'播放全部';
+    playButton.title=needle?'播放结果':'播放全部';
+    playButton.setAttribute('aria-label',playButton.title);
   }
 }
 function findSongs(open,restore){
