@@ -55,6 +55,14 @@ header{border-bottom:1px solid var(--line)}
 #lyricSource span,.sourceChip span,.pickerHead span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sourceChip{flex:none;min-height:32px;min-width:116px;padding:0 11px;gap:6px;justify-content:center;font-size:12px;white-space:nowrap;color:var(--accent);background:var(--tile);border-radius:var(--r-pill);box-shadow:var(--tile-rim)}
 .sourceChip b{font-weight:650;font-variant-numeric:tabular-nums}
+@media(min-width:761px){
+  main .track>.src,main .track>.sourceChip{width:clamp(116px,9vw,145px);flex:none}
+  main .track>.src{padding-left:12px}
+  main .track>.sourceChip{justify-content:flex-start;min-width:0}
+  main .track>.sourceChip svg{margin-left:auto}
+  .browseRows.choosing .track>.src{display:none}
+}
+#sourcePicker{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .sourceChip:hover,.sourceChip[aria-expanded=true],.sourceActions button:hover,.sourceOption:hover{background:var(--tile-top)}
 .sourceActions{border-top:1px solid var(--line);margin:5px -5px -1px;padding-top:5px;gap:6px}
 .sourceActions button{flex:1;border-radius:var(--r-sm);font-size:13px;gap:7px;height:37px}

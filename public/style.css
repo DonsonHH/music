@@ -85,7 +85,7 @@ header:empty:before{content:"";grid-column:2;width:100%;height:68%;border-radius
 .num{width:25px;text-align:center;display:grid;place-items:center}
 .track time{width:42px;text-align:center}
 .meta strong{font-size:15px;font-weight:550}.meta small{font-size:13px;margin-top:3px}
-.album{width:26%}.src{width:15%}
+.album{width:32%;min-width:0}.src{width:15%}
 .phoneSource{display:none}
 .current strong,.current .num,.ic.accent{color:var(--accent)}
 .ic.liked{color:#f48aa5}

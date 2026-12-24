@@ -1,0 +1,103 @@
+// Keep the real scroll position and native line buttons. Decorate just the
+// nearby lines while following, never the entire lyric or an idle timeline.
+const lyricFollow=(()=>{
+  const pane=$('verses'),back=$('lyricFollow'),moving=new Map();
+  let timer,cueTimer,held=false;
+  function schedule(){
+    clearTimeout(cueTimer);
+    const next=verses[activeLine+1];
+    if(!next||audio.paused||audio.seeking||document.hidden||!isShown($('stage'))||audio.readyState<2)return;
+    // Media timeupdate can be several hundred milliseconds apart. Wake at
+    // the next cue only, and re-read the media clock if playback stalled.
+    const seconds=(next.time-prefs.offset-.09-audio.currentTime)/Math.max(.1,audio.playbackRate);
+    if(seconds>0&&seconds<30)cueTimer=setTimeout(()=>syncLyrics(),Math.ceil(seconds*1000)+6);
+  }
+  const translate=el=>parseFloat(getComputedStyle(el).translate.split(' ')[1])||0;
+  function cancel(){
+    for(const motion of moving.values())motion.cancel();
+    moving.clear();
+  }
+  function reset(){
+    clearTimeout(timer);clearTimeout(cueTimer);cancel();scrollUntil=0;held=false;
+    pane.classList.remove('browsing');back.hidden=true;
+  }
+  function center(index,animate){
+    const row=pane.children[index];
+    if(!row||!pane.clientHeight)return;
+    const from=pane.scrollTop,to=row.offsetTop+(row.offsetHeight-pane.clientHeight)/2;
+    const distance=to-from;
+    if(!animate||!canAnimate()||Math.abs(distance)<1||Math.abs(distance)>pane.clientHeight){
+      cancel();pane.scrollTop=to;return;
+    }
+    // Only read geometry before writing. If interrupted, pick up the
+    // current displacement rather than replaying the previous transition.
+    const positions=[];
+    for(let i=Math.max(0,index-9);i<Math.min(pane.children.length,index+10);i++){
+      const item=pane.children[i],top=item.offsetTop;
+      if(top<Math.min(from,to)-160||top>Math.max(from,to)+pane.clientHeight+100)continue;
+      positions.push([item,i-index,moving.has(item)?translate(item):0]);
+    }
+    cancel();
+    pane.scrollTop=to;
+    const dy=pane.scrollTop-from;
+    for(const [item,offset,left] of positions){
+      const order=Math.max(-2,Math.min(4,Math.sign(dy)*offset));
+      const motion=item.animate([
+        {translate:'0 '+(dy+left)+'px'},
+        {translate:'0 0'}
+      ],{duration:410+order*20,delay:(order+2)*18,fill:'backwards',easing:'cubic-bezier(.22,.82,.24,1.025)'});
+      moving.set(item,motion);
+      motion.onfinish=()=>{if(moving.get(item)===motion)moving.delete(item)};
+    }
+  }
+  function sync(index,previous,instant){
+    if(!isShown($('stage')))return;
+    schedule();
+    if(index!==previous||instant){
+      for(const el of pane.querySelectorAll('[data-distance]'))delete el.dataset.distance;
+      for(let i=Math.max(0,index-4);i<=Math.min(verses.length-1,index+4);i++)
+        pane.children[i].dataset.distance=Math.abs(index-i);
+    }
+    if(!scrollUntil)center(index,!instant&&previous>=0&&index===previous+1);
+  }
+  function follow(){
+    const focus=document.activeElement===back;
+    clearTimeout(timer);scrollUntil=0;held=false;back.hidden=true;
+    pane.classList.remove('browsing');
+    center(activeLine,!keyboardSurface);
+    if(focus)pane.children[activeLine]?.focus({preventScroll:true});
+  }
+  function browse(){
+    if(!verses.length||!isShown($('stage')))return;
+    if(moving.size){
+      const row=pane.children[activeLine],y=moving.has(row)?translate(row):0;
+      cancel();pane.scrollTop-=y;
+    }
+    pane.classList.add('browsing');back.hidden=false;
+    scrollUntil=Date.now()+3100;clearTimeout(timer);
+    if(!held)timer=setTimeout(follow,3100);
+  }
+  pane.addEventListener('wheel',browse,{passive:true});
+  pane.addEventListener('touchmove',()=>{held=true;browse()},{passive:true});
+  for(const event of ['touchend','touchcancel'])pane.addEventListener(event,()=>{
+    if(held){held=false;browse()}
+  },{passive:true});
+  pane.addEventListener('scroll',()=>{if(scrollUntil&&!held)browse()},{passive:true});
+  pane.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.key==='Escape'&&scrollUntil){e.preventDefault();e.stopPropagation();follow();return}
+    const row=e.target.closest('button'),i=row?Number(row.dataset.do.split(':')[1]):activeLine;
+    if(['PageDown','PageUp'].includes(e.key)){browse();return}
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key)||!verses.length)return;
+    e.stopPropagation();e.preventDefault();
+    const index=e.key==='Home'?0:e.key==='End'?verses.length-1:Math.max(0,Math.min(verses.length-1,i+(e.key==='ArrowDown'?1:-1)));
+    browse();center(index,false);pane.children[index].focus({preventScroll:true});
+  });
+  back.addEventListener('click',follow);
+  reduced.addEventListener('change',()=>{if(reduced.matches)cancel()});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)reset();
+    else if(isShown($('stage')))syncLyrics(true);
+  });
+  return {reset,sync,schedule};
+})();

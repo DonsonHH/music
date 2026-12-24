@@ -16,6 +16,7 @@ function updateLyricButton(){
 function toggleLyrics(){
   if(!current)return;
   if(!isShown(stageUI)){stage(true,portrait());return}
+  lyricFollow.reset();
   const lyrics=$('verses'),elements=[sleeve.querySelector('.jacket'),sleeve.querySelector('.stageMeta'),lyrics];
   const boxes=canAnimate()?elements.map(el=>el.getBoundingClientRect()):[];
   const opacity=Number(getComputedStyle(lyrics).opacity);
@@ -38,7 +39,7 @@ function stage(show,alternate=false,immediate=false){
     stageArt();loadLyrics();
     stageUI.querySelector('[data-do="collapse"]').focus({preventScroll:true});
   }else{
-    edgeDrag=null;pull=null;clearTimeout(resumeScroll);
+    edgeDrag=null;pull=null;lyricFollow.reset();
     setSurface(stageUI,false,()=>{
       clearPull();
       sceneMotion?.stop();

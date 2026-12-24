@@ -232,15 +232,7 @@ function qualityKey(e){
 function positionQuality(){
   const panel=$('qualityMenu');
   if(panel.hidden||!qualityAnchor?.isConnected)return hideQuality();
-  const r=qualityAnchor.getBoundingClientRect();
-  qualityTop=r.top;
-  const x=Math.max(10,Math.min(innerWidth-panel.offsetWidth-10,r.left+r.width/2-panel.offsetWidth/2));
-  const top=qualityAnchor.closest('#player')?$('player').getBoundingClientRect().top:r.top;
-  const above=top>panel.offsetHeight+18;
-  const y=above?top-panel.offsetHeight-10:
-    r.top>innerHeight-r.bottom?r.top-panel.offsetHeight-10:Math.min(innerHeight-panel.offsetHeight-8,r.bottom+10);
-  panel.style.transformOrigin=(r.left+r.width/2-x)+'px '+(above?'bottom':'top');
-  panel.style.left=x+'px';panel.style.top=Math.max(8,y)+'px';
+  qualityTop=placeListeningMenu(panel,qualityAnchor);
 }
 function qualityDial(panel,selection){
   const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');

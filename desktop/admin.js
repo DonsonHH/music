@@ -50,6 +50,7 @@ async function submit(data){
   busy=true;
   const modal=$('modal').open,notice=$(modal?'error':'notice');
   notice.hidden=true;$('connection').textContent=data.action==='overview'?'连接中…':'正在保存…';
+  $('connection').dataset.state='pending';
   $('desk').inert=true;
   for(const el of document.querySelectorAll('button'))el.disabled=true;
   try{
@@ -68,11 +69,12 @@ async function submit(data){
     if(data.action!=='overview'&&state?.diagnostics)result.diagnostics=state.diagnostics;
     state=result;draw();$('modal').close();$('fields').replaceChildren();
     $('connection').textContent=data.action==='overview'?'已连接':'已更新';
+    $('connection').dataset.state='ready';
     $('notice').hidden=true;
   }catch(e){
     notice.textContent=e instanceof TypeError?'管理通道已关闭，请从桌面重新打开。':e.message;
     notice.hidden=false;
-    $('connection').textContent='未确认';draw();
+    $('connection').textContent='未确认';$('connection').dataset.state='unconfirmed';draw();
   }finally{
     busy=false;
     if($('desk'))$('desk').inert=false;
@@ -91,7 +93,7 @@ $('form').onsubmit=e=>{
   submit({...confirmation,...values});
 };
 $('modal').oncancel=e=>{if(busy)e.preventDefault()};
-$('modal').onclose=()=>{$('fields').replaceChildren();confirmation=null};
+$('modal').onclose=()=>{if(!$('modal').open){$('fields').replaceChildren();confirmation=null}};
 $('cancel').onclick=()=>$('modal').close();
 $('refresh').onclick=()=>submit({action:'overview'});
 $('diagnostics').ontoggle=()=>{if($('diagnostics')?.open)submit({action:'overview'})};
@@ -119,4 +121,16 @@ $('rows').onclick=e=>{
   if(b.dataset.action==='revoke')ask('退出所有设备？',`<p>${name} 的所有网站会话将立即失效。</p>`,{action:'revoke',id:u.id},'退出所有设备');
   if(b.dataset.action==='disable')ask(u.disabled?'启用账号？':'停用账号？',`<p>${name} ${u.disabled?'将可以重新登录。':'将无法登录，原有歌单和收藏会保留。'}</p>`,{action:'disable',id:u.id,disabled:!u.disabled});
 };
+document.addEventListener('keydown',()=>document.body.classList.add('keys'),true);
+document.addEventListener('pointerdown',()=>document.body.classList.remove('keys'),true);
+const respond=matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
+for(const label of document.querySelectorAll('.switches label')){
+  label.addEventListener('pointermove',event=>{
+    if(!respond.matches)return;
+    const r=label.getBoundingClientRect();
+    label.style.setProperty('--light-x',Math.round(event.clientX-r.left)+'px');
+    label.style.setProperty('--light-y',Math.round(event.clientY-r.top)+'px');
+  },{passive:true});
+  label.onpointerleave=()=>{label.style.removeProperty('--light-x');label.style.removeProperty('--light-y')};
+}
 submit({action:'overview'});

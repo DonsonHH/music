@@ -55,7 +55,7 @@ const highPhone=phone+' and '+dense;
 export function clientSource(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
   const template=read('index.html'),icons=read('icons.js'),app=read('app.js'),lens=read('lens.js');
-  const css=['style','discover','personal','player','material','motion','shell','controls','organize'].map(name=>read(name+'.css')).join('\n');
+  const css=['style','discover','personal','player','material','motion','shell','controls','organize','surfaces'].map(name=>read(name+'.css')).join('\n');
   // Keep the fixed player and its sheets in the static bundle. Only the fixed
   // source template is read here, well before a library is supplied.
   const from=template.indexOf('<section id="stage"'),to=template.indexOf(entry);
@@ -79,6 +79,7 @@ export function clientSource(root,urls){
     .replace('// recordings module',()=>read('recordings.js'))
     .replace('// settings module',()=>read('settings.js'))
     .replace('// organize module',()=>read('organize.js'))
+    .replace('// lyric motion module',()=>read('lyric-motion.js'))
     .replace('// stage module',()=>read('player.js'))
     .replace('// interface module',()=>read('interface.js'))
     .replace('// personal module',()=>read('personal.js'))

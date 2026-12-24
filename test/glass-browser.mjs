@@ -1,0 +1,307 @@
+import './quiet.cjs';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {createRequire} from 'node:module';
+import {mkdtemp,writeFile,rm,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {buildServer} from '../server.mjs';
+import {sendFile} from '../src/files.mjs';
+import {openDesk} from '../desktop/launch.mjs';
+
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const engine=process.env.ENGINE||'chromium',password=randomUUID(),output=process.env.UI_SHOTS;
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const folder=await mkdtemp(join(tmpdir(),'music-glass-')),servers=[];
+if(output)await mkdir(output,{recursive:true});
+async function serve(server){
+  servers.push(server);server.listen(0,'127.0.0.1');await once(server,'listening');
+  return 'http://127.0.0.1:'+server.address().port;
+}
+const titles=['日落站台','第二条海岸线','河流的信','漫游指南','万物有时','回声花园','南风来访','无眠航班','下一次晴天','雨后长街','清晨旅行团','灯火与星河'];
+const artists=['夏野','江舟','于晓 & 唐南','Nora Lin','北岸乐队','安和'];
+const art=['evening','tide','morning','summit','radio','coast'];
+const tracks=Array.from({length:78},(_,i)=>({id:'s-'+i,remoteId:String(i),source:i%5===4?'netease':'qq',
+  title:titles[i%12]+(i>=12?' · '+(i+1):''),artist:artists[i%6],album:['直到天色变暗','来自海边的诗','风吹过的时间 · 音乐现场','日常随笔'][i%4],
+  duration:196,public:false,cover:'/art/'+art[i%6]+'.webp',image:'https://y.gtimg.cn/demo/'+i+'.jpg',extra:{}}));
+const lists=[{id:'p-fog',name:'落日漫游',ids:tracks.slice(1,17).map(t=>t.id)}];
+await writeFile(join(folder,'library.json'),JSON.stringify({tracks:Object.fromEntries(tracks.map(t=>[t.id,t])),lists,likes:['s-1','s-2']}));
+const notes=['黄昏慢慢落在站台','最后一班列车经过','把城市留在身后','从这里望见大海','候车室的窗还亮着','风穿过那条长街','下一站是清晨','天光落在手心','你看远处的灯塔','我们迎着风出发'];
+const lyric=['[00:00.00]作词：林南','[00:01.00]作曲：江舟','[00:02.00]贝斯：北岸','[00:03.00]混音：山川',
+  ...notes.map((text,i)=>'[00:'+String(4+i*3).padStart(2,'0')+'.00]'+text)].join('\n');
+const provider=await serve(createServer((req,res)=>{
+  const u=new URL(req.url,'http://local');
+  if(u.pathname==='/music/cookies')return res.end('{}');
+  if(u.pathname==='/music/lyric')return res.end(lyric);
+  if(u.pathname==='/music/cover_proxy'){
+    const i=Number(u.searchParams.get('url')?.match(/\/(\d+)\.jpg/)?.[1]||0);
+    return sendFile(req,res,resolve('public/art/'+art[i%6]+'.webp')).catch(()=>res.destroy());
+  }
+  if(u.pathname==='/music/download')return sendFile(req,res,resolve('starter/audio/morning.mp3'),true).catch(()=>res.destroy());
+  res.end('没有找到');
+}));
+const url=await serve(buildServer({username:'listener',password,folder,ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'}));
+const shotsOnly=process.env.SHOTS_ONLY==='1';
+const collections=['我喜欢的歌曲','晴天路上','QZone 背景音乐','旅行时听','初夏傍晚','深夜电台'].map((title,i)=>
+  ({id:'p-mine'+i,title,source:'qq',type:'playlist',count:i===0?923:32+i,cover:i===0||i===2?'':'/thumb/'+art[i]+'.webp'}));
+function explore(p){
+  const op=p.get('op');
+  const data={items:[],tracks:[],warnings:[],more:false,filtered:0,connected:true};
+  if(op==='mine')data.items=collections;
+  if(op==='charts')data.items=[{id:'q-top',title:'热歌榜',source:'qq',type:'chart',cover:'/thumb/morning.webp'}];
+  if(op==='recommend'||op==='category')data.items=collections.map((item,i)=>({...item,id:'r-'+i,title:titles[i],cover:'/art/'+art[i]+'.webp'}));
+  if(op==='categories')data.items=collections.map((item,i)=>({...item,type:'category',title:['每日推荐','流行','华语','欧美','国风','轻音乐'][i]}));
+  if(['chart','detail'].includes(op)){data.tracks=tracks;data.filtered=13}
+  if(op==='search'){
+    if(p.get('type')!=='song'){data.items=collections;return data}
+    data.filtered=14;data.more=true;data.warnings=['部分平台暂时无法加载，请稍后重试。','另一个来源正在维护。'];
+    data.tracks=tracks.slice(0,55).map((track,i)=>{
+      const t={...track,id:'s-search'+i,title:'夜色信笺'+(i>6?' · '+(i+1):'')};
+      return i%3===2?t:{...t,variants:[t,{...t,id:'s-alt'+i,source:'kuwo'}]};
+    });
+  }
+  return data;
+}
+async function review(width,height,storageState){
+  const mobile=width<760,light=process.env.LIGHT==='1',reduce=process.env.STILL==='1';
+  const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,storageState,colorScheme:light?'light':'dark',
+    deviceScaleFactor:Number(process.env.DPR)||1,reducedMotion:reduce?'reduce':'no-preference'});
+  page.setDefaultTimeout(engine==='webkit'?30000:12000);
+  const errors=[],requested=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.url().includes('/api/audio/'))requested.push('audio')});
+  await page.route('**/api/explore?*',r=>r.fulfill({json:explore(new URL(r.request().url()).searchParams)}));
+  await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({dockLyrics:true,quality:'auto'})));
+  const click=async s=>{const el=page.locator(s).first();return mobile?el.tap():el.click()};
+  const shot=async name=>{
+    if(!output)return;
+    await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(380);
+    await page.screenshot({path:join(output,engine+'-'+width+'-'+name+'.png')});
+  };
+  const settle=async()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const act=(process.env.CASES||'').split(',').filter(Boolean),run=key=>!act.length||act.includes(key);
+  let step='load';
+  try{
+    const response=await page.goto(url,{waitUntil:'commit'});assert(response.ok());
+    await page.waitForFunction(()=>document.readyState!=='loading'&&document.querySelectorAll('.browseCompact .card').length>=6);
+    const audio=page.locator('audio');
+    assert(await audio.evaluate(a=>{a.volume=1;return a.volume===0}));
+    if(run('travel')){
+      step='travel';await click('#account [data-do=preferences]');
+      const first=page.locator('.prefTabs [data-do="tab:playback"]'),next=page.locator('.prefTabs [data-do="tab:appearance"]');
+      const a=await first.boundingBox(),b=await next.boundingBox();
+      await page.mouse.move(a.x+a.width/2,a.y+a.height/2);
+      await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:6});
+      assert.equal(await first.getAttribute('aria-pressed'),'true','no premature action during drag');
+      await page.mouse.up();
+      await page.waitForSelector('.prefTabs [data-do="tab:appearance"][aria-pressed=true]',{timeout:2400});
+      assert.equal(await page.locator('.prefTabs [aria-pressed=true]').count(),1);
+      await first.press('Enter');await page.waitForSelector('#sleepSelect');
+      assert.equal(await page.locator('.prefTabs .movingHighlight').count(),0,'keyboard activation does not drift');
+      if(width<=970)await click('#arrows [data-do=menu]');
+      await click('#nav [data-view=home]');await page.waitForSelector('#browseHome');
+    }
+    if(run('surfaces')){
+      const nav=async selector=>{
+        if(width<=970)await click('#arrows [data-do=menu]');
+        await click(selector);
+      };
+      step='still';await click('#account [data-do=preferences]');await click('.prefTabs [data-do="tab:appearance"]');
+      await shot('appearance');
+      const slider=page.locator('[data-pref=motion]');
+      await slider.fill('0');await nav('#nav [data-view=home]');
+      await page.waitForSelector('.browseBackdrop img',{state:'attached'});
+      if(!shotsOnly)assert.equal(await page.locator('.browseBackdrop img').evaluate(el=>getComputedStyle(el).filter),'none','zero motion should stop the background blur');
+      await click('#now .open');await page.waitForSelector('#stage .stageMeta');
+      if(!shotsOnly)assert.equal(await page.locator('#artWash').evaluate(el=>getComputedStyle(el).filter),'none','zero motion should stop the wash');
+      await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
+      await click('#account [data-do=preferences]');await click('.prefTabs [data-do="tab:appearance"]');await slider.fill('85');
+      for(const tab of ['accounts','profile','playback']){
+        step=tab;await click('.prefTabs [data-do="tab:'+tab+'"]');
+        await page.waitForSelector('#prefPanel');await shot(tab);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+2),'settings should fit');
+      }
+      step='choices';await click('.prefRow .glassChoice');await page.waitForSelector('.glassOptions[role=listbox]');
+      await shot('dropdown');await page.keyboard.press('Escape');
+      step='library';await nav('#nav [data-view=library]');await shot('library');
+      await click('main .track [data-do^="more:"]');await shot('actions');
+      await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
+      await nav('#nav [data-view=likes]');await shot('likes');
+      await nav('#nav [data-view=history]');await shot('recent');
+      await nav('#playlistNav [data-view=p-fog]');await shot('list');
+      for(const view of ['mine','categories','charts']){
+        step=view;await nav('#nav [data-do="browse:open:'+view+'"]');await page.waitForSelector('.browseTitle');await shot(view);
+      }
+      await click('.profile');await page.locator('#modal[open]').waitFor();await shot('profile-menu');await page.keyboard.press('Escape');
+      await click('#tools [data-do=queue]');await shot('queue');await page.keyboard.press('Escape');
+      await nav('#nav [data-view=home]');await page.waitForSelector('#browseHome');
+      await page.locator('#query').focus();await shot('searchbox');await page.keyboard.press('Escape');
+      assert.equal(requested.length,0,'browsing should not fetch any audio');
+    }
+    if(run('lyrics')){
+      step='credits';await click('#now .open');
+      await page.waitForSelector('#verses .active');
+      if(mobile)await click('[data-do=lyricView]');
+      await shot('credits');
+      if(!shotsOnly){
+        assert(await page.locator('#now .dockLine').evaluate(el=>el.hidden),'credits must leave the artist in the dock');
+        assert(await page.locator('#verses').evaluate(v=>parseFloat(getComputedStyle(v.children[0]).fontSize)<parseFloat(getComputedStyle(v.children[5]).fontSize)*.85),'credits use secondary type');
+      }
+      step='lyrics';
+      await click('#verses button[data-do="line:5"]');
+      await page.waitForFunction(()=>document.querySelector('audio').currentTime>=6.8);
+      await click('#controls .mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
+      await page.waitForFunction(()=>document.querySelector('#verses .active')?.dataset.do==='line:5');
+      await shot('lyrics');
+      if(!shotsOnly){
+        const pane=page.locator('#verses');
+        const active=()=>page.locator('#verses [aria-current=true]');
+        assert.equal(await page.locator('.dockLine').first().innerText(),notes[1]);
+        await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.seeking&&document.querySelector('#verses [aria-current=true]')?.dataset.do==='line:5'});
+        const frame=await page.evaluate(async()=>{
+          const b=document.querySelector('#verses'),a=document.querySelector('audio');
+          const prev=b.children[5],curr=b.children[6],next=b.children[7],y=el=>{const r=el.getBoundingClientRect();return r.y+r.height/2};
+          const initial=[y(prev),y(curr),y(next)];
+          await a.play();
+          const hit=await new Promise(resolve=>{
+            const observer=new MutationObserver(()=>{if(curr.getAttribute('aria-current')==='true')done(true)});
+            const deadline=setTimeout(()=>done(false),12000);
+            function done(value){clearTimeout(deadline);observer.disconnect();resolve(value)}
+            observer.observe(curr,{attributes:true,attributeFilter:['aria-current']});
+            if(curr.getAttribute('aria-current')==='true')done(true);
+          });
+          const timing=[prev,curr,next].map(el=>el.getAnimations().find(f=>f.effect.getKeyframes().some(k=>k.translate))?.effect.getTiming().delay);
+          const samples=[];
+          const start=performance.now();
+          for(let i=0;i<18&&performance.now()-start<330;i++){
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            samples.push([prev,curr,next].map((el,j)=>initial[j]-y(el)));
+          }
+          const dy=samples.sort((a,b)=>Math.abs(b[0]-b[2])-Math.abs(a[0]-a[2]))[0];
+          a.pause();
+          await Promise.race([Promise.allSettled(b.getAnimations({subtree:true}).map(x=>x.finished)),
+            new Promise(resolve=>setTimeout(resolve,2000))]);
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          const row=curr.getBoundingClientRect(),box=b.getBoundingClientRect();
+          return {hit,dy,timing,anchor:(row.y+row.height/2-box.y)/box.height,active:curr.textContent,
+            rest:Math.abs(y(curr)-y(next)),animating:b.getAnimations({subtree:true}).filter(x=>x.playState==='running').length};
+        });
+        console.log('follow',engine,width,JSON.stringify(frame));
+        assert(frame.hit&&frame.active===notes[2]);
+        assert(Math.abs(frame.anchor-.5)<.04,'current line stays centred');
+        if(!reduce){
+          assert(frame.timing[0]<frame.timing[1]&&frame.timing[1]<frame.timing[2],'ordered travel at the line boundary');
+          if(engine==='chromium')assert(Math.abs(frame.dy[0]-frame.dy[2])>3,'neighboring lines follow at different rates');
+        }else assert(frame.timing.every(t=>t==null)&&Math.abs(frame.dy[0]-frame.dy[2])<2,'reduced motion skips the stagger');
+        assert.equal(frame.animating,0,'no continuous lyric animation at rest');
+        await pane.evaluate(el=>el.dispatchEvent(new WheelEvent('wheel',{deltaY:218,bubbles:true})));
+        const resume=page.getByRole('button',{name:'回到当前歌词'});
+        await resume.waitFor();await pane.evaluate(el=>{el.scrollTop+=155});
+        await resume.click();await resume.waitFor({state:'hidden'});
+        await page.waitForTimeout(620);
+        assert(await active().evaluate(el=>{
+          const v=el.parentElement.getBoundingClientRect(),box=el.getBoundingClientRect();
+          return Math.abs(box.y+box.height/2-v.y-v.height/2)<4;
+        }),'follow action returns to the current lyric');
+        assert(await audio.evaluate(a=>a.paused),'resuming follow does not resume audio');
+        const n=requested.length;await active().press('ArrowDown');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'line:7');
+        assert.equal(requested.length,n);
+      }
+      await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
+    }
+    if(run('quality')){
+      step='quality';await click('#now .open');await page.waitForSelector('#stage .stageMeta strong');
+      await page.waitForTimeout(470);await click('.qualityBadge');await page.waitForSelector('#qualityMenu');
+      await shot('quality');
+      if(!shotsOnly){
+        const layout=await page.evaluate(()=>{
+          const rect=s=>document.querySelector(s).getBoundingClientRect();
+          const menu=rect('#qualityMenu'),info=rect('.stageMeta'),rail=rect('.timeline'),button=rect('.qualityBadge');
+          const covers=box=>box.top<menu.bottom-1&&box.bottom>menu.top+1&&box.left<menu.right-1&&box.right>menu.left+1;
+          return {edge:Math.min(menu.left,menu.top,innerWidth-menu.right,innerHeight-menu.bottom),title:covers(info),seek:covers(rail),button:covers(button)};
+        });
+        assert(layout.edge>=5&&!layout.title&&!layout.seek&&!layout.button,'quality panel should avoid the title, timeline and trigger '+JSON.stringify(layout));
+      }
+      await page.keyboard.press('Escape');await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
+    }
+    if(run('discover')){
+      step='home';await shot('personal');await click('#browseHome .browseCompact button');
+      await page.waitForSelector('.browseRows .track');await shot('remote');
+      if(!shotsOnly){
+        assert(await page.locator('.browseTitle img').count()>0,'use available track art when a collection has none');
+        const finder=page.getByRole('searchbox',{name:'在已加载歌曲中查找'});
+        await click('[data-do="browse:find"]');await finder.fill('北岸乐队');
+        await page.waitForFunction(()=>document.querySelectorAll('.browseRows .track').length===13);
+        assert.equal(await page.locator('.browseRows .track').count(),13);
+        await shot('filtered');
+        await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+        assert.equal(await page.locator('[data-track-select]:checked').count(),13);
+        await click('[data-do="browse:select"]');
+        await finder.fill('并不存在的标题');
+        assert.equal(await page.locator('.browseRows .track').count(),0);
+        assert.equal(await page.locator('.browseActions [data-do="browse:batch:play"]:enabled').count(),0);
+        await finder.press('Escape');
+        assert.equal(await page.locator('.browseRows .track').count(),78);
+      }
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+      if(!shotsOnly)assert(await page.locator('#browseHome .browseCompact button').first().locator('img').count()>0,'retain learned artwork within this session');
+      step='search';await page.fill('#query','夜色信笺');await page.press('#query','Enter');
+      await page.waitForSelector('.browseRows .sourceChip');await settle();await shot('results');
+      if(!shotsOnly&&width>=1080){
+        const result=await page.locator('.browseRows .track').evaluateAll(rows=>rows.slice(0,8).map(row=>{
+          const x=s=>Math.round(row.querySelector(s).getBoundingClientRect().x);
+          return [x('.album'),x('.sourceChip,.src'),x('.rowPlay .meta')];
+        }));
+        assert(result.every(([a,s,t])=>Math.abs(a-result[0][0])<2&&Math.abs(s-result[0][1])<2&&Math.abs(t-result[0][2])<2),
+          'mixed source counts should not shift album and provider columns '+JSON.stringify(result));
+      }
+    }
+    assert.deepEqual(errors,[]);console.log(engine,width,'glass journeys passed');
+  }catch(error){console.error(engine,width,step,errors);await shot(step+'-failed').catch(()=>{});throw error}
+  finally{await page.close()}
+}
+async function manage(){
+  for(const width of [1360,390]){
+    const requests=[];
+    const desk=await openDesk(async data=>{
+      requests.push(data.action);
+      return {ok:true,policy:{registrationOpen:false,downloadsEnabled:true},
+        users:['北岸','云层','晚风'].map((name,i)=>({name,id:'fixture-'+i,role:i?'member':'owner',email:'music'+i+'@example.org',lastLoginAt:0,sessions:i,disabled:i===2})),
+        diagnostics:[{ref:'000000000001',kind:'partial',op:'mine',source:'qq',ms:740,stage:'resolver',time:1798000000000},
+          {ref:'000000000002',kind:'recovered',op:'search',source:'netease',ms:330,stage:'site',time:1798000000000}]};
+    });
+    const page=await browser.newPage({viewport:{width,height:width<500?844:920},colorScheme:'dark',hasTouch:width<500});
+    const shot=async label=>{if(output)await page.screenshot({path:join(output,engine+'-'+width+'-admin-'+label+'.png')})};
+    try{
+      await page.goto(desk.url,{waitUntil:'commit'});await page.waitForSelector('#rows tr');
+      await page.click('#diagnostics summary');await page.waitForSelector('#events tr');
+      await page.waitForTimeout(350);await shot('dark');
+      if(!shotsOnly)assert(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme.includes('dark')),'management should follow system dark mode');
+      await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});await shot('light');
+      await page.fill('#search','晚风');assert.equal(await page.locator('#rows tr').count(),1);
+      await page.click('#add');await page.waitForSelector('dialog[open]');await shot('form');
+      if(!shotsOnly)assert.equal(await page.locator('dialog').getAttribute('aria-labelledby'),'prompt');
+      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await page.click('#open');await page.waitForSelector('dialog[open]');await page.click('#cancel');
+      assert(!await page.locator('#open').isChecked());assert(requests.every(k=>k==='overview'));
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      console.log(engine,width,'management passed');
+    }finally{await page.close();desk.close()}
+  }
+}
+try{
+  const login=await pw.request.newContext();
+  const response=await login.post(url+'/api/login',{headers:{origin:url,'x-donson':'1'},data:{username:'listener',password}});
+  assert(response.ok());const state=await login.storageState();await login.dispose();
+  const cases=process.env.CASES;
+  if(cases!=='admin')for(const width of (process.env.GLASS_WIDTHS||'1860,390').split(',').map(Number))
+    await review(width,width>1600?1072:width===844?390:width===320?640:width>900?900:844,state);
+  if(!cases||cases.includes('admin'))await manage();
+}finally{
+  await browser.close();
+  for(const s of servers){s.closeAllConnections();s.close()}
+  await rm(folder,{recursive:true,force:true});
+}

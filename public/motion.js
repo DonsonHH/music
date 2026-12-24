@@ -3,6 +3,37 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const closing=new Map(),surfaceSprings=new WeakMap();
 const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
+// Keep player popovers clear of the listening controls. In the two-column
+// layout the cover is the only safe place above the quality button.
+function placeListeningMenu(el,target){
+  const rect=target.getBoundingClientRect(),cx=rect.left+rect.width/2;
+  const inset=10,docked=!!target.closest('#player'),inside=!!target.closest('#stage');
+  const dock=$('player').getBoundingClientRect(),info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
+  const maxX=innerWidth-el.offsetWidth-inset;
+  const clampX=x=>Math.max(inset,Math.min(maxX,x));
+  let x=clampX(cx-el.offsetWidth/2),ceiling=inset;
+  let end=docked?dock.top-inset:rect.top-inset,start=rect.bottom+inset;
+  const floor=(inside?dock.top:innerHeight)-inset;
+  if(info&&isShown($('stage'))){
+    if(docked){
+      if(!portrait()){
+        x=clampX(Math.max(x,info.left));
+        end=Math.min(end,info.top-inset);
+      }else ceiling=info.bottom+inset;
+    }else if(inside&&x<info.right&&x+el.offsetWidth>info.left&&info.top<start+el.offsetHeight){
+      start=Math.max(start,info.bottom+inset);
+    }
+  }
+  const above=docked||(!inside&&(end-ceiling>=el.offsetHeight||end-ceiling>floor-start));
+  const room=above?end-ceiling:floor-start;
+  const limit=Math.max(100,Math.min(innerHeight-2*inset,room));
+  el.style.maxHeight=(el.id==='sourcePicker'?Math.min(limit,innerHeight*.65,490):limit)+'px';
+  const y=Math.max(inset,Math.min(innerHeight-el.offsetHeight-inset,above?end-el.offsetHeight:start));
+  el.style.top=y+'px';el.style.left=x+'px';
+  el.dataset.side=above?'above':'below';
+  el.style.transformOrigin=Math.max(16,Math.min(cx-x,el.offsetWidth-16))+'px '+(above?'bottom':'top');
+  return rect.top;
+}
 let keyboardSurface=false,keyRelease;
 document.addEventListener('keydown',e=>{
   clearTimeout(keyRelease);
@@ -135,8 +166,66 @@ function layoutMotion(elements,before,opacity){
   sceneMotion={spring,stop(){spring.stop();clear()}};
 }
 const selectionMotions=new Map();
+// The highlighted segment is the handle. Panning through it previews the
+// adjacent choices. Commit once on release and leave vertical swipes alone.
+let segmentDrag,segmentOrigin;
+document.addEventListener('pointerdown',event=>{
+  const first=event.target.closest('button[aria-pressed=true]');
+  const bar=first?.closest('.prefTabs,.browseTabs,#browsePicker');
+  if(!bar||event.button||!event.isPrimary||first.disabled)return;
+  const items=[...bar.querySelectorAll('button')].map(el=>({el,box:el.getBoundingClientRect()}));
+  segmentDrag={bar,first,items,id:event.pointerId,x:event.clientX,y:event.clientY};
+});
+document.addEventListener('pointermove',event=>{
+  const drag=segmentDrag;
+  if(!drag||event.pointerId!==drag.id)return;
+  const {bar,items}=drag;
+  if(!bar.isConnected)return releaseSegment();
+  const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+  if(!drag.lens){
+    if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){segmentDrag=null;return}
+    if(Math.abs(dx)<6)return;
+    bar.setPointerCapture(drag.id);
+    const lens=drag.lens=document.createElement('i');
+    lens.className='tabLens';lens.setAttribute('aria-hidden','true');
+    bar.classList.add('sliding');bar.append(lens);
+    drag.bounds=bar.getBoundingClientRect();trackLens(lens,'travel',true);
+  }
+  const {lens,bounds}=drag,x=event.clientX;
+  const next=items.find(item=>item.box.right>=x)||items.at(-1);
+  const w=next.box.width,h=next.box.height;
+  const left=items[0].box.left,right=items.at(-1).box.right-w;
+  const pos=Math.min(right,Math.max(left,x-w/2));
+  const extra=canAnimate()?8*Math.tanh((x-w/2-pos)/55):0;
+  if(next!==drag.next){
+    drag.next?.el.classList.remove('target');
+    drag.next=next;next.el.classList.add('target');
+    lens.style.width=w+'px';lens.style.height=h+'px';
+  }
+  const offset=canAnimate()?pos+extra:next.box.left;
+  lens.style.transform='translate3d('+(offset-bounds.left-1)+'px,'+(next.box.top-bounds.top-1)+'px,0) scaleX('+(1+Math.abs(extra)/130)+')';
+},{passive:true});
+function releaseSegment(event){
+  const drag=segmentDrag;
+  if(!drag||event?.pointerId!=null&&event.pointerId!==drag.id)return;
+  segmentDrag=null;
+  if(!drag.lens)return;
+  const {bar,lens,next,bounds}=drag;
+  const origin=lens.getBoundingClientRect();
+  trackLens(lens,'travel',false);lens.remove();bar.classList.remove('sliding');next?.el.classList.remove('target');
+  if(!bar.isConnected)return;
+  const commit=event?.type==='pointerup'&&next?.el.isConnected&&Math.abs(event.clientY-drag.y)<bounds.height*1.35;
+  if(commit&&next.el!==drag.first){
+    segmentOrigin={scope:bar.id==='browsePicker'?'#browsePicker':bar.classList.contains('prefTabs')?'.prefTabs':'.browseTabs',origin};
+    try{next.el.click()}finally{segmentOrigin=null}
+  }else if(canAnimate())moveIndicator(drag.first,origin);
+}
+for(const key of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(key,releaseSegment,true);
+window.addEventListener('blur',releaseSegment);
+window.addEventListener('resize',releaseSegment);
 function moveIndicator(el,from){
-  if(!el||!canAnimate()||!from?.width)return;
+  if(!el||!canAnimate()||keyboardSurface||!from?.width)return;
+  if(segmentOrigin&&el.closest(segmentOrigin.scope))from=segmentOrigin.origin;
   const to=el.getBoundingClientRect();
   if(!to.width||Math.abs(to.x-from.x)+Math.abs(to.y-from.y)<1)return;
   const nav=el.classList.contains('navrow');

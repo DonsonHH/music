@@ -232,8 +232,15 @@ document.addEventListener('change',e=>{
   if(e.target.matches('.switchGlass input'))setDrop(e.target);
 },true);
 
-const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card),.choiceOption,.glassChoice';
-const lightTarget=motionTarget+',.browseCompact .card,.prefBox,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,#search,dialog input';
+const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card,#verses button),.choiceOption,.glassChoice';
+const lightTarget=motionTarget+',.card,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,.collectionTop,.remoteAlbum,.platformLine,#search,dialog input';
+// A shared surface for related controls. Stay under the renderer's six
+// active targets and avoid any WebGL work per song or per table row.
+function opticalTarget(el){
+  if(!el||el.closest('dialog,.queueRows'))return null;
+  if(el.matches('.mainPlay,.qualityBadge,.sourceChip,#lyricSource,.glassChoice,.browseFilter,.prefLevel,.connect,.heroActs button,.stageActions .ic,.stageTop>.ic,.queueModes button,.subactions button,.railTools button,.browseTags button,#arrows .ic,#account .ic'))return el;
+  return el.closest('.browseActions,.prefTabs,.browseTabs,#browsePicker,.sourceActions');
+}
 let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
 function hoverControl(button){
@@ -249,7 +256,7 @@ function clearLight(){
 }
 function illuminate(x,y,el){
   if(!el||!finePointer.matches||!effectsAllowed())return clearLight();
-  const button=el.matches('.mainPlay,.heroActs .pill,.qualityBadge')?el:null;
+  const button=opticalTarget(el);
   hoverControl(button);
   lightTargetNode=el;lightX=x;lightY=y;
   if(lightFrame)return;
@@ -285,9 +292,9 @@ function pressControl(el,active){
     };
     pressure.set(el,state);
   }
-  const hover=el===hoverButton;
-  state.x.to(active ? .956 : hover?1.038:1,active?-.55:undefined);
-  state.y.to(active ? .92 : hover?1.055:1,active?-.85:undefined);
+  const hover=el===hoverButton,group=el.matches('.browseActions,.prefTabs,.browseTabs,#browsePicker,.sourceActions');
+  state.x.to(active ? .956 : hover?(group?1.006:1.038):1,active?-.55:undefined);
+  state.y.to(active ? .92 : hover?(group?1.026:1.055):1,active?-.85:undefined);
 }
 function ripple(el,x,y){
   const b=el.getBoundingClientRect(),surface=el.closest('dialog')||document.body;
@@ -308,7 +315,7 @@ function pressEnd(event){
   if(state.range)return state.range.resize(false);
   if(state.toggle)return setDrop(state.toggle,false);
   pressControl(state.el,false);
-  if(state.el!==hoverButton)trackLens(state.el,'press',false);
+  if(state.optic&&state.optic!==hoverButton)trackLens(state.optic,'press',false);
 }
 document.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
@@ -318,9 +325,10 @@ document.addEventListener('pointerdown',e=>{
   if(toggle){pressTargets.set(e.pointerId,{toggle});setDrop(toggle,true);return}
   const el=e.target.closest(motionTarget);
   if(!el||!effectsAllowed())return;
-  pressTargets.set(e.pointerId,{el});
+  const optic=opticalTarget(el);
+  pressTargets.set(e.pointerId,{el,optic});
   pressControl(el,true);
-  if(el.matches('.mainPlay,.heroActs .pill,.qualityBadge'))trackLens(el,'press',true);
+  if(optic)trackLens(optic,'press',true);
   ripple(el,e.clientX,e.clientY);
 },true);
 for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pressEnd,true);

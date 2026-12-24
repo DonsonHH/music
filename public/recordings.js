@@ -93,15 +93,7 @@ function placeSource(){
   if(!sourceSheet)return;
   const el=sourcePicker,target=sourceSheet.anchor;
   if(!target?.isConnected)return closeSource();
-  const rect=target.getBoundingClientRect(),gap=9;
-  sourceSheet.top=rect.top;
-  const cx=rect.left+rect.width/2;
-  const x=Math.max(10,Math.min(innerWidth-el.offsetWidth-10,cx-el.offsetWidth/2));
-  const bottom=target.closest('#player')?$('player').getBoundingClientRect().top:rect.top;
-  const above=bottom>=el.offsetHeight+gap+10||bottom>innerHeight-rect.bottom;
-  const y=Math.max(10,Math.min(innerHeight-el.offsetHeight-10,above?bottom-el.offsetHeight-gap:rect.bottom+gap));
-  el.style.top=y+'px';el.style.left=x+'px';
-  el.style.transformOrigin=Math.max(6,Math.min(cx-x,el.offsetWidth-6))+'px '+(above?'bottom':'top');
+  sourceSheet.top=placeListeningMenu(el,target);
 }
 function drawSourceSheet(message='',busy=false){
   const {id,mode}=sourceSheet,t=get(id),audioMode=mode==='audio';

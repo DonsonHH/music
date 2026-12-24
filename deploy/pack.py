@@ -16,8 +16,8 @@ names=['server.mjs','src/upstream.mjs','src/files.mjs','src/media.mjs','src/sele
        'deploy/donson-music.service','deploy/donson-music-source.service']
 names+=['src/'+name+'.mjs' for name in 'identity sessions library profiles uploads catalog variants downloads control music-rules diagnostics'.split()]
 names+=['public/discover.js','public/discover.css','public/covers.js','public/personal.js','public/personal.css','public/player.css','public/player.js',
-       'public/material.css','public/motion.css','public/motion.js','public/recordings.js','public/organize.js','public/organize.css',
-       'public/shell.css','public/controls.css','public/spring.js','public/choices.js','public/interface.js','public/lens.js','public/delivery.js',
+       'public/material.css','public/motion.css','public/motion.js','public/recordings.js','public/organize.js','public/organize.css','public/lyric-motion.js',
+       'public/shell.css','public/controls.css','public/surfaces.css','public/spring.js','public/choices.js','public/interface.js','public/lens.js','public/delivery.js',
        'deploy/members.py','deploy/control.py','deploy/donson-music-members.service']
 names+=['starter/audio/'+x+'.mp3' for x in art]
 names+=['public/'+kind+'/'+x+'.webp' for kind in ('art','thumb') for x in art+['sunset']]

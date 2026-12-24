@@ -1,0 +1,255 @@
+/* One material palette, three jobs. Shell and floating controls soften
+   what's behind them. Content faces use tint only, even in very long lists. */
+body{
+  --glint:#f1ecff2b;
+  --edgeLight:inset 0 1px 0 #fff3,inset 1px 0 1px #fff1,inset 0 -1px 0 #e1daff0f;
+  --wellEdge:inset 0 2px 5px #08072228,inset 0 0 0 1px #faf6ff18,0 1px #ffffff0c;
+  --glassLip:inset 0 1px 0 #ffffff45,inset .7px 0 0 #ffffff20,inset -.8px -1px 1px #cdbbff1d,inset 0 0 0 1px #fff1;
+  --satin:linear-gradient(154deg,#ffffff12,transparent 52%,#cebdff08),#aea5e008;
+  --cup:radial-gradient(ellipse at 22% -30%,#fff2,transparent 61%),linear-gradient(138deg,#d6ceff0f,#e8dcff05 55%,#e0d6ff12);
+  --frost:linear-gradient(137deg,#ffffff14,#f8f7ff05 52%,#b8b3ff0e);
+  --glaze:linear-gradient(123deg,#ffffff16,transparent 34%,transparent 66%,#dbd5ff09);
+  --chip:#bba3ff21;--wash:#bea5ff1a;--ink:#ece8ff;--ocean:#6f9fff;--halo:#ad8bff;
+  --tint:linear-gradient(153deg,#e2d5ff 0%,#bdaaff 45%,#a487fa);
+  --lensShadow:0 3px 8px #08061e26,0 12px 24px #06052110;
+}
+body.light{
+  --glint:#7169a129;--glaze:linear-gradient(145deg,#ffffff80,transparent 55%,#e1d6ff2a);
+  --edgeLight:inset 0 1px white,inset .8px 0 #fffc,inset 0 -1px #ffffff97;
+  --glassLip:inset 0 1px 0 white,inset 1px 0 1px #fffd,inset 0 -1px 1px #fff9,0 0 0 1px #33295019;
+  --wellEdge:inset 0 2px 5px #332c5210,inset 0 0 0 1px #58457b21,0 1px white;
+  --satin:linear-gradient(155deg,#ffffffa6,transparent 75%),#fdfcff82;
+  --cup:linear-gradient(146deg,#fffc,transparent 68%),#f9f7ff69;
+  --frost:linear-gradient(140deg,#fffa,#ffffff35 60%,#ebe5ff66);
+  --chip:#8854df25;--wash:#8963ff14;--ink:#403065;--ocean:#3d67be;--halo:#754ae0;
+  --tint:linear-gradient(150deg,#885fdf,#7144d6 44%,#5934ad);
+  --lensShadow:0 3px 7px #37225a0d,0 10px 20px #27174708;
+}
+/* Ambient colour belongs to the room. Reflections run along the
+   perimeter rather than across the labels. */
+#ambience{
+  background:radial-gradient(ellipse 60% 84% at -8% 0%,#765bd536,transparent 79%),
+    radial-gradient(ellipse 65% 75% at 108% 8%,#427aae25,transparent 76%),
+    radial-gradient(ellipse 85% 45% at 65% 116%,#9255c637,transparent 82%),var(--bg)
+}
+#ambience i.lit{opacity:calc(.28 * var(--glow))}
+body.light #ambience{background:radial-gradient(ellipse at 8% -10%,#dcd3ff,transparent 60%),radial-gradient(ellipse at 90% 105%,#c5def9,transparent 62%),#f5f5fc}
+body.light #ambience i.lit{opacity:calc(.16 * var(--glow))}
+#rail,header,body:not(.immersive) #player{
+  background:var(--glaze),var(--chrome);box-shadow:var(--glassLip),var(--islandShadow);
+  border-color:color-mix(in srgb,var(--glint) 50%,transparent)
+}
+body:not(.immersive) #player{background:var(--glaze),var(--float);box-shadow:var(--glassLip),0 8px 32px #08052029}
+body:not(.immersive) #controls .mainPlay{
+  background:radial-gradient(ellipse 90% 62% at 30% -10%,#ffffff83,transparent),var(--tint);
+  box-shadow:var(--glassLip),0 2px 6px #160b2c26,0 6px 18px color-mix(in srgb,var(--halo) 25%,transparent)
+}
+body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px #15102526}
+#search,.insetSearch,dialog input:not([type=range],[type=checkbox]),.destination select{
+  box-shadow:var(--wellEdge);background:color-mix(in srgb,var(--bg) 38%,transparent);border-color:transparent
+}
+#search:focus-within,.insetSearch:focus-within,dialog input:not([type=range],[type=checkbox]):focus{
+  box-shadow:var(--wellEdge),0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent);
+  background:color-mix(in srgb,var(--bg) 72%,transparent)
+}
+#rail .navrow.selected,.prefTabs button[aria-pressed=true],.browseTabs button[aria-pressed=true],
+#browsePicker button[aria-pressed=true],.choiceOption.cursor,.sourceOption[aria-pressed=true],.tiers [aria-pressed=true]{
+  background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow);color:var(--ink)
+}
+#rail .navrow.selected>svg{color:var(--accent)}
+#rail .sectionLabel .ic,.railTools button,.railTools .quickTheme,.browseTools .ic,.browseFilter,.browseTags button,.glassChoice,
+.prefLevel,.prefRow .connect,.serviceButtons .connect,#search #clearSearch,.qualityBadge,.sourceChip,.stageActions button,
+#arrows .ic:not(:disabled),#account>.ic,.queueModes button,.sourceActions button,.removalActions .pill:not(.destructive){
+  background:var(--cup);box-shadow:var(--glassLip),var(--lensShadow);border-color:transparent
+}
+#arrows .ic:disabled{opacity:.36}
+.prefTabs,.browseTabs,#browsePicker{box-shadow:var(--wellEdge);border-color:transparent}
+.prefTabs,.browseTabs{position:relative}
+:is(.prefTabs,.browseTabs,#browsePicker) button{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+:is(.prefTabs,.browseTabs,#browsePicker).sliding button{background:none;box-shadow:none;transform:none;color:var(--muted);scale:1!important}
+:is(.prefTabs,.browseTabs,#browsePicker).sliding button.target{color:var(--ink)}
+.tabLens{display:block;position:absolute;top:0;left:0;z-index:-1;pointer-events:none;
+  border-radius:13px;background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow)}
+#browsePicker{background:var(--glaze),var(--modal);box-shadow:var(--glassLip),var(--depth)}
+:is(#sourcePicker,#queue,#modal,#notice,#qualityMenu,.glassOptions,.discovery .browseBatch.selecting){
+  background:var(--sheet-wash),var(--glaze),var(--float);
+  box-shadow:var(--glassLip),var(--depth);border-color:transparent
+}
+#modal,.glassOptions{background:var(--sheet-wash),var(--glaze),var(--modal)}
+#modal .heading,#modal .songCap{isolation:isolate}
+#modal .option:not(.destructive):hover,#modal .sourceActions button:hover,.choiceOption.cursor:hover{
+  background-color:var(--wash)
+}
+#modal .pill.primary,.heroActs .primary,.browseCopy .primary,.subactions .pill.primary,.browseActions .pill.primary{
+  box-shadow:inset 0 1px 0 #ffffffaf,inset 0 -1px 1px #20103c17,inset 0 0 0 1px #ffffff2e,0 4px 13px #12052f20
+}
+#qualityMenu .levelTrack{box-shadow:var(--wellEdge);background:linear-gradient(120deg,#76779656,#b6b4d344)}
+.levelTrack .levelFill{background:linear-gradient(115deg,#7f60cd,#ab8eef,#c6b8ff)}
+#qualityMenu .tiers{padding:3px;border-radius:15px;background:var(--wash);box-shadow:var(--wellEdge)}
+#qualityMenu .tiers button[aria-pressed=true]{color:var(--ink)}
+#qualityMenu .sourceActions{border:0;margin-top:6px;gap:7px}
+#qualityMenu .sourceActions button{height:39px;border-radius:14px}
+#qualityMenu .qualityHead small{opacity:1;color:var(--muted)}
+#notice{font-size:14px;line-height:1.4}
+/* Quiet, unified sheets for forms, remote and local records. */
+:is(.prefBox,.browseWarning,.browseConnect,.collectionTop,.remoteAlbum,.sub:not(.collection)>.subhead,.filterTray:not([hidden]) .browseChecks){
+  background:radial-gradient(ellipse 350px 190px at 0 -20%,var(--wash),transparent),var(--satin);
+  box-shadow:var(--edgeLight),var(--tile-rim),var(--lensShadow);border-color:transparent
+}
+#content .prefHead,.lyricSample{box-shadow:var(--glassLip),var(--lensShadow)}
+#content .prefBox{border-radius:var(--r-xl)}
+#content :is(.prefRow,.platformLine){border-color:var(--glint)}
+.prefBox .serviceIcon{box-shadow:var(--edgeLight),var(--tile-rim)}
+.prefBox .serviceMeta strong{letter-spacing:.005em}
+.prefBox .switchGlass input[role=switch]{box-shadow:var(--wellEdge)}
+.sub:not(.collection)>.subhead,.remoteAlbum{
+  padding:clamp(16px,1.9vw,28px);border-radius:var(--r-xl);margin:0 0 16px
+}
+.sub:not(.collection)>.subhead{position:relative;overflow:hidden;margin-top:-12px}
+.sub:not(.collection)>.subhead h1{letter-spacing:-.025em}
+.sub:not(.collection)>.subhead small{font-variant-numeric:tabular-nums}
+.browseTitle.remoteAlbum{gap:clamp(20px,3.6vw,56px);overflow:hidden}
+.remoteAlbum h1{overflow-wrap:anywhere;white-space:normal;text-wrap:balance;font-weight:680;letter-spacing:-.02em;line-height:1.3}
+.remoteAlbum .browseHeadArt{overflow:visible;background:none;box-shadow:none;width:clamp(94px,9.5vw,144px)}
+.remoteAlbum .browseHeadArt img,.remoteAlbum .fallbackRecord{
+  border-radius:inherit;box-shadow:0 5px 17px #130d3533,inset 0 1px #fff4;background-color:var(--surface)
+}
+.remoteAlbum img:nth-of-type(1){z-index:2}
+.remoteAlbum img:nth-of-type(2){z-index:1;transform:translateX(12%) rotate(6deg) scale(.94)}
+.remoteAlbum img:nth-of-type(3){transform:translateX(23%) rotate(12deg) scale(.87)}
+.collectionFind{margin:0 0 14px}
+.collectionFind label{width:100%;padding-left:14px}
+.collectionFind small{white-space:nowrap;margin-left:auto;font-variant-numeric:tabular-nums;padding-left:5px}
+.browseTools [data-do="browse:find"]{margin-left:auto;width:42px;height:42px}
+.browseTools [aria-expanded=true]{background:var(--cup),var(--chip);color:var(--accent)}
+.filterTray .browseChecks{padding:11px 15px;border-radius:18px;margin-bottom:14px}
+.browseWarning{border-radius:18px;padding-block:6px}
+.browseWarning summary{line-height:1.6;cursor:pointer}
+.browseWarning details[open] p{font-size:13px;margin-top:5px}
+.browseWarning .link{min-width:44px;min-height:38px}
+.browseTitle.searchHeading{margin-top:4px;margin-bottom:13px}
+.searchHeading h1{letter-spacing:-.018em;text-wrap:balance}
+.discovery .browseTools{margin-bottom:14px}
+.browseBatch small{font-variant-numeric:tabular-nums}
+.browseBatch:not(.selecting) .browseActions,.subactions .pill:not(.primary){
+  background:var(--satin);border-radius:var(--r-pill);box-shadow:var(--glassLip),var(--lensShadow)
+}
+.browseBatch:not(.selecting) .browseActions{padding:4px;gap:3px}
+.browseBatch:not(.selecting) .pill:not(.primary){background:transparent;box-shadow:none}
+.browseActions .pill:disabled{opacity:.48}
+#content .track:not(:has(input:checked)).current{
+  background:linear-gradient(103deg,var(--chip),transparent 100%);
+  box-shadow:inset 2px 0 color-mix(in srgb,var(--accent) 82%,transparent)
+}
+#content .track{border-radius:var(--r-md)}
+#content .track .meta strong{line-height:1.35}
+#content .track .meta small{line-height:1.45}
+.track .rowPlay:focus-visible{outline-offset:-2px;border-radius:var(--r-sm)}
+#content .rowPlay img{box-shadow:0 2px 7px #0e092329}
+#content .track .num{font-size:12px;font-variant-numeric:tabular-nums}
+@media(min-width:1080px){#content .track{padding-inline:12px}#content .track.current{box-shadow:inset 2px 0 var(--accent)}}
+/* Float the record above its sleeve. Only the feature image feeds the
+   backdrop, without duplicating private image requests. */
+#browseHome .browseCompact{
+  padding:0;gap:12px 14px;border:none;box-shadow:none;background:none;overflow-y:hidden
+}
+#browseHome .browseFeature,.hero,.previewBanner{
+  border-radius:var(--r-xl);box-shadow:var(--glassLip),0 15px 38px #08022420
+}
+#browseHome .browseFeature:before{
+  background:radial-gradient(ellipse at 77% 32%,#f7ebff21,transparent 43%),
+   linear-gradient(110deg,#0d0c21c9 4%,#12102a83 39%,#2b265015 74%),
+   linear-gradient(0deg,#100b3038,transparent 74%)
+}
+.browseDisc .browseSleeve{box-shadow:0 12px 20px #05041355,0 32px 60px #100c2550;overflow:hidden}
+.browseDisc .browseSleeve:after,.art:after,.bigCover:after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(123deg,#ffffff12,transparent 32%,transparent 72%,#ffffff08);
+  box-shadow:inset 0 1px 1px #ffffff5c,inset 0 0 0 1px #fdfaff26
+}
+.browseDisc>span:first-child{box-shadow:0 5px 23px #0906164d,inset 0 0 0 1px #fff2}
+.browseGrid .card{border-radius:var(--r-lg);padding:8px;background:var(--satin);box-shadow:var(--edgeLight),var(--tile-rim)}
+.browseGrid .card .art{border-radius:calc(var(--r-lg) - 8px)}
+.browseGrid:not(.browseCompact) .browseCaption{padding:0 4px 4px}
+#browseHome .browseCompact .card{border-radius:19px}
+#browseHome .browseCompact .browseArt{border-radius:11px}
+.browseGrid:not(.browseCompact){row-gap:17px}
+.fallbackRecord{
+  display:grid;place-items:center;position:absolute;inset:0;overflow:hidden;border-radius:inherit;
+  background:radial-gradient(ellipse at 24% -12%,#ffe6fc77,transparent 58%),linear-gradient(144deg,#9362c2,#4d3481 60%,#242146);
+  color:#fffc
+}
+.tone1 .fallbackRecord{background:linear-gradient(152deg,#72c9c1,#1b496f)}
+.tone2 .fallbackRecord{background:linear-gradient(152deg,#eb99ae,#773779 80%)}
+.tone3 .fallbackRecord{background:linear-gradient(152deg,#89ade5,#454a93)}
+.tone4 .fallbackRecord{background:linear-gradient(150deg,#dd9166,#964268)}
+.fallbackRecord:before{
+  content:"";position:absolute;inset:10%;border-radius:50%;
+  background:repeating-radial-gradient(circle,transparent 0 3px,#fff1 4px),conic-gradient(#130f3236,#fff2,#090c272e,#fff3,#130f3236);
+  box-shadow:inset 0 0 0 1px #fff3,0 2px 7px #10002418
+}
+.fallbackRecord svg{position:relative;width:35%;height:auto;aspect-ratio:1;filter:drop-shadow(0 2px 3px #11062635)}
+/* A quiet halo on the player keeps the artwork and the sung line dominant. */
+.immersive #controls,.immersive #tools .qualityBadge,.stageTop>.ic,.stageActions .ic,.stageActions #lyricSource,.immersive .stageMeta .ic{
+  background:radial-gradient(ellipse at 17% -50%,#fff3,transparent 75%),linear-gradient(140deg,#fff1,#ffffff09),#0f0d251b;
+  color:#fff;border-color:transparent;box-shadow:inset 0 1px 0 #fff5,inset 0 0 0 1px #ffffff26,0 3px 12px #0d08221a
+}
+.immersive .stageMeta .ic.liked{color:#ffb3c9}
+.immersive #controls .mainPlay{background:linear-gradient(145deg,#fff,#f2efff);box-shadow:inset 0 1px 1px #fff,0 1px 2px #0e0e2a33,0 5px 20px #17122d29}
+.immersive #player #seek{box-shadow:none}
+.immersive .jacket{filter:drop-shadow(0 16px 27px #06041918)}
+.immersive .bigCover{position:relative}
+.immersive .stageMeta strong{letter-spacing:-.025em}
+.immersive .stageMeta small{color:#ffffffe0}
+.immersive #stage .edgeTime{box-shadow:var(--glassLip)}
+.immersive #tools .ic[aria-pressed=true],.immersive #tools .ic[aria-expanded=true]{background:#ffffff26;box-shadow:var(--glassLip)}
+@media(hover:hover) and (pointer:fine){
+  .browseGrid .card:hover,#content .track:not(.current):hover{background-color:var(--wash);box-shadow:var(--edgeLight),var(--tile-rim)}
+  :is(.browseBatch,.subactions,.queueModes,.sourceActions,.browseTools,.serviceButtons,.browseTags) button:not(.primary,:disabled):hover{background-color:var(--chip);color:var(--accent)}
+  .stageTop .ic:hover,.immersive .stageMeta .ic:hover{background-color:#ffffff24}
+}
+@media(max-width:760px){
+  .browseTitle.remoteAlbum{padding:15px;gap:26px}
+  .remoteAlbum .browseHeadArt{width:clamp(64px,20vw,96px);border-radius:13px}
+  .remoteAlbum h1{font-size:clamp(19px,5vw,25px)}
+  .remoteAlbum small{font-size:13px}
+  .browseBatch .browseActions .pill{padding-inline:11px}
+  .browseGrid:not(.browseCompact){gap:12px}
+  .browseGrid .card{padding:6px;border-radius:17px}
+  .browseGrid .card .art{border-radius:11px}
+  .browseGrid .card .browseCaption{padding-inline:2px}
+  .browseGrid .card strong{font-size:14px}
+  #content .track.current{box-shadow:inset 2px 0 var(--accent)}
+  .collectionFind .insetSearch{min-height:44px}
+}
+@media(max-width:560px){
+  #browseHome .browseCompact{padding:2px;gap:11px}
+  #browseHome .browseCompact .card{padding:7px}
+  #browseHome .browseCompact .card .art{border-radius:12px}
+  .browseBatch:not(.selecting) .browseActions{gap:0}
+  #stage .stageMeta .ic{width:38px;height:38px}
+  .browseWarning{padding:6px 10px}
+}
+@media(max-width:365px){.browseBatch:not(.selecting) .pill{font-size:12px;padding-inline:9px}.browseTitle.remoteAlbum{gap:20px}}
+@media(max-height:480px) and (min-width:520px){
+  .browseTitle.remoteAlbum{padding:10px 16px}
+  .remoteAlbum .browseHeadArt{width:55px}
+  .remoteAlbum h1{font-size:22px}
+  #stage .stageMeta .ic{width:34px;height:34px}
+}
+body.still :is(.browseBackdrop img,#artWash,.aurora i){filter:none;visibility:hidden}
+body.still .browseBackdrop{background:linear-gradient(125deg,#473869,#444776 52%,#80455c)}
+body.still :is(.jacket,.fallbackRecord svg){filter:none}
+body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePicker,header,#player,#rail){-webkit-backdrop-filter:none;backdrop-filter:none}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  #stage #artWash,.browseBackdrop img,.aurora i{filter:none;visibility:hidden}
+  #rail,header,body:not(.immersive) #player,#queue,#modal,#sourcePicker,#qualityMenu,#browsePicker,.glassOptions,#notice,.discovery .browseBatch.selecting{
+    background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none
+  }
+  .browseGrid .card,.collectionTop,.remoteAlbum,.prefBox,.sourceChip,.browseActions,.subactions .pill,.prefTabs,.browseTabs{background:var(--surface)}
+  .stageActions #lyricSource,.immersive #tools .qualityBadge,.immersive #controls,.stageTop .ic{background:#252336;color:white}
+}
+@media(forced-colors:active){
+  button,[role=option],.browseArt,.collectionTop,.remoteAlbum,.browseGrid .card,.prefBox{border:1px solid ButtonText}
+  [aria-pressed=true],.navrow.selected,.track.current{outline:2px solid Highlight;outline-offset:-3px}
+}

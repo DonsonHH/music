@@ -61,7 +61,7 @@ try{
     assert.throws(render,/Invalid compressed/,'corrupt compressed bytes must never get an immutable response');
   }
   await writeFile(join(root,'src/client.min.json'),client);
-  for(const name of ['recordings.js','lens.js','shell.css','controls.css','spring.js','choices.js','interface.js','delivery.js','organize.js','organize.css']){
+  for(const name of ['recordings.js','lens.js','shell.css','controls.css','spring.js','choices.js','interface.js','delivery.js','organize.js','organize.css','lyric-motion.js','surfaces.css']){
     const file=join(root,'public',name),source=await readFile(file);
     await appendFile(file,'\n/* stale bundle */\n');
     assert.throws(render,/stale/i,'never serve stale UI under a new application version');

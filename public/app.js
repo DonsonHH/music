@@ -271,8 +271,8 @@ function rows(ts,compact=false,grouped=false,offset=0){
     return `<div class="track ${t.id===current?.id?'current':''}" data-track="${t.id}">
     <button class="rowPlay" data-${compact?'jump':'play'}="${t.id}"><span class="num" data-number="${i+1}">${t.id===current?.id&&!audio.paused?icon('wave',17):String(i+1).padStart(2,'0')}</span>
     ${picture(t)}<span class="meta"><strong>${t.preview?'<em class="previewTag">试听</em>':''}${esc(t.title)}</strong><small>${!compact&&!chip&&owner?'<span class="phoneSource">'+esc(sources[t.source])+(t.saved&&!t.public?' · 私人':'')+' · </span>':''}<span>${esc(t.artist)}</span></small></span>
-    ${compact?'':`<span class="album">${esc(t.album)}</span>${chip?'':`<span class="src">${esc(sources[t.source])}${owner&&t.saved&&!t.public?' · 私人':''}</span>`}`}</button>
-    ${chip}${compact?'':heart(t.id)}<time>${t.duration?fmt(t.duration):'—'}</time>${compact?(t.id===current?.id?'<span class="queueWave">'+icon('wave',18)+'</span>':btn('prioritize:'+t.id,'下一首播放','queue',18)):''}${btn(compact?'dequeue:'+t.id:'more:'+t.id,compact?'从队列移除':'更多',''+(compact?'close':'more'),19)}</div>`;
+    ${compact?'':`<span class="album">${esc(t.album)}</span>`}</button>
+    ${compact?'':(chip||`<span class="src">${esc(sources[t.source])}${owner&&t.saved&&!t.public?' · 私人':''}</span>`)+heart(t.id)}<time>${t.duration?fmt(t.duration):'—'}</time>${compact?(t.id===current?.id?'<span class="queueWave">'+icon('wave',18)+'</span>':btn('prioritize:'+t.id,'下一首播放','queue',18)):''}${btn(compact?'dequeue:'+t.id:'more:'+t.id,compact?'从队列移除':'更多',''+(compact?'close':'more'),19)}</div>`;
   }).join('');
 }
 function syncTrackStates(){
@@ -425,6 +425,7 @@ function playbackPosition(){
 }
 function requestSeek(position){
   clearTimeout(seekRepair);seekRetries=0;
+  lyricFollow.reset();
   resumePosition=Math.max(0,position);
   applySeek();
 }
@@ -453,6 +454,7 @@ function finishSeek(){
     return;
   }
   lastPosition=audio.currentTime;resumePosition=null;progress();
+  if(!scrollUntil&&!$('stage').hidden)syncLyrics(true);
 }
 function pauseAudio(){wantPlayback=false;audio.pause()}
 function loadRendition(src){
@@ -614,7 +616,7 @@ audio.onloadeddata=()=>{
   if(audio.readyState>=2&&!audio.error&&!(owner&&prefs.short&&shortMedia())){previousQuality='';sourceReturn=null}
 };
 audio.onseeked=finishSeek;
-audio.onplay=audio.onpause=()=>{controlButtons();syncTrackStates();document.body.classList.toggle('playing',!audio.paused)};
+audio.onplay=audio.onpause=()=>{controlButtons();syncTrackStates();document.body.classList.toggle('playing',!audio.paused);lyricFollow.schedule()};
 let guestHistoryWarning=false;
 audio.onplaying=()=>{
   const t=current;
@@ -727,6 +729,9 @@ $('tools').oninput=e=>{
   mute.innerHTML=icon(audio.volume?'volume':'mute');
   mute.title=audio.volume?'静音':'取消静音';mute.setAttribute('aria-label',mute.title);
 };
+// Only labelled production roles count as credits. Ordinary lyrics containing
+// a colon and titles without a role stay on the sung timeline.
+const creditLine=/^(?:作词|作曲|作词作曲|词曲|词|曲|填词|编曲|制作人|制作|编制|监制|出品人?|发行|策划|人声(?:录音|编辑)?|录音(?:师|室|棚)?|母带(?:处理|工程师)?|混音(?:师|工程师)?|混录|演唱|原唱|演奏|和声(?:编写|编配)?|鼓|弦乐(?:编写|编配)?|贝斯|钢琴|键盘|吉他|电吉他|木吉他|音乐总监|统筹|OP|SP|作詞|編曲|lyrics?(?: by)?|music by|arranged by|produced by|mixed by|mastered by|vocals?|guitar|bass|piano|drums)\s*[:：]\s*\S/iu;
 function parseLrc(lrc){
   const lines=[],offset=Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
   for(const row of lrc.split(/\r?\n/)){
@@ -740,13 +745,15 @@ function parseLrc(lrc){
 let lyricSource='',lyricAbort;
 function clearLyrics(){
   lyricAbort?.abort();lyricAbort=null;lyricSource=displayedLyric='';lyricKey++;
+  lyricFollow.reset();
   verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();
   paintDockLine();paintLyricSource();
 }
 function paintDockLine(){
   const line=$('now').querySelector('.dockLine');
   if(!line)return;
-  const text=prefs.dockLyrics&&lyricSource===current?.id?verses[activeLine]?.text:'';
+  const cue=verses[activeLine];
+  const text=prefs.dockLyrics&&lyricSource===current?.id&&cue&&!creditLine.test(cue.text)?cue.text:'';
   line.hidden=!text;line.previousElementSibling.hidden=!!text;
   line.textContent=text||'';
 }
@@ -775,15 +782,25 @@ async function loadLyrics(force=false){
   }
   if(found&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
-  verses=found?.lines||[];activeLine=-1;scrollUntil=0;
-  $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button data-do="line:${i}">${esc(text)}</button>`).join(''):
+  lyricFollow.reset();
+  verses=found?.lines||[];activeLine=-1;
+  $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button data-do="line:${i}"${creditLine.test(text)?' class="credit"':''}>${esc(text)}</button>`).join(''):
     `<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
   paintLyricSource();paintDockLine();syncLyrics(true);
 }
 function syncLyrics(force=false){
   if(!verses.length)return;
-  let index=verses.findLastIndex(x=>x.time<=playbackPosition()+.12+prefs.offset);index=Math.max(index,0);
-  if(!force&&index===activeLine)return;
+  const position=playbackPosition()+.09+prefs.offset;
+  let lo=0,hi=verses.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(verses[mid].time<=position)lo=mid+1;else hi=mid;
+  }
+  const index=Math.max(lo-1,0),prior=activeLine;
+  if(!force&&index===activeLine){
+    if(!audio.paused&&!$('stage').hidden)lyricFollow.schedule();
+    return;
+  }
   activeLine=index;
   paintDockLine();
   const v=$('verses'),el=v.children[index];if(!el||!v.clientHeight)return;
@@ -792,14 +809,9 @@ function syncLyrics(force=false){
     old?.classList.remove('active');old?.removeAttribute('aria-current');
     el.classList.add('active');el.setAttribute('aria-current','true');
   }
-  if(Date.now()>=scrollUntil)v.scrollTo({top:el.offsetTop-v.clientHeight/2+el.offsetHeight/2,behavior:force||!prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  lyricFollow.sync(index,prior,force||audio.seeking||resumePosition!==null);
 }
-let resumeScroll;
-function handScroll(){
-  scrollUntil=Date.now()+2700;clearTimeout(resumeScroll);
-  resumeScroll=setTimeout(()=>syncLyrics(true),2800);
-}
-$('verses').onwheel=$('verses').ontouchmove=handScroll;
+// lyric motion module
 function closePanels(immediate=false){
   closeChoice(false,immediate);closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);hideQueue(false,immediate);
 }
