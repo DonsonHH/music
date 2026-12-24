@@ -220,7 +220,8 @@ test('playlist imports are atomic and duplicate-free, disconnected or unbound me
   await app.manage({action:'policy',downloadsEnabled:true});
   assert.equal((await request('download/'+next.key,a.sid)).status,404);
   const single=await (await request('download',a.sid,{ids:ids.slice(0,1)})).json();
-  await request('platform',a.sid,{action:'disconnect',source:'qq'});
+  const {revision}=(await (await request('platform',a.sid,{action:'bindings'})).json()).platforms.qq;
+  assert.equal((await request('platform',a.sid,{action:'disconnect',source:'qq',revision})).status,200);
   assert.equal((await request('download/'+single.key,a.sid)).status,404);
   assert.equal((await request('download',a.sid,{ids})).status,403);
 });

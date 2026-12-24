@@ -522,6 +522,7 @@ function accountRows(){
    ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
 }
 function paintAccountStatus(){
+  dismissStaleDisconnect();
   if(view!=='settings'||settingsTab!=='accounts'||!owner||leaving)return;
   const panel=$('prefPanel'),refresh=panel?.querySelector('[data-do=refreshAccounts]');
   if(!refresh)return;
@@ -539,7 +540,13 @@ function paintAccountStatus(){
       disconnect.remove();
     }
   }
-  markPending(refresh,checking);
+  // A focused busy button stays in the tab order. Native disabled would
+  // drop its focus to the page and force us to guess where to restore it.
+  if(checking&&document.activeElement===refresh){
+    refresh.setAttribute('aria-disabled','true');refresh.setAttribute('aria-busy','true');
+  }else{
+    refresh.removeAttribute('aria-disabled');markPending(refresh,checking);
+  }
   refresh.textContent=checking?'正在检查…':'检查授权与音质';
   panel.querySelector('.prefError')?.remove();
   if(platformError)panel.insertAdjacentHTML('beforeend','<p role="status" class="prefError">'+esc(platformError)+'</p>');
@@ -641,21 +648,48 @@ async function startQR(source){
     item.timer=setTimeout(poll,2100);
   }catch(e){finish(e.message)}
 }
+const unlinkChecks=new WeakMap();
+function dismissStaleDisconnect(){
+  if(!isShown(modal))return;
+  const button=modal.querySelector('[data-do^="disconnect:"]'),check=unlinkChecks.get(button);
+  if(check&&!button.disabled&&check.revision!==platformData[check.source]?.revision){
+    hideDialog(true);toast('平台连接已变化，请重新确认');
+  }
+}
 function unlinkSource(source){
-  if(owner)popup('断开'+platformNames[source],`<p>清除这台服务器保存的授权。歌单和收藏会保留。</p>${pill('disconnect:'+source,'断开并清除','trash','primary')}`);
+  if(!owner||!platformData[source]?.bound)return;
+  const revision=platformData[source].revision;
+  if(!revision){
+    if(!checking)refreshAccounts(false);
+    return toast('正在更新连接状态，请稍后重新确认');
+  }
+  popup('断开'+platformNames[source],`<p>清除这台服务器保存的授权。歌单和收藏会保留。</p>${pill('disconnect:'+source,'断开并清除','trash','primary')}`);
+  unlinkChecks.set(modal.querySelector('[data-do^="disconnect:"]'),{source,revision});
 }
 async function disconnectSource(source){
-  if(!owner)return;
+  if(!owner||leaving||!isShown(modal))return;
+  const button=modal.querySelector('[data-do^="disconnect:"]'),check=unlinkChecks.get(button);
+  if(!check||check.source!==source||button.disabled)return;
+  if(check.revision!==platformData[source]?.revision)return dismissStaleDisconnect();
+  markPending(button,true);
   try{
-    await request('platform',{action:'disconnect',source});
+    await request('platform',{action:'disconnect',source,revision:check.revision});
+    if(leaving||!owner)return;
     bindingChanged();
     platformData[source]={bound:false};save('platformChange',Date.now());
-    modal.close();toast('已清除平台授权');await refreshAccounts(false);
-  }catch(e){modal.close();toast(e.message)}
+    if(modal.contains(button))hideDialog(true);
+    toast('已清除平台授权');await refreshAccounts(false);
+  }catch(e){
+    if(leaving||!owner)return;
+    if(modal.contains(button))hideDialog(true);
+    toast(e.message);
+    if(e.status===409)await refreshAccounts(false);
+  }
 }
 window.addEventListener('storage',e=>{
   if(!owner||leaving||e.key!=='dm.platformChange')return;
   platformData={};
+  dismissStaleDisconnect();
   bindingChanged();
   if(view==='settings'&&settingsTab==='accounts')refreshAccounts(false);
 });

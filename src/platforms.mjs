@@ -189,7 +189,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
           await api('cookies',tx,{body:{[name]:value}});
           const next=(await credentials(tx))[name];
           if(!valid()||next!==value)throw Error('grant not confirmed');
-          invalidate();
+          revision(name,next);invalidate();
           return {status:'saved'};
         }catch{
           try{await restore(name,before)}
@@ -198,10 +198,19 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
         }
       }
       if(action==='disconnect'){
+        // Bind the confirmation to the exact grant shown in the dialog.
+        // Check inside the per-provider write lock, before cancelling a
+        // pending scan or invalidating any playback, including across devices.
+        const current=(await credentials(signal))[name];
+        signal.throwIfAborted();
+        if(!valid())error(401,'登录已结束');
+        if(!current?.trim()||revision(name,current)!==data.revision)
+          error(409,'平台连接已变化，请重新确认');
         pending.delete(name);
         const tx=AbortSignal.timeout(22000);
         try{await api('cookies',tx,{body:{[name]:''}})}finally{invalidate()}
         if((await credentials(tx))[name]?.trim())error(502,'未能清除平台连接');
+        revision(name,'');
         return {status:'disconnected'};
       }
       if(action==='start'){
@@ -241,7 +250,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
           if(!current())error(404,'授权已取消');
           const saved=String(result.extra?.cookie_saved)==='true';
           if(after.trim()&&(after!==before||saved)){
-            invalidate();pending.delete(name);
+            revision(name,after);invalidate();pending.delete(name);
             return {status:'success'};
           }
         }

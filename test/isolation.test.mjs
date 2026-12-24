@@ -28,7 +28,9 @@ async function fixture(t,opts={}){
    if(scope==='public')return res.end(JSON.stringify(opts.guestCredentials||{}));
    if(req.method==='POST'){
     const data=[];for await(const b of req)data.push(b);
-    Object.assign(cookies,JSON.parse(Buffer.concat(data)));return res.end('{"status":"ok"}');
+    const update=JSON.parse(Buffer.concat(data));
+    if(opts.refuseDisconnect&&update.netease==='')return res.end('{"status":"ignored"}');
+    Object.assign(cookies,update);return res.end('{"status":"ok"}');
    }
    return res.end(JSON.stringify(cookies));
   }
@@ -212,8 +214,8 @@ test('only valid owner sessions can authorize, poll and disconnect with no upstr
  for(const action of ['start','poll','disconnect','cancel','status'])assert.equal((await req('platform','',{action,source:'qq'})).status,401);
  assert.equal(calls.length,0);
  const a=await login(),b=await login();
- async function ask(action,source='qq',session=a,id){
-  const r=await req('platform',session,{action,source,id});
+ async function ask(action,source='qq',session=a,id,revision){
+  const r=await req('platform',session,{action,source,id,revision});
   const text=await r.text();assert(!text.includes('hidden'));assert.match(r.headers.get('cache-control'),/no-store/);return {code:r.status,...JSON.parse(text)};
  }
  assert.equal((await ask('start','unsupported')).code,400);
@@ -223,7 +225,7 @@ test('only valid owner sessions can authorize, poll and disconnect with no upstr
  assert.equal((await ask('poll','qq',a,challenge.id)).status,'success');
  assert.equal((await ask('poll','qq',a,challenge.id)).code,404);
  const status=await ask('status');assert(status.platforms.qq.bound);assert.equal(status.platforms.netease.expired,true);
- assert.equal((await ask('disconnect')).code,200);
+ assert.equal((await ask('disconnect','qq',a,undefined,status.platforms.qq.revision)).code,200);
  assert(!cookies.qq);assert.equal(cookies.netease,'hidden-netease');
  const again=await ask('start');await req('logout',a,{});
  assert.equal((await ask('poll','qq',b,again.id)).code,404);
@@ -311,7 +313,7 @@ test('capability probe failure preserves binding and disconnect support without 
  const res=await req('platform',owner,{action:'status'});
  const text=await res.text();assert(!text.includes('hidden'));
  const result=JSON.parse(text);assert.equal(result.checked,false);assert(result.platforms.netease.bound);
- assert.equal((await req('platform',owner,{action:'disconnect',source:'netease'})).status,200);
+ assert.equal((await req('platform',owner,{action:'disconnect',source:'netease',revision:result.platforms.netease.revision})).status,200);
  assert(!cookies.netease);
 });
 test('QQ connection check distinguishes cached settings, live playback and the measured test bitrate',async t=>{
@@ -444,6 +446,37 @@ test('a partially received metadata change cannot commit after sign-out',async t
  pending.write(text.slice(0,4));await delay(60);await req('logout',cookie,{});pending.end(text.slice(4));await delay(80);
  assert.equal((await req('audio/s-private')).status,404);
 });
+test('disconnect only clears the exact binding the user confirmed, even after another window reconnects',async t=>{
+ const {req,login,cookies}=await fixture(t),owner=await login(),other=await login();
+ const binding=async sid=>(await (await req('platform',sid,{action:'bindings'})).json()).platforms.netease;
+ const disconnect=revision=>req('platform',owner,{action:'disconnect',source:'netease',revision});
+ const first=await binding(owner);
+ cookies.netease='replacement-from-another-device';
+ const stale=await disconnect(first.revision);
+ assert.equal(stale.status,409);
+ assert.equal(cookies.netease,'replacement-from-another-device');
+ assert(!JSON.stringify(await stale.json()).includes(cookies.netease));
+ for(const token of [undefined,'',{},first.revision]){
+   assert.equal((await disconnect(token)).status,409);
+   assert.equal(cookies.netease,'replacement-from-another-device');
+ }
+ const second=await binding(other);
+ assert.notEqual(first.revision,second.revision);
+ assert.equal((await disconnect(second.revision)).status,200);
+ assert(!cookies.netease);
+ cookies.netease='replacement-from-another-device';
+ assert.equal((await disconnect(second.revision)).status,409);
+ assert.equal(cookies.netease,'replacement-from-another-device');
+});
+test('an unsuccessful disconnect does not clear a known expiry',async t=>{
+ const {req,login}=await fixture(t,{refuseDisconnect:true}),owner=await login();
+ const read=async action=>(await (await req('platform',owner,{action})).json()).platforms.netease;
+ const first=await read('status');assert(first.expired);
+ const result=await req('platform',owner,{action:'disconnect',source:'netease',revision:first.revision});
+ assert.equal(result.status,502);
+ const after=await read('bindings');
+ assert(after.bound&&after.expired);
+});
 test('disconnect revokes outstanding delegated streams while leaving guest playback independent',async t=>{
  const {req,login,base}=await fixture(t);
  const sid=await login();
@@ -451,7 +484,8 @@ test('disconnect revokes outstanding delegated streams while leaving guest playb
  const {grant}=await response.json();
  const player=()=>fetch(base+'/api/audio/s-private?scope=owner&grant='+grant,{headers:{'user-agent':'NSPlayer/12.00.123 WMFSDK/12.00.123'}});
  assert.equal((await player()).status,206);
- assert.equal((await req('platform',sid,{source:'netease',action:'disconnect'})).status,200);
+ const {revision}=(await (await req('platform',sid,{action:'bindings'})).json()).platforms.netease;
+ assert.equal((await req('platform',sid,{source:'netease',action:'disconnect',revision})).status,200);
  assert.equal((await player()).status,404);
  assert.equal((await req('audio/s-test')).status,206);
 });

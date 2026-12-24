@@ -1028,7 +1028,7 @@ async function action(code){
     if(view==='history')render();break;
   }
   case 'tier':if(Object.hasOwn(qualityLabels,id)){selectQuality(id)}break;
-  case 'refreshAccounts':await refreshAccounts(true);break;
+  case 'refreshAccounts':if(!checking)await refreshAccounts(true);break;
   case 'checkQQ':if(owner)showPreferences('accounts');break;
   case 'connect':connectSource(id);break;
   case 'manual':if(id==='soda')manualAuth(id);break;

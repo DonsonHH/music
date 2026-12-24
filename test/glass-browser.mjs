@@ -114,7 +114,7 @@ async function review(width,height,storageState){
       const hold=new Promise(resolve=>{resume=resolve});
       await page.route('**/api/platform',async route=>{
         await hold;
-        await route.fulfill({json:{platforms:{qq:{bound:true}},checked:false}});
+        await route.fulfill({json:{platforms:{qq:{bound:true,revision:'first'}},checked:false}});
       },{times:1});
       const connect=page.locator('[data-do="connect:qq"]');
       let mark;
@@ -130,14 +130,55 @@ async function review(width,height,storageState){
       assert.equal(await page.locator('.service-qq svg').evaluate(el=>getComputedStyle(el).color),tinted[0][0]);
       assert.equal(await page.getByRole('button',{name:'重新扫码 QQ 音乐'}).count(),1);
       const unlink=page.getByRole('button',{name:'断开 QQ 音乐'});
+      await unlink.click();
+      await page.locator('[data-do="disconnect:qq"]').waitFor();
+      const change=()=>page.evaluate(()=>dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange'})));
+      await page.route('**/api/platform',route=>route.fulfill({json:{platforms:{qq:{bound:true,revision:'next'}},checked:false}}),{times:1});
+      await change();
+      await page.locator('[data-do=refreshAccounts]:not([aria-busy])').waitFor();
+      assert(!await page.locator('#modal[open] [data-do="disconnect:qq"]').count(),'discard confirmation for a replaced binding');
+      await unlink.click();
+      let confirmed;
+      await page.route('**/api/platform',async route=>{
+        confirmed=route.request().postDataJSON();
+        await route.fulfill({status:409,json:{error:'平台连接已变化'}});
+      },{times:1});
+      await click('[data-do="disconnect:qq"]');
+      await page.locator('#modal').waitFor({state:'hidden'});
+      assert.deepEqual(confirmed,{action:'disconnect',source:'qq',revision:'next'});
+      await page.locator('[data-do=refreshAccounts]:not([aria-busy])').waitFor();
+      assert.equal(await unlink.count(),0,'a stale confirmation refreshes the displayed connection');
+      await page.route('**/api/platform',route=>route.fulfill({json:{platforms:{qq:{bound:true,revision:'third'}},checked:false}}),{times:1});
+      await change();await unlink.waitFor();
       await unlink.focus();
       // Another window reports a binding update. Do not activate either
       // button. Only the local fixture's binding status is queried.
-      await page.evaluate(()=>dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange'})));
+      await change();
       await page.locator('[data-do=refreshAccounts]:enabled').waitFor();
       assert.equal(await unlink.count(),0);
       assert(await connect.evaluate(b=>b===document.activeElement));
       assert.equal(await page.getByRole('button',{name:'扫码连接 QQ 音乐'}).count(),1);
+      const check=page.locator('[data-do=refreshAccounts]');
+      for(const moveFocus of [false,true]){
+        let attempts=0;
+        const gate=Promise.withResolvers();
+        const respond=async route=>{
+          attempts++;await gate.promise;
+          await route.fulfill({json:{platforms:{},checked:!moveFocus}});
+        };
+        await page.route('**/api/platform',respond);
+        try{
+          await check.focus();await page.keyboard.press('Enter');
+          await page.locator('[data-do=refreshAccounts][aria-busy=true]').waitFor();
+          assert(await check.evaluate(b=>b===document.activeElement),'keep keyboard focus while checking');
+          assert(await check.isDisabled());await page.keyboard.press('Enter');
+          if(moveFocus)await connect.focus();
+        }finally{gate.resolve()}
+        await page.locator('[data-do=refreshAccounts]:not([aria-busy])').waitFor();
+        await page.unroute('**/api/platform',respond);
+        assert.equal(attempts,1,'ignore repeated activation during an active check');
+        assert(await (moveFocus?connect:check).evaluate(b=>b===document.activeElement),'do not steal focus after checking');
+      }
       if(width<=970)await click('#arrows [data-do=menu]');
       await click('#nav [data-view=home]');await page.waitForSelector('#browseHome .browseCompact .platformMark');
       await shot('color-home');
@@ -287,7 +328,10 @@ async function review(width,height,storageState){
         const resume=page.getByRole('button',{name:'回到当前歌词'});
         await resume.waitFor();await pane.evaluate(el=>{el.scrollTop+=155});
         await resume.click();await resume.waitFor({state:'hidden'});
-        await page.waitForTimeout(620);
+        await pane.evaluate(async el=>{
+          await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        });
         assert(await active().evaluate(el=>{
           const v=el.parentElement.getBoundingClientRect(),box=el.getBoundingClientRect();
           return Math.abs(box.y+box.height/2-v.y-v.height/2)<4;
