@@ -108,8 +108,36 @@ async function review(width,height,storageState){
       assert(tinted.every((p,i)=>p[2]===outline[i][2]&&p[3]!==outline[i][3]));
       await shot('colored');await page.reload({waitUntil:'commit'});
       await page.waitForSelector('.markPreview');assert(await colors.isChecked());
-      await click('.prefTabs [data-do="tab:accounts"]');await page.waitForSelector('.platformLine');
+      // A response arriving during keyboard navigation must not replace the
+      // button being operated or detach its platform artwork.
+      let resume;
+      const hold=new Promise(resolve=>{resume=resolve});
+      await page.route('**/api/platform',async route=>{
+        await hold;
+        await route.fulfill({json:{platforms:{qq:{bound:true}},checked:false}});
+      },{times:1});
+      const connect=page.locator('[data-do="connect:qq"]');
+      let mark;
+      try{
+        await click('.prefTabs [data-do="tab:accounts"]');
+        await connect.focus();
+        mark=await page.locator('.service-qq svg').elementHandle();
+      }finally{resume()}
+      await page.locator('[data-do=refreshAccounts]:enabled').waitFor();
+      assert.equal(await connect.innerText(),'重新扫码');
+      assert(await connect.evaluate(b=>b===document.activeElement),'keep focus when platform status arrives');
+      assert(await mark.evaluate(el=>el.isConnected),'updating status should preserve the platform icon');
       assert.equal(await page.locator('.service-qq svg').evaluate(el=>getComputedStyle(el).color),tinted[0][0]);
+      assert.equal(await page.getByRole('button',{name:'重新扫码 QQ 音乐'}).count(),1);
+      const unlink=page.getByRole('button',{name:'断开 QQ 音乐'});
+      await unlink.focus();
+      // Another window reports a binding update. Do not activate either
+      // button. Only the local fixture's binding status is queried.
+      await page.evaluate(()=>dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange'})));
+      await page.locator('[data-do=refreshAccounts]:enabled').waitFor();
+      assert.equal(await unlink.count(),0);
+      assert(await connect.evaluate(b=>b===document.activeElement));
+      assert.equal(await page.getByRole('button',{name:'扫码连接 QQ 音乐'}).count(),1);
       if(width<=970)await click('#arrows [data-do=menu]');
       await click('#nav [data-view=home]');await page.waitForSelector('#browseHome .browseCompact .platformMark');
       await shot('color-home');

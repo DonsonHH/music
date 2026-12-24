@@ -503,25 +503,51 @@ function connectionStatus(data){
   if(data.playback==='available')return '测试曲可播'+(data.probeKbps?' · 约 '+data.probeKbps+' kbps':'');
   return data.checked?'已保存授权':'已保存 · 待检查';
 }
+const authSources=[...qrNames,'spotify','kuwo','migu','joox','qianqian','jamendo','fivesing'];
+function accountStatus(src){
+  const data=platformData[src],tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
+  const label=qrNames.includes(src)?data?.bound?'重新扫码':'扫码连接':data?.bound?'更新授权':'配置授权';
+  return {label,name:label+' '+platformNames[src],status:connectionStatus(data)+(tiers?' · '+tiers:''),
+    unlink:data?.bound?`<button class="link" data-do="unlink:${src}" aria-label="断开 ${esc(platformNames[src])}">断开</button>`:''};
+}
 function accountRows(){
   if(!owner)return '';
-  const lines=[...qrNames,'spotify','kuwo','migu','joox','qianqian','jamendo','fivesing'].map(src=>{
-    const data=platformData[src];
-    const state=connectionStatus(data);
-    const tiers=(data?.tiers||[]).map(k=>qualityLabels[k]).join('、');
-    const action=`<button class="connect" data-do="connect:${src}">${qrNames.includes(src)?data?.bound?'重新扫码':'扫码连接':data?.bound?'更新授权':'配置授权'}</button>`;
+  const lines=authSources.map(src=>{
+    const {label,name,status,unlink}=accountStatus(src);
     return `<div class="platformLine"><span class="serviceIcon service-${src}">${providerMark(src)||icon('music',23)}</span>
-      <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${esc(state)}${tiers?' · '+esc(tiers):''}</small></div>
-      <div class="serviceButtons">${action}${data?.bound?`<button class="link" data-do="unlink:${src}">断开</button>`:''}</div></div>`;
+      <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${esc(status)}</small></div>
+      <div class="serviceButtons"><button class="connect" data-do="connect:${src}" aria-label="${esc(name)}">${label}</button>${unlink}</div></div>`;
   }).join('');
   return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled aria-busy="true"':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
    ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
 }
+function paintAccountStatus(){
+  if(view!=='settings'||settingsTab!=='accounts'||!owner||leaving)return;
+  const panel=$('prefPanel'),refresh=panel?.querySelector('[data-do=refreshAccounts]');
+  if(!refresh)return;
+  // A slow provider check can finish while a user is tabbing through the
+  // list. Preserve the controls and their focus, even if a binding changes.
+  for(const row of panel.querySelectorAll('.platformLine')){
+    const button=row.querySelector('.connect'),note=row.querySelector('small');
+    const {label,name,status,unlink}=accountStatus(button.dataset.do.split(':')[1]);
+    if(button.textContent!==label){button.textContent=label;button.setAttribute('aria-label',name)}
+    if(note.textContent!==status)note.textContent=status;
+    const disconnect=button.nextElementSibling;
+    if(unlink&&!disconnect)button.insertAdjacentHTML('afterend',unlink);
+    if(!unlink&&disconnect){
+      if(document.activeElement===disconnect)button.focus({preventScroll:true});
+      disconnect.remove();
+    }
+  }
+  markPending(refresh,checking);
+  refresh.textContent=checking?'正在检查…':'检查授权与音质';
+  panel.querySelector('.prefError')?.remove();
+  if(platformError)panel.insertAdjacentHTML('beforeend','<p role="status" class="prefError">'+esc(platformError)+'</p>');
+}
 async function refreshAccounts(probe){
   if(probe)clearQQCheck();
   const seq=++settingsSeq;checking=true;platformError='';
-  const paint=()=>{if(view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)$('prefPanel').innerHTML=accountRows()};
-  paint();
+  paintAccountStatus();
   try{
     const r=await request('platform',{action:probe?'status':'bindings'});
     if(seq===settingsSeq){
@@ -535,7 +561,7 @@ async function refreshAccounts(probe){
   }catch(e){if(seq===settingsSeq)platformError=(e.message||'暂时无法检查授权')+(e.ref?' · '+e.ref:'')}
   finally{
     if(seq===settingsSeq){
-      checking=false;paint();
+      checking=false;paintAccountStatus();
       if(probe&&!platformError&&view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)
         confirmAction(document.querySelector('[data-do=refreshAccounts]'),'检查完成');
     }
