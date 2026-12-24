@@ -294,6 +294,8 @@ body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePic
 #lyricSource{gap:8px;min-width:86px;padding-inline:12px}
 #lyricSource>.platformBadge{margin:0}
 .currentSource .platformBadge{margin-left:7px;vertical-align:-3px}
+.songCap small .platformBadge,.listPick small .platformBadge{vertical-align:-3px;margin-right:5px}
+.songCap .platformMark,.listPick .platformMark{width:16px;height:16px}
 .currentSource .platformMark,.phoneSource .platformMark{width:16px;height:16px}
 .phoneSource .platformBadge{vertical-align:-3px;margin-right:4px}
 .phoneSource .privateTrack{margin:0 5px 0 0;vertical-align:-1px}
@@ -354,7 +356,23 @@ body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#ff
   #content .glyphAction,#content .browseBatch .browseActions .glyphAction{width:40px;height:40px;min-width:40px;min-height:40px}
   .browseBatch:not(.selecting) small{font-size:11px}
 }
-@media(forced-colors:active){.platformMark{color:CanvasText;background:none}.platformMark use{fill:currentColor}}
+.markPreview{display:inline-flex;gap:9px;align-items:center;margin-left:auto;color:var(--muted)}
+.markPreview .platformMark{width:20px;height:20px}
+.iconPref .switchGlass{margin-left:0}
+body:not(.colorMarks) .platformMark{color:inherit;background:none}
+body:not(.colorMarks) .serviceIcon{color:var(--ink)}
+body:not(.colorMarks) .sourceChip:not([aria-expanded=true]){color:var(--muted)}
+body:not(.colorMarks) .markFill,.colorMarks .markLine{display:none}
+@media(max-width:380px){
+  .iconPref{gap:8px}
+  .markPreview{gap:5px}
+  .markPreview .platformMark{width:17px;height:17px}
+}
+@media(forced-colors:active){
+  body .platformMark{color:ButtonText!important;background:none!important}
+  body .platformMark .markLine{display:inline}
+  body .platformMark .markFill{display:none}
+}
 #sourcePicker.shortPicker{display:block;overflow-y:auto;scrollbar-width:thin;scroll-padding-block:6px}
 #sourcePicker.shortPicker .sourceList{display:grid;overflow:visible;min-height:max-content}
 #sourcePicker.shortPicker .pickerHead{min-height:34px}

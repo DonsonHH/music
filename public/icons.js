@@ -2,8 +2,6 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const paths={
   addList:'M3 5h13M3 11h9M3 17h7M17.5 11v10m-5-5h10',
   multi:'M3 6l1.8 1.8L8.5 4M12 6h9M3 13l1.8 1.8L8.5 11M12 13h9M3.5 20h4M12 20h9',
-  playAll:'M3 5h18M3 11h9M3 17h7m5-6 7 5-7 5z',
-  addQueue:'M3 6h11M3 12h8M3 18h4M17 7v11M17 7l4 1M17 18a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0',
   locate:'M12 2v4m0 12v4M2 12h4m12 0h4M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-6 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
   collapseRail:'M11 5 4 12l7 7M20 5l-7 7 7 7',
   screen:'M5 4h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M12 17v3m-5 0h10',
@@ -67,6 +65,23 @@ const compactMarks={
   qianqian:'m4 6 15-3 .6 3-6 .9V10H22v3.5h-8.4V22H10v-8.5H2V10h8V7.8l-5.6.9Z',
   fivesing:'M6 3h13v3.5H9l-.5 3c8-3 14.5 4 10 10-4 5-12 3-15-1l3-2c3 4 10 3 9-1-1-3-6-3-8-1L4 13Z'
 };
+// A separate one-stroke family keeps the distinguishing features readable
+// at 16 px. Do not stroke the already-filled contours of a brand mark.
+const providerLines={
+  qq:'M14 2.5A9.5 9.5 0 1 1 8.9 3M14 2.5C14 5 12.2 5.7 9.7 5.5l5.4 8.4c1.6 3.1-3.9 6.3-6.2 3.9-1.9-2.1 1.2-5.2 4.6-4.8',
+  netease:'M14 2.7a9.55 9.55 0 1 1-7 1.45M15.7 6.6c-1.5-1.6-4.4-.5-4 1.9l1.3 4.4c.6 2.1-2.3 3.2-3.7 1.6-1.9-2.2.8-5.9 4.3-5.9 4 0 5.6 4.8 2.5 7.6-3.2 3.1-9.8 1-9.2-4.4',
+  spotify:'M21.7 12a9.7 9.7 0 1 1-19.4 0 9.7 9.7 0 0 1 19.4 0M6.4 9.1c4.4-1.3 8-.9 11.4 1M7.1 12.4c3.5-1 6.8-.8 9.8.9M7.9 15.5c2.8-.8 5.2-.6 7.7.7',
+  bilibili:'M7 2.8 10 6m7-3.2L14 6M6 6h12q3.5 0 3.5 3.5v7.6q0 3.4-3.5 3.4H6q-3.5 0-3.5-3.4V9.5Q2.5 6 6 6ZM8 11.2v3.1m8-3.1v3.1',
+  apple:'M8 17.2V6l11-2.6v11.2M8 9l11-2.6M8 17.2a3 2.45-18 1 1-5.8 1.6A3 2.45-18 1 1 8 17.2Zm11-2.6a3 2.45-18 1 1-5.8 1.6 3 2.45-18 1 1 5.8-1.6Z',
+  kugou:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0M8.5 7.1v9.8m7.7-9.8-5.1 4.8 5.1 5',
+  kuwo:'M2.7 7.7 6.9 18l4.9-9.5 5.1 9.5 4.3-10.3M9.4 4.5h5.2',
+  soda:'M2.5 11v3M7 6.5v11M12 3v18m5-14v10m4.5-8v3',
+  migu:'M3.8 18V9a4.1 4.1 0 1 1 8.2 0v6.7V9a4.1 4.1 0 1 1 8.2 0v9M8 18v-6m8 6v-6',
+  joox:'M3 13.5a9.2 9.2 0 1 0 5-9.7m1 3.7h7.8m-2.6 0v6.7a3 3 0 1 1-6 0',
+  qianqian:'M5 6.6 19 4M3 11h18m-9-5v15m-6.5-5H9m6 0h3.5',
+  jamendo:'M3 14v-2a9 9 0 1 1 18 0v2M3 14q0-2 2-2h2v8H5q-2 0-2-2Zm18 0q0-2-2-2h-2v8h2q2 0 2-2Z',
+  fivesing:'M17.5 4H8l-1 7c7.2-4 13.2 1 10.3 6.8-2.1 4.2-9 3.3-11.3-.1'
+};
 function providerMark(source){
   const native=Object.hasOwn(providerPaths,source);
   if(!native&&!Object.hasOwn(compactMarks,source))return '';
@@ -77,9 +92,12 @@ function providerMark(source){
       document.body.insertAdjacentHTML('beforeend','<svg id="providerArt" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none"><defs></defs></svg>');
       atlas=document.getElementById('providerArt');
     }
-    atlas.firstElementChild.insertAdjacentHTML('beforeend','<path id="'+id+'" d="'+(native?providerPaths[source]:compactMarks[source])+'"/>');
+    atlas.firstElementChild.insertAdjacentHTML('beforeend','<path id="'+id+'" d="'+(native?providerPaths[source]:compactMarks[source])+'"/>'+
+      '<path id="'+id+'-line" d="'+providerLines[source]+'"/>');
   }
-  return '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" class="platformMark pm-'+source+'"><use href="#'+id+'" fill="currentColor"/></svg>';
+  return '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" class="platformMark pm-'+source+'">'+
+    '<use class="markLine" href="#'+id+'-line" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"/>'+
+    '<use class="markFill" href="#'+id+'" fill="currentColor"/></svg>';
 }
 function actionGlyph(action,label,glyph,cls='',locked=false){
   const name=esc(label);

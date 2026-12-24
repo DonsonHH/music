@@ -73,7 +73,9 @@ async function review(width,height,storageState){
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{if(r.url().includes('/api/audio/'))requested.push('audio')});
   await page.route('**/api/explore?*',r=>r.fulfill({json:explore(new URL(r.request().url()).searchParams)}));
-  await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({dockLyrics:true,quality:'auto'})));
+  await page.addInitScript(()=>{
+    if(!localStorage.getItem('dm.owner.preferences'))localStorage.setItem('dm.owner.preferences',JSON.stringify({dockLyrics:true,quality:'auto'}));
+  });
   const click=async s=>{const el=page.locator(s).first();return mobile?el.tap():el.click()};
   const shot=async name=>{
     if(!output)return;
@@ -88,6 +90,36 @@ async function review(width,height,storageState){
     await page.waitForFunction(()=>document.readyState!=='loading'&&document.querySelectorAll('.browseCompact .card').length>=6);
     const audio=page.locator('audio');
     assert(await audio.evaluate(a=>{a.volume=1;return a.volume===0}));
+    if(run('palette')&&!shotsOnly){
+      step='palette';await click('#account [data-do=preferences]');await click('.prefTabs [data-do="tab:appearance"]');
+      const colors=page.getByRole('switch',{name:'彩色平台图标'});
+      assert.equal(await colors.count(),1,'expose the platform colour preference next to its preview');
+      assert(!await colors.isChecked(),'use quiet line icons by default');
+      const marks=page.locator('.markPreview .platformMark');
+      const palette=()=>marks.evaluateAll(nodes=>nodes.map(mark=>{
+        const ink=[...mark.querySelectorAll('use')].find(node=>getComputedStyle(node).display!=='none');
+        return [getComputedStyle(mark).color,getComputedStyle(ink).stroke,mark.getBoundingClientRect().width,ink.getAttribute('href')];
+      }));
+      const outline=await palette();
+      assert(outline.length>=2&&new Set(outline.map(p=>p[0])).size===1);
+      assert(outline.every(p=>p[1]!=='none'&&p[2]>=16),'genuine strokes stay visible in monochrome');
+      await shot('outline');await colors.check();assert(await colors.isChecked());
+      const tinted=await palette();assert(new Set(tinted.map(p=>p[0])).size>1);
+      assert(tinted.every((p,i)=>p[2]===outline[i][2]&&p[3]!==outline[i][3]));
+      await shot('colored');await page.reload({waitUntil:'commit'});
+      await page.waitForSelector('.markPreview');assert(await colors.isChecked());
+      await click('.prefTabs [data-do="tab:accounts"]');await page.waitForSelector('.platformLine');
+      assert.equal(await page.locator('.service-qq svg').evaluate(el=>getComputedStyle(el).color),tinted[0][0]);
+      if(width<=970)await click('#arrows [data-do=menu]');
+      await click('#nav [data-view=home]');await page.waitForSelector('#browseHome .browseCompact .platformMark');
+      await shot('color-home');
+      await click('#account [data-do=preferences]');await click('.prefTabs [data-do="tab:appearance"]');
+      await click('[data-do=resetPrefs]');assert(!await colors.isChecked());assert.deepEqual(await palette(),outline);
+      await page.locator('[data-pref=dockLyrics]').check();
+      if(width<=970)await click('#arrows [data-do=menu]');
+      await click('#nav [data-view=home]');await page.waitForSelector('#browseHome');
+      assert.equal(requested.length,0,'a style preference never starts playback');
+    }
     if(run('travel')){
       step='travel';await click('#account [data-do=preferences]');
       const first=page.locator('.prefTabs [data-do="tab:playback"]'),next=page.locator('.prefTabs [data-do="tab:appearance"]');

@@ -90,12 +90,13 @@ async function check(width,mode){
       }
     }
     await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
-    assert.equal(await page.locator('.switchGlass .switchDrop').count(),2);
+    assert.equal(await page.locator('.switchGlass .switchDrop').count(),3);
+    assert.equal(await page.getByRole('switch',{name:'彩色平台图标'}).count(),1);
     assert.equal(await page.locator('.adjust .rangeOrb').count(),3);
-    const marker=page.locator('.switchGlass .switchDrop').first();
+    const marker=page.locator('[data-pref=coverProgress]+.switchDrop');
     const before=await marker.boundingBox();
     await page.locator('[data-pref=coverProgress]').uncheck();
-    await page.waitForFunction(x=>document.querySelector('.switchDrop').getBoundingClientRect().x<x-12,before.x);
+    await page.waitForFunction(x=>document.querySelector('[data-pref=coverProgress]+.switchDrop').getBoundingClientRect().x<x-12,before.x);
     await page.locator('[data-pref=font]').fill('120');
     await wait(()=>document.querySelector('[data-value=font]').textContent==='120%');
     await page.locator('[data-pref=offset]').fill('-3.5');

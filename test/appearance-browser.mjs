@@ -49,12 +49,16 @@ async function scenario(width){
     assert.equal(await ring.count(),1,'the cover progress control is configurable');
     assert(await ring.isChecked());
     await ring.uncheck();
+    const colors=page.getByRole('switch',{name:'彩色平台图标'});
+    assert(!await colors.isChecked());
+    await colors.check();
     await click('[data-pref=theme]');await page.getByRole('option',{name:'浅色'}).click();
     const light=await color();assert.notEqual(dark,light);
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForSelector('[data-pref=theme]');
     assert.equal(await color(),light);
     assert.equal(await ring.isChecked(),false);
+    assert(await colors.isChecked(),'retain guest colour on reload');
     await shot('settings');
     await click('#now .open');
     await page.waitForSelector('.bigCover');
@@ -66,6 +70,8 @@ async function scenario(width){
     await click('[data-do=collapse]');assert.equal(await color(),light);
     await click('[data-do=resetPrefs]');
     assert(await ring.isChecked());
+    assert(!await colors.isChecked(),'restore the outline set');
+    await colors.check();
     await click('#now .open');await page.waitForSelector('.edgeSeek');
     await click('[data-do=collapse]');
     await page.locator('[data-pref=motion]').fill('0');
@@ -86,6 +92,9 @@ async function scenario(width){
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>document.querySelector('#browseHome .browseCompact .card')&&!document.querySelector('.browseWait'));
     assert(!(await page.locator('main').innerText()).includes('123456789012345'));
+    assert(await page.locator('.browseCompact .platformMark').first().evaluate(el=>
+      getComputedStyle(el.querySelector('.markLine')).display!=='none'&&getComputedStyle(el.querySelector('.markFill')).display==='none'),
+      'a newly signed-in account does not inherit guest colours');
     assert.match(await page.locator('.browseCompact small').first().textContent(),/28 首/);
     assert(await page.locator('main .hero').count()===0);
     assert.equal(await page.locator('.track').first().evaluate(blur),'none');

@@ -1,7 +1,7 @@
 const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true};
+const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
 let qqCheck,qqHint;
@@ -67,7 +67,7 @@ function hydratePreferences(){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
-  for(const k of ['fallback','clean','short','merge','dockLyrics','coverProgress'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
+  for(const k of ['fallback','clean','short','merge','dockLyrics','coverProgress','colorMarks'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
   for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
     if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
   }
@@ -81,6 +81,7 @@ function applyAppearance(){
   if(!prefs.motion)completeExits();
   syncEffects();
   document.body.classList.toggle('noEdge',!prefs.coverProgress);
+  document.body.classList.toggle('colorMarks',prefs.colorMarks);
   syncThemeColor();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
 }
@@ -434,6 +435,10 @@ function preferencePage(){
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
        ${choice('主题','theme',themeItems)}
+       <label class="prefRow iconPref"><span>彩色平台图标</span>
+         <span class="markPreview" aria-hidden="true">${['qq','netease','spotify'].map(providerMark).join('')}</span>
+         <span class="switchGlass"><input role="switch" type="checkbox" data-pref="colorMarks" ${prefs.colorMarks?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span>
+       </label>
        <label class="prefRow"><span>封面边缘进度</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
        <label class="prefRow"><span>底栏同步歌词</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
        ${slider('歌词大小','font',80,140,5)}
@@ -458,7 +463,7 @@ function changePref(target){
     updateSleep();return;
   }
   prefs[k]=target.type==='checkbox'?target.checked:target.type==='range'?Number(target.value):target.value;
-  save(prefName(),prefs);
+  if(!save(prefName(),prefs)&&k==='colorMarks')toast('浏览器无法保存，图标样式仅在本页生效');
   applyAppearance();
   if(target.type==='range'){
     const out=document.querySelector('[data-value="'+k+'"]');if(out)out.textContent=displayValue(k);
@@ -477,7 +482,7 @@ $('content').addEventListener('input',e=>{if(e.target.type==='range')changePref(
 $('content').addEventListener('change',e=>{if(e.target.type!=='range')changePref(e.target)});
 function resetPreferences(){
   if(settingsTab==='appearance'){
-    for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress'])prefs[k]=prefsDefault[k];
+    for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
     for(const k of ['priority','quality','fallback','clean','short','merge'])prefs[k]=prefsDefault[k];
