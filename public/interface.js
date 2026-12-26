@@ -240,7 +240,7 @@ const lightTarget=motionTarget+',.card,.browseConnect,.browseWarning,.browseFeat
 function opticalTarget(el){
   if(!el||el.closest('.queueRows'))return null;
   const host=glassControls.host(el);
-  return host&&!host.matches('#search,.insetSearch,.fieldGlass,.prefTabs,.browseTabs,#browsePicker')?host:null;
+  return host&&!host.matches(passiveGlass)?host:null;
 }
 let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
@@ -370,7 +370,7 @@ function pressControl(el,active){
     };
     pressure.set(el,state);
   }
-  const hover=el===hoverButton,group=el.matches('#arrows,#account,#controls,.browseActions,.queueModes,.pager');
+  const hover=el===hoverButton,group=el.matches(actionBars);
   const width=group?1.016:1.038;
   state.x.to(active?(group?1.033:1.075):hover?width:1,active ? .26 : undefined);
   state.y.to(active?1.08:hover?1.04:1,active ? .38 : undefined);
@@ -413,7 +413,7 @@ document.addEventListener('pointerdown',e=>{
   if(!el||!effectsAllowed())return;
   const optic=opticalTarget(el);
   pressTargets.set(e.pointerId,{el,optic,x:e.clientX,y:e.clientY});
-  if(optic||!el.closest('.prefTabs,.browseTabs,#browsePicker,.option,.choiceOption,.sourceOption,.navrow'))pressControl(optic||el,true);
+  if(optic||!el.closest(segmentRail+',.option,.choiceOption,.sourceOption,.navrow'))pressControl(optic||el,true);
   if(optic)trackLens(optic,'press',true);
   ripple(el,e.clientX,e.clientY);
 },true);

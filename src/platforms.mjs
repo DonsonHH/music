@@ -62,8 +62,13 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   const revisions=new Map(),reads=new Map();
   function revision(name,value){
     const fingerprint=createHash('sha256').update(value||'').digest('hex');
-    if(revisions.get(name)?.fingerprint!==fingerprint){
-      revisions.set(name,{fingerprint,id:randomBytes(12).toString('hex')});
+    const previous=revisions.get(name);
+    if(previous?.fingerprint!==fingerprint){
+      const id=randomBytes(12).toString('hex');
+      // Learning that no credential exists is not a change to a pending
+      // anonymous check. Subsequent rebinds and removals get new epochs.
+      const inspection=!previous&&!value?.trim()?'':id;
+      revisions.set(name,{fingerprint,id,inspection});
     }
     return revisions.get(name).id;
   }
@@ -155,7 +160,12 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       const expiredWarning=name==='qq'?/expired|未登录|失效|过期|invalid (cookie|token)/i.test(warning):
         /expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
       if(bound&&expiredWarning){
-        if(!grant.expired)onExpired(name);
+        if(!grant.expired){
+          // A later positive status may restore this credential. Neither
+          // cached nor still-running inspections can attest its new rights.
+          grant.inspection=randomBytes(12).toString('hex');
+          onExpired(name);
+        }
         grant.expired=true;
       }else if(name!=='qq'&&!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
       // Reading the cookie list alone never clears a confirmed expiry. A
@@ -352,7 +362,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   // exposing it or initiating an account-wide probe for a single song.
   function inspectionGrant(source){
     const grant=revisions.get(source);
-    return busy.has(source)||grant?.expired?null:grant?.id||'';
+    return busy.has(source)||grant?.expired?null:grant?.inspection??'';
   }
   return {handle,forget,boundSources,inspectionGrant,isBusy:()=>busy.size>0||reads.size>0};
 }

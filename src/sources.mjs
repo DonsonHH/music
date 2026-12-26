@@ -57,6 +57,13 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
     }
     return {
       audio:0,covers:0,lyrics:0,
+      retireLevels(source){
+        for(const [key,entry] of levels)if(entry.value.source===source)levels.delete(key);
+        for(const [key,job] of checking)if(job.source===source){
+          checking.delete(key);
+          job.controller.abort();
+        }
+      },
       async trackLevels(client,track,signal,trace,refresh,revision){
         signal.throwIfAborted();
         const key=JSON.stringify([track.source,track.remoteId,track.duration,track.extra,revision]);
@@ -74,7 +81,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
           }
           checks.push(now);
           const controller=new AbortController(),meta={};
-          job={controller,users:0,meta,result:client.inspectLevels(track,controller.signal,meta)};
+          job={source:track.source,controller,users:0,meta,result:client.inspectLevels(track,controller.signal,meta)};
           checking.set(key,job);
           job.result.then(value=>{
             if(controller.signal.aborted||checking.get(key)!==job)return;

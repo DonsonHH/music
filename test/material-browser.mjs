@@ -61,6 +61,14 @@ async function check(width,mode){
       await heights('#controls button',40);
       expect(await page.locator('.dots button').evaluateAll(items=>items.every(el=>el.offsetWidth>=24&&el.offsetHeight>=24)),
         'carousel positions have individual hit areas');
+      if(width<=759){
+        const size=await page.evaluate(()=>{
+          const rect=s=>document.querySelector(s).getBoundingClientRect();
+          const q=rect('#tools .qualityBadge'),queue=rect('#tools [data-do=queue]');
+          return {gap:queue.left-q.right,title:rect('#now .open strong').width};
+        });
+        expect(size.gap>=7.9&&size.title>=42,'the mobile dock keeps the title and separates buttons '+JSON.stringify(size));
+      }
       await fits('home');
       await click('#account [data-do=preferences]');
       await page.locator('.prefTabs').waitFor();
@@ -113,6 +121,17 @@ async function check(width,mode){
       expect(await selector.evaluate(el=>el===document.activeElement),'dismiss restores focus');
       expect(!!await page.locator('#controls').evaluate(el=>el.getAttribute('role')==='toolbar'&&[...el.querySelectorAll('button')].filter(b=>b.tabIndex===0&&b.offsetWidth).length===1),'transport is one keyboard unit');
       expect(!await page.locator('#controls .mainPlay').evaluate(el=>el.disabled),'fallback stays usable');
+      await act('#tools [data-do=queue]');await act('#queue [data-do=findQueue]');
+      await page.locator('#queueFind').waitFor();
+      await page.setViewportSize({width:height,height:width});
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      await page.keyboard.press('Escape');
+      const modes=page.locator('#queue .queueModes');
+      await modes.waitFor();
+      expect(await modes.evaluate(el=>[...el.querySelectorAll('button:enabled')].filter(b=>b.offsetWidth&&b.tabIndex===0).length===1),
+        'leaving queue search after a rotation restores exactly one reachable mode');
+      await page.keyboard.press('Shift+Tab');
+      expect(await modes.evaluate(el=>el.contains(document.activeElement)),'backwards Tab reaches queue modes after dismissing search');
     }
     if(mode==='motion'){
       const settle=()=>page.waitForFunction(()=>!document.querySelector('main').getAnimations().some(a=>a.playState==='running'));
@@ -156,6 +175,29 @@ async function check(width,mode){
       await click('#login .primary');await page.locator('dialog').waitFor({state:'hidden'});
       await page.locator('#account [aria-label=账号菜单]').waitFor();
       expect(!await page.locator('#login [type=password]').evaluateAll(es=>es.some(el=>el.value)),'no value kept on the signed in page');
+      const searches=[];
+      await page.route('**/api/explore?*',r=>{
+        const params=new URL(r.request().url()).searchParams;
+        if(params.get('op')==='search')searches.push(params.get('type'));
+        return r.fulfill({json:{items:[],tracks:[],warnings:[]}});
+      });
+      const query=page.locator('#query'),picker=page.locator('#browsePicker');
+      await query.focus();await query.press('Tab');
+      const selected=()=>picker.evaluate(el=>el.querySelector('[aria-checked=true]')===document.activeElement?
+        document.activeElement.dataset.browseKind:'outside');
+      assert.equal(await selected(),'song');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await selected(),'playlist','choosing a kind keeps focus in the search group');
+      await page.keyboard.press('ArrowRight');assert.equal(await selected(),'album');
+      await page.keyboard.press('Enter');assert(await query.evaluate(el=>el===document.activeElement));
+      await query.fill('album sample');await query.press('Tab');
+      if(await page.locator('#clearSearch').evaluate(el=>el===document.activeElement))await page.keyboard.press('Tab');
+      assert.equal(await selected(),'album');
+      await page.keyboard.press('ArrowLeft');assert.equal(await selected(),'playlist');
+      assert.deepEqual(searches,[],'an arrow-key preview cannot submit a query');
+      await page.keyboard.press('Space');
+      await page.locator('.browseTabs [aria-checked=true]').waitFor();
+      assert.deepEqual(searches,['playlist']);
     }
     if(mode==='engine'){
       await page.locator('#account [data-do=preferences]').hover();

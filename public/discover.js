@@ -67,6 +67,17 @@ const discovery=(()=>{
     picker.id='browsePicker';picker.setAttribute('role','radiogroup');picker.setAttribute('aria-label','搜索类型');
     picker.innerHTML=Object.entries(types).map(([key,label])=>`<button type="button" role="radio" data-browse-kind="${key}">${label}</button>`).join('');
     $('search').append(picker);setSurface(picker,true);pickType(active?.params.type||'song');
+    // The radio value follows keyboard focus. Only an activation (Enter,
+    // Space, click or released drag) may submit the pending search.
+    picker.addEventListener('focusin',event=>{
+      const type=event.target.dataset.browseKind;
+      if(type&&type!==pickedType)pickType(type);
+    });
+    picker.addEventListener('keydown',event=>{
+      if(event.key!=='Escape'||event.isComposing)return;
+      event.preventDefault();event.stopPropagation();
+      $('query').focus({preventScroll:true});hidePicker();
+    });
     picker.addEventListener('mousedown',event=>event.preventDefault());
     picker.addEventListener('click',event=>{
       const type=event.target.closest('button')?.dataset.browseKind;

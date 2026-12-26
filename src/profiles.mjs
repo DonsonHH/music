@@ -17,7 +17,7 @@ export function profiles(folder,pools,onChange,onExpired){
     const accounts=platformAccess(pool,()=>{
       catalog.reset();library.reset();onChange(id);
       for(const ctl of active)ctl.abort();
-    },source=>onExpired(id,source));
+    },source=>{pool.retireLevels(source);onExpired(id,source)});
     return {id,pool,library,active,catalog,accounts,requests:0,searches:0,queries:[],uploads:0,touched:Date.now()};
   }
   function expire(now=Date.now()){

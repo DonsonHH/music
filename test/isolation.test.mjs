@@ -20,7 +20,7 @@ async function fixture(t,opts={}){
  t.after(()=>rm(folder,{recursive:true,force:true}));
  const item={source:'qq',title:'Azure',artist:'Cloud',album:'Sky',id:'s-test',remoteId:'original',duration:100,
    extra:{},image:'https://y.qq.com/example.jpg',public:true};
- await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[item.id]:item,'s-private':{...item,id:'s-private',public:false}},likes:[],lists:[]}));
+  await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[item.id]:item,'s-private':{...item,id:'s-private',public:false,...opts.recording}},likes:[],lists:[]}));
  const calls=[],cookies={netease:'hidden-netease'},pw=randomUUID();
  const create=scope=>createServer(async(req,res)=>{
   const u=new URL(req.url,'http://stub'),path=u.pathname.slice(7),params=u.searchParams;
@@ -38,6 +38,7 @@ async function fixture(t,opts={}){
    return res.end(snapshot);
   }
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
+  if(path==='settings'&&opts.settings)return res.end(JSON.stringify(opts.settings()));
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired',qq:opts.warning},private:'hidden'}));
   if(path==='inspect'&&opts.inspect)return res.end(JSON.stringify(await opts.inspect(params)));
   if(path==='qr_login/soda'){
@@ -111,6 +112,52 @@ test('the private quality picker only offers verified renditions for this record
  assert.deepEqual(await (await req('quality/morning',sid)).json(),{source:'studio',tiers:[],state:'original'});
  assert.equal(calls.length,count,'local samples do not call the resolver');
 });
+test('overlapping Jamendo bitrate windows cannot turn one MP3 into two selectable encodings',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'jamendo',remoteId:'124'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:'96 kbps',url:'https://example.invalid/shared.mp3?token='+p.get('quality')
+ })});
+ assert.deepEqual((await (await req('quality/s-private',await login())).json()).tiers,['low']);
+});
+test('unusable media URLs cannot attest a selectable version even with a plausible bitrate',async t=>{
+ const invalid={standard:'not a URL',high:'https://example.invalid/error.html',lossless:'file:///tmp/not-a-song.flac',master:'https://secret@example.invalid/F000auth.flac'};
+ const {req,login}=await fixture(t,{inspect:async p=>({valid:true,preview_only:false,
+   bitrate:p.get('quality')==='high'?'320 kbps':'128 kbps',url:invalid[p.get('quality')]
+ })});
+ assert.deepEqual(await (await req('quality/s-private',await login())).json(),{source:'qq',state:'unknown',tiers:[]});
+});
+test('the same lossless path and small bitrate changes never prove a hi-res version',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'netease',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='hires'?'970 kbps':'950 kbps',
+   url:'https://example.invalid/shared.flac?sig='+p.get('quality')
+ })});
+ assert.deepEqual((await (await req('quality/s-private',await login())).json()).tiers,['lossless']);
+});
+test('Bilibili hi-res requires the corresponding DASH audio identifier, not an ordinary FLAC',async t=>{
+ let name='ordinary.flac';
+ const {req,login}=await fixture(t,{recording:{source:'bilibili',remoteId:'BV123|456'},inspect:async()=>({
+   valid:true,preview_only:false,bitrate:'940 kbps',url:'https://example.invalid/'+name
+ })});
+ const sid=await login();
+ assert.deepEqual((await (await req('quality/s-private',sid)).json()).tiers,[]);
+ name='audio-30251.m4s';
+ assert.deepEqual((await (await req('quality/s-private?refresh=1',sid)).json()).tiers,['hires']);
+});
+test('a single signed media path cannot appear twice when inspect reports conflicting tiers',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'netease',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='hires'?'1770 kbps':'960 kbps',
+   url:'https://example.invalid/song-hires.flac?token='+p.get('quality')
+ })});
+ const result=await (await req('quality/s-private',await login())).json();
+ assert.deepEqual(result,{source:'netease',tiers:['hires'],state:'ready'});
+});
+test('contradictory bitrate estimates on the same unmarked media cannot prove distinct versions',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'kuwo',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='high'?'320 kbps':'128 kbps',
+   url:'https://example.invalid/shared.mp3?token='+p.get('quality')
+ })});
+ const result=await (await req('quality/s-private',await login())).json();
+ assert.deepEqual(result,{source:'kuwo',tiers:[],state:'unknown'});
+});
 test('verified QQ extended tiers use their actual filenames, never a guessed Hi-Res alias',async t=>{
  const files={standard:'M500track.mp3',high:'M800track.mp3',lossless:'F000track.flac',ultra:'O801track.ogg',
    master:'F000track.flac'};
@@ -128,7 +175,7 @@ test('verified QQ extended tiers use their actual filenames, never a guessed Hi-
 test('changing quality after automatic replacement stays on the audible version and never changes a locked source',async t=>{
  const opts={qqDown:true,inspect:async p=>{
    const high=p.get('quality')==='high';
-   return {valid:true,preview_only:false,bitrate:high?'320 kbps':'128 kbps',url:'https://example.invalid/demo.mp3'};
+    return {valid:true,preview_only:false,bitrate:high?'320 kbps':'128 kbps',url:'https://example.invalid/'+(high?'demo-320':'demo-128')+'.mp3'};
  }};
  const {req,login,calls}=await fixture(t,opts),sid=await login();
  const query='?scope=owner&quality=high&take=one';
@@ -164,6 +211,68 @@ test('the quality picker shares bounded work and never promotes ambiguous or pre
  release.resolve();
  assert.deepEqual(await (await other).json(),{source:'qq',state:'preview',tiers:[]});
  assert(peak<=2&&calls.filter(c=>c.path==='inspect').length<=4);
+});
+function expiringSource(){
+ const state={expired:false,premium:true};
+ const opts={recording:{source:'netease',remoteId:'123'},
+   settings:()=>({audioQualityOptions:{netease:[{value:'standard'}]},audioQualityWarnings:{netease:state.expired?'expired':''}}),
+   inspect:async params=>{
+     const premium=state.premium&&params.get('quality')==='lossless';
+     return {valid:true,preview_only:false,bitrate:premium?'945 kbps':'128 kbps',url:'https://example.invalid/song.'+(premium?'flac':'mp3')};
+   }};
+ return {opts,state};
+}
+test('expiry followed by confirmation of the same binding must not revive cached premium tiers',async t=>{
+ const {opts,state}=expiringSource(),{login,req}=await fixture(t,opts),sid=await login();
+ const status=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.netease;
+ const read=async()=> (await (await req('quality/s-private',sid)).json()).tiers;
+ const before=await status();
+ assert.deepEqual(await read(),['standard','lossless']);
+ state.expired=true;state.premium=false;
+ assert((await status()).expired);
+ assert.deepEqual(await read(),[]);
+ state.expired=false;const restored=await status();
+ assert(!restored.expired);
+ assert.equal(restored.revision,before.revision,'no credential was changed');
+ assert.deepEqual(await read(),['standard']);
+});
+test('expiry frees an in-flight inspection slot and the old reply cannot supersede fresh rights',async t=>{
+ const {opts,state}=expiringSource(),answer=opts.inspect;
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ opts.inspect=async params=>{
+   const data=await answer(params);
+   if(state.premium){started.resolve();await release.promise}
+   return data;
+ };
+ const {login,req}=await fixture(t,opts),sid=await login();
+ const status=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.netease;
+ await status();
+ const pending=req('quality/s-private',sid);
+ try{
+   await started.promise;
+   state.expired=true;state.premium=false;assert((await status()).expired);
+   state.expired=false;assert(!(await status()).expired);
+   const fresh=await req('quality/s-private',sid);
+   assert.equal(fresh.status,200);
+   assert.deepEqual((await fresh.json()).tiers,['standard']);
+ }finally{release.resolve()}
+ assert.equal((await pending).status,409);
+});
+test('first read-only binding check in another session leaves an unbound track inspection intact',async t=>{
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ const {req,login}=await fixture(t,{inspect:async()=>{
+   started.resolve();await release.promise;
+   return {valid:true,preview_only:false,url:'https://example.invalid/M500test.mp3'};
+ }});
+ const first=await login(),second=await login(),quality=req('quality/s-private',first);
+ try{
+   await started.promise;
+   const status=await (await req('platform',second,{action:'bindings'})).json();
+   assert.equal(status.platforms.qq.bound,false);
+ }finally{release.resolve()}
+ const result=await quality;
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).tiers,['standard']);
 });
 test('a replaced grant cancels its pending track inspection and cached checks cannot leak into the replacement',async t=>{
  const started=Promise.withResolvers(),release=Promise.withResolvers();let replacement=false;

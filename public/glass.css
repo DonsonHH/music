@@ -207,7 +207,7 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
 @media(prefers-reduced-motion:reduce){.hero .dots button:before{transition:none}}
 @media(max-width:759px){
   body:not(.immersive) #player #controls{gap:0}
-  body:not(.immersive) #player #tools{gap:4px}
+  body:not(.immersive) #player #tools{gap:var(--glass-gap)}
   #content .track .sourceChip{height:40px}
 }
 @media(max-width:560px){
@@ -233,7 +233,8 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
   header #account .profile{padding:0 4px 0 0}
   #player #controls .ic,#player #controls .mainPlay,body:not(.immersive) #player #tools>.ic{width:34px;height:40px}
   body:not(.immersive) #player #controls .mainPlay{width:40px}
-  body:not(.immersive) #player #tools{gap:1px}
+  body:not(.immersive) #player #controls :is([data-do=prev],[data-do=next]){width:32px}
+  body:not(.immersive) #now .open{gap:6px}
   #content .prefTabs button{padding-inline:3px}
 }
 /* Give the physical playback controls a stable toolbar even in portrait.
