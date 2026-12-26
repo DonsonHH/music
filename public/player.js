@@ -50,7 +50,7 @@ function stage(show,alternate=false,immediate=false){
       if(!prefs.dockLyrics)clearLyrics();
       sleeve.replaceChildren();
       wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
-      for(const key of ['--c0','--c1','--c2'])stageUI.style.removeProperty(key);
+      for(const key of ['--c0','--c1','--c2','--art-dim'])stageUI.style.removeProperty(key);
       // Transport controls remain usable during exit. Do not take focus away
       // from a picker opened mid-transition, and reanchor it to the dock.
       if(isShown($('qualityMenu')))positionQuality();
@@ -81,8 +81,16 @@ function stageArt(){
       if(!ctx)return;
       ctx.drawImage(img,0,0,14,14);
       const pixels=ctx.getImageData(0,0,14,14).data;
-      const colors=[31,78,149].map(i=>'rgb('+[...pixels.slice(i*4,i*4+3)].join(',')+')');
-      applyColors(palette[t.id]||colors);
+      const taps=[31,78,149],colors=taps.map(i=>'rgb('+[...pixels.slice(i*4,i*4+3)].join(',')+')');
+      // Sample the bright end of the existing thumbnail once. Include the
+      // three gradient stops, since even a small patch can fill the scene.
+      const light=[];
+      for(let i=0;i<pixels.length;i+=4)
+        light.push(pixels[i]*.213+pixels[i+1]*.715+pixels[i+2]*.072);
+      const stops=palette[t.id]?0:Math.max(...taps.map(i=>light[i]));
+      light.sort((a,b)=>a-b);
+      const highlight=Math.max(stops,light[Math.floor(light.length*.86)]);
+      applyColors(palette[t.id]||colors,Math.max(0,(highlight-139)*.0047));
     };
     wash.getContext('2d')?.clearRect(0,0,14,14);
     applyColors(palette[t.id]||palette.evening);
@@ -101,7 +109,8 @@ function stageArt(){
     ${heart(t.id)}${btn('more:'+t.id,'更多操作','more',24)}`;
   progress();
 }
-function applyColors(colors){
+function applyColors(colors,dim=0){
+  stageUI.style.setProperty('--art-dim',dim.toFixed(3));
   colors.forEach((color,index)=>stageUI.style.setProperty('--c'+index,color));
 }
 // Cross-fade two static gradients. Sampling the already visible thumbnail
