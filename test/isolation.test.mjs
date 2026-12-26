@@ -38,6 +38,7 @@ async function fixture(t,opts={}){
    return res.end(snapshot);
   }
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
+  if(path==='settings'&&opts.settings)return res.end(JSON.stringify(opts.settings()));
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired',qq:opts.warning},private:'hidden'}));
   if(path==='inspect'&&opts.inspect)return res.end(JSON.stringify(await opts.inspect(params)));
   if(path==='qr_login/soda'){
@@ -210,6 +211,68 @@ test('the quality picker shares bounded work and never promotes ambiguous or pre
  release.resolve();
  assert.deepEqual(await (await other).json(),{source:'qq',state:'preview',tiers:[]});
  assert(peak<=2&&calls.filter(c=>c.path==='inspect').length<=4);
+});
+function expiringSource(){
+ const state={expired:false,premium:true};
+ const opts={recording:{source:'netease',remoteId:'123'},
+   settings:()=>({audioQualityOptions:{netease:[{value:'standard'}]},audioQualityWarnings:{netease:state.expired?'expired':''}}),
+   inspect:async params=>{
+     const premium=state.premium&&params.get('quality')==='lossless';
+     return {valid:true,preview_only:false,bitrate:premium?'945 kbps':'128 kbps',url:'https://example.invalid/song.'+(premium?'flac':'mp3')};
+   }};
+ return {opts,state};
+}
+test('expiry followed by confirmation of the same binding must not revive cached premium tiers',async t=>{
+ const {opts,state}=expiringSource(),{login,req}=await fixture(t,opts),sid=await login();
+ const status=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.netease;
+ const read=async()=> (await (await req('quality/s-private',sid)).json()).tiers;
+ const before=await status();
+ assert.deepEqual(await read(),['standard','lossless']);
+ state.expired=true;state.premium=false;
+ assert((await status()).expired);
+ assert.deepEqual(await read(),[]);
+ state.expired=false;const restored=await status();
+ assert(!restored.expired);
+ assert.equal(restored.revision,before.revision,'no credential was changed');
+ assert.deepEqual(await read(),['standard']);
+});
+test('expiry frees an in-flight inspection slot and the old reply cannot supersede fresh rights',async t=>{
+ const {opts,state}=expiringSource(),answer=opts.inspect;
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ opts.inspect=async params=>{
+   const data=await answer(params);
+   if(state.premium){started.resolve();await release.promise}
+   return data;
+ };
+ const {login,req}=await fixture(t,opts),sid=await login();
+ const status=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.netease;
+ await status();
+ const pending=req('quality/s-private',sid);
+ try{
+   await started.promise;
+   state.expired=true;state.premium=false;assert((await status()).expired);
+   state.expired=false;assert(!(await status()).expired);
+   const fresh=await req('quality/s-private',sid);
+   assert.equal(fresh.status,200);
+   assert.deepEqual((await fresh.json()).tiers,['standard']);
+ }finally{release.resolve()}
+ assert.equal((await pending).status,409);
+});
+test('first read-only binding check in another session leaves an unbound track inspection intact',async t=>{
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ const {req,login}=await fixture(t,{inspect:async()=>{
+   started.resolve();await release.promise;
+   return {valid:true,preview_only:false,url:'https://example.invalid/M500test.mp3'};
+ }});
+ const first=await login(),second=await login(),quality=req('quality/s-private',first);
+ try{
+   await started.promise;
+   const status=await (await req('platform',second,{action:'bindings'})).json();
+   assert.equal(status.platforms.qq.bound,false);
+ }finally{release.resolve()}
+ const result=await quality;
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).tiers,['standard']);
 });
 test('a replaced grant cancels its pending track inspection and cached checks cannot leak into the replacement',async t=>{
  const started=Promise.withResolvers(),release=Promise.withResolvers();let replacement=false;
