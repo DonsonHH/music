@@ -20,7 +20,7 @@ async function fixture(t,opts={}){
  t.after(()=>rm(folder,{recursive:true,force:true}));
  const item={source:'qq',title:'Azure',artist:'Cloud',album:'Sky',id:'s-test',remoteId:'original',duration:100,
    extra:{},image:'https://y.qq.com/example.jpg',public:true};
- await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[item.id]:item,'s-private':{...item,id:'s-private',public:false}},likes:[],lists:[]}));
+  await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{[item.id]:item,'s-private':{...item,id:'s-private',public:false,...opts.recording}},likes:[],lists:[]}));
  const calls=[],cookies={netease:'hidden-netease'},pw=randomUUID();
  const create=scope=>createServer(async(req,res)=>{
   const u=new URL(req.url,'http://stub'),path=u.pathname.slice(7),params=u.searchParams;
@@ -111,6 +111,52 @@ test('the private quality picker only offers verified renditions for this record
  assert.deepEqual(await (await req('quality/morning',sid)).json(),{source:'studio',tiers:[],state:'original'});
  assert.equal(calls.length,count,'local samples do not call the resolver');
 });
+test('overlapping Jamendo bitrate windows cannot turn one MP3 into two selectable encodings',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'jamendo',remoteId:'124'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:'96 kbps',url:'https://example.invalid/shared.mp3?token='+p.get('quality')
+ })});
+ assert.deepEqual((await (await req('quality/s-private',await login())).json()).tiers,['low']);
+});
+test('unusable media URLs cannot attest a selectable version even with a plausible bitrate',async t=>{
+ const invalid={standard:'not a URL',high:'https://example.invalid/error.html',lossless:'file:///tmp/not-a-song.flac',master:'https://secret@example.invalid/F000auth.flac'};
+ const {req,login}=await fixture(t,{inspect:async p=>({valid:true,preview_only:false,
+   bitrate:p.get('quality')==='high'?'320 kbps':'128 kbps',url:invalid[p.get('quality')]
+ })});
+ assert.deepEqual(await (await req('quality/s-private',await login())).json(),{source:'qq',state:'unknown',tiers:[]});
+});
+test('the same lossless path and small bitrate changes never prove a hi-res version',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'netease',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='hires'?'970 kbps':'950 kbps',
+   url:'https://example.invalid/shared.flac?sig='+p.get('quality')
+ })});
+ assert.deepEqual((await (await req('quality/s-private',await login())).json()).tiers,['lossless']);
+});
+test('Bilibili hi-res requires the corresponding DASH audio identifier, not an ordinary FLAC',async t=>{
+ let name='ordinary.flac';
+ const {req,login}=await fixture(t,{recording:{source:'bilibili',remoteId:'BV123|456'},inspect:async()=>({
+   valid:true,preview_only:false,bitrate:'940 kbps',url:'https://example.invalid/'+name
+ })});
+ const sid=await login();
+ assert.deepEqual((await (await req('quality/s-private',sid)).json()).tiers,[]);
+ name='audio-30251.m4s';
+ assert.deepEqual((await (await req('quality/s-private?refresh=1',sid)).json()).tiers,['hires']);
+});
+test('a single signed media path cannot appear twice when inspect reports conflicting tiers',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'netease',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='hires'?'1770 kbps':'960 kbps',
+   url:'https://example.invalid/song-hires.flac?token='+p.get('quality')
+ })});
+ const result=await (await req('quality/s-private',await login())).json();
+ assert.deepEqual(result,{source:'netease',tiers:['hires'],state:'ready'});
+});
+test('contradictory bitrate estimates on the same unmarked media cannot prove distinct versions',async t=>{
+ const {req,login}=await fixture(t,{recording:{source:'kuwo',remoteId:'123'},inspect:async p=>({
+   valid:true,preview_only:false,bitrate:p.get('quality')==='high'?'320 kbps':'128 kbps',
+   url:'https://example.invalid/shared.mp3?token='+p.get('quality')
+ })});
+ const result=await (await req('quality/s-private',await login())).json();
+ assert.deepEqual(result,{source:'kuwo',tiers:[],state:'unknown'});
+});
 test('verified QQ extended tiers use their actual filenames, never a guessed Hi-Res alias',async t=>{
  const files={standard:'M500track.mp3',high:'M800track.mp3',lossless:'F000track.flac',ultra:'O801track.ogg',
    master:'F000track.flac'};
@@ -128,7 +174,7 @@ test('verified QQ extended tiers use their actual filenames, never a guessed Hi-
 test('changing quality after automatic replacement stays on the audible version and never changes a locked source',async t=>{
  const opts={qqDown:true,inspect:async p=>{
    const high=p.get('quality')==='high';
-   return {valid:true,preview_only:false,bitrate:high?'320 kbps':'128 kbps',url:'https://example.invalid/demo.mp3'};
+    return {valid:true,preview_only:false,bitrate:high?'320 kbps':'128 kbps',url:'https://example.invalid/'+(high?'demo-320':'demo-128')+'.mp3'};
  }};
  const {req,login,calls}=await fixture(t,opts),sid=await login();
  const query='?scope=owner&quality=high&take=one';

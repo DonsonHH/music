@@ -174,24 +174,45 @@ const rateOverrides={soda:{standard:64,higher:128},bilibili:{standard:132,high:1
   jamendo:{low:96,standard:112},joox:{low:96}};
 function inspectedFile(data,source,tier){
   if(data?.valid!==true||data.preview_only!==false)return;
-  let filename='';
-  try{filename=new URL(data.url).pathname.split('/').pop()}catch{}
+  if(typeof data.url!=='string'||!/^https?:\/\//i.test(data.url))return;
+  let url;
+  try{url=new URL(data.url)}catch{return}
+  if(url.username||url.password||!url.hostname)return;
+  const filename=url.pathname.split('/').pop();
+  if(!/\.(?:flac|ape|alac|wav|mp3|ogg|opus|aac|m4a|m4s|mp4|webm)$/i.test(filename))return;
   const rate=Number(String(data.bitrate).match(/^(\d{2,5})(?:\s*(?:kbps|kb\/s))?$/i)?.[1])||0;
+  if(source==='bilibili'&&tier==='hires'){
+    if(/(?:^|[-_.])30251\.(?:m4s|flac)$/i.test(filename))return {id:'hires'};
+    return;
+  }
   const prefix=source==='qq'&&filename.match(/^(M500|M800|O801|F000|Q000|Q001|AI00)[\w-]+\.(mp3|ogg|flac)$/i);
   if(prefix){
     const id=qqMedia[prefix[1].toUpperCase()];
     const type=prefix[2].toLowerCase();
     if(type!==(id==='ultra'?'ogg':bitrates[id]?'mp3':'flac'))return;
     if(rate&&bitrates[id]&&Math.abs(rate-bitrates[id])>bitrates[id]*.22)return;
-    return {id,rate};
+    return {id};
   }
   if(/\.(?:flac|ape|alac|wav)$/i.test(filename)){
-    if(tier==='lossless')return {id:'lossless',rate};
-    if(tier==='hires')return {id:'hires',rate,needsComparison:source!=='bilibili'};
+    // inspect estimates kbps from bytes and the advertised duration. It
+    // does not inspect FLAC sample depth. Require an explicit marker.
+    if(/(?:^|[._-])hi[-_]?res(?:[._-]|$)/i.test(filename))return tier==='hires'?{id:tier}:undefined;
+    if(tier==='lossless')return {id:tier};
     return;
   }
   const expected=rateOverrides[source]?.[tier]||bitrates[tier];
-  if(expected&&rate&&Math.abs(rate-expected)<=expected*.15)return {id:tier,rate};
+  if(!expected||!rate||Math.abs(rate-expected)>expected*.15)return;
+  // Jamendo's 96k MP3 and 112k Ogg overlap at the edges of their
+  // estimated bitrates. Never infer a second choice from the same file.
+  if(source==='jamendo'){
+    const ogg=tier==='standard';
+    if(/\.(ogg|mp3)$/i.test(filename)){
+      if(ogg!==/\.ogg$/i.test(filename))return;
+    }else if(['low','standard'].includes(tier)&&Math.abs(rate-expected)>=Math.abs(rate-(ogg?96:112)))return;
+  }
+  // Keep a temporary digest only. Signing fields and CDN host may vary
+  // between checks, but cannot establish distinct lossy recordings.
+  return {id:tier,path:createHash('sha256').update(url.pathname).digest('hex')};
 }
 
 // A catalog's duration may describe the full recording even when the selected
@@ -478,9 +499,12 @@ export class MusicDL {
     signal.throwIfAborted();
     if(stop)trace.reason='limited';
     else if(limited.aborted)trace.reason='timeout';
-    const hi=verified.get('hires'),lossless=verified.get('lossless');
-    if(hi?.needsComparison&&!(lossless?.rate&&hi.rate>lossless.rate))verified.delete('hires');
-    const tiers=Object.keys(audioLevels).filter(id=>verified.has(id));
+    const paths=new Map();
+    for(const {path} of verified.values())if(path)paths.set(path,(paths.get(path)||0)+1);
+    const tiers=Object.keys(audioLevels).filter(id=>{
+      const match=verified.get(id);
+      return match&&(!match.path||paths.get(match.path)===1);
+    });
     return {source,tiers,state:tiers.length?'ready':preview?'preview':'unknown'};
   }
   async cover(t,signal){
