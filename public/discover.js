@@ -130,14 +130,36 @@ const discovery=(()=>{
       if(e===active||view==='home'&&Object.values(home||{}).includes(e))render();
     }).catch(()=>{});
   }
+  function reconcileChoices(e){
+    const chosen=new Set(e.choices.values());
+    e.choices.clear();
+    for(const row of e.result.tracks){
+      const variants=row.variants||[];
+      const keep=variants.find(v=>e.selected.has(v.id))||variants.find(v=>chosen.has(v.id));
+      if(keep)e.choices.set(row.id,keep.id);
+    }
+    if(!e.selecting)return;
+    const available=listed(e);
+    const selected=new Set();
+    available.forEach((track,index)=>{
+      if(!e.selected.has(track.id))return;
+      selected.add(track.id);e.limit=Math.max(e.limit,index+1);
+    });
+    e.selected=selected;
+    if(!available.length)e.selecting=false;
+  }
   async function load(e,retry=false){
     if(e.pending||!owner||leaving)return false;
     const controller=e.pending=new AbortController(),start=performance.now();
     e.attempt=(e.attempt||0)+1;
     let processing=false;
-    e.error='';e.expired=false;
+    // Retrying a partial aggregate replaces its loaded pages together.
+    // Retrying a failed next page only appends that page.
+    const refresh=retry&&e.result&&(!e.error||e.refreshFailed);
+    e.error='';e.expired=false;e.refreshFailed=false;
     try{
-      const params=new URLSearchParams({...e.params,...flags(),page:e.page+1});
+      let page=refresh?1:e.page+1;
+      const params=new URLSearchParams({...e.params,...flags(),page});
       if(retry)params.set('retry','1');
       const read=()=>request('explore?'+params,undefined,false,controller.signal);
       let data,first;
@@ -152,8 +174,19 @@ const discovery=(()=>{
         data=await read();
       }
       if(controller.signal.aborted||!owner||leaving)return false;
+      const remotePage=['detail','chart','category','link'].includes(e.params.op);
+      if(refresh){
+        params.delete('retry');
+        while(page<e.page&&data.more){
+          params.set('page',++page);
+          const next=await read();
+          if(controller.signal.aborted||!owner||leaving)return false;
+          data=merge(data,next,remotePage);
+        }
+      }
       processing=true;
-      remember(data);e.result=merge(e.result,data,['detail','chart','category','link'].includes(e.params.op));e.page++;
+      remember(data);e.result=merge(refresh?null:e.result,data,remotePage);e.page=page;
+      if(refresh)reconcileChoices(e);
       if(e.item&&e.params.op!=='category'){
         const covers=e.result.tracks.filter(t=>t.cover&&t.cover!=='/art/radio.webp').slice(0,3);
         if(covers.length)knownCovers.set(artKey(e.item),covers);
@@ -163,6 +196,7 @@ const discovery=(()=>{
       return true;
     }catch(error){
       if(!controller.signal.aborted){
+        e.refreshFailed=!!refresh;
         e.expired=error.status===404&&!!e.item;
         const issue=processing?{kind:'render',message:'歌单数据无法显示，请重试'}:error;
         e.error=(issue.message||'暂时无法加载，请稍后重试')+(issue.ref?' · '+issue.ref:'');
@@ -544,8 +578,9 @@ const discovery=(()=>{
       // A slow page may arrive after the user has moved back to a song.
       const row=$('content').querySelector('.browseRows [data-track="'+CSS.escape(track)+'"]');
       const action=focused.dataset.do;
-      const target=action&&row?.querySelector('[data-do="'+CSS.escape(action)+'"]');
-      (target||row?.querySelector(e?.selecting?'[data-track-select]':'.rowPlay'))?.focus({preventScroll:true});
+      const selector=focused.hasAttribute('data-source-mode')?'.sourceChip':
+        action?'[data-do="'+CSS.escape(action)+'"]':e?.selecting?'[data-track-select]':'.rowPlay';
+      row?.querySelector(selector)?.focus({preventScroll:true});
     }
     if(e?.selecting||e?.batch)for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],[data-discovery-filter],.browseFilter'))b.disabled=true;
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
@@ -616,8 +651,7 @@ const discovery=(()=>{
     if(act==='retry'){
       const slot=arg?home?.[arg]:e;
       if(!slot||slot.pending)return;
-      if(!slot.error){slot.result=null;slot.page=0;slot.selected.clear();slot.choices.clear()}
-      slot.error='';load(slot,true);render();return;
+      load(slot,true);render();return;
     }
     if(!e)return;
     switch(act){

@@ -84,7 +84,7 @@ async function review(width,height,storageState,extra=false){
   };
   const settle=async()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const act=(process.env.CASES||'').split(',').filter(Boolean);
-  const run=key=>act.length?act.includes(key):extra===['intro','artwork','badges','pages','scope'].includes(key);
+  const run=key=>act.length?act.includes(key):extra===['intro','artwork','badges','pages','scope','retry'].includes(key);
   let misses=0;
   if(run('artwork')&&!shotsOnly){
     await page.route('**/api/explore-cover/missing',route=>{misses++;return route.fulfill({status:404,body:'missing'})});
@@ -541,6 +541,57 @@ async function review(width,height,storageState,extra=false){
       assert(await first.isChecked());
       assert(await first.evaluate(node=>node===document.activeElement),'do not steal focus after a later selection');
       await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',delayed);
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+    }
+    if(run('retry')&&!shotsOnly){
+      step='retry a partial search while selecting';
+      let attempts=0;
+      const pending=Promise.withResolvers(),release=Promise.withResolvers();
+      const expanding=Promise.withResolvers(),showPage=Promise.withResolvers();
+      const retry=async route=>{
+        const p=new URL(route.request().url()).searchParams;
+        if(p.get('op')!=='search')return route.fallback();
+        const data=explore(p);
+        if(p.get('page')==='2'){
+          expanding.resolve();await showPage.promise;
+          data.more=false;data.tracks=[{...tracks[7],id:'s-extra'}];
+        }
+        if(p.get('retry')==='1'&&++attempts===1){
+          pending.resolve();await release.promise;
+          return route.fulfill({status:502,headers:{'X-Music-Ref':'abcdef340001'},json:{error:'暂时无法连接'}});
+        }
+        if(attempts>=2){
+          data.warnings=[];
+          if(p.get('page')==='1'){
+            const row=data.tracks[0];
+            data.tracks[0]={...row.variants[1],variants:[...row.variants].reverse()};
+          }
+        }
+        await route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',retry);
+      await page.fill('#query','夜色信笺');await page.press('#query','Enter');
+      const list=page.locator('.browseRows .track');
+      await list.nth(54).waitFor();await page.locator('[data-do="browse:more"]').press('Enter');
+      await expanding.promise;
+      const chip=list.first().locator('.sourceChip');
+      try{await chip.focus()}finally{showPage.resolve()}
+      await list.nth(55).waitFor();
+      assert(await chip.evaluate(node=>node===document.activeElement),'keep the source button focused instead of the play action');
+      await click('[data-do="browse:select"]');
+      const checks=page.locator('[data-track-select]');
+      const selected=()=>page.locator('[data-track-select]:checked').evaluateAll(nodes=>nodes.map(x=>x.dataset.trackSelect));
+      await checks.first().check();await checks.nth(55).check();
+      const expected=['s-search0','s-extra'];
+      await click('[data-do="browse:retry"]');await pending.promise;
+      try{assert.equal(await list.count(),56);assert.deepEqual(await selected(),expected)}finally{release.resolve()}
+      await page.getByText(/abcdef340001/).first().waitFor();
+      assert.equal(await list.count(),56);assert.deepEqual(await selected(),expected);
+      await click('[data-do="browse:retry"]');
+      await page.locator('.browseWarning').waitFor({state:'hidden'});
+      assert.deepEqual(await selected(),expected,'preserve the selected recording even when the primary changes');
+      assert.equal(await list.count(),56);
+      await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',retry);
       await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
     if(run('scope')&&!shotsOnly){

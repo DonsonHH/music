@@ -253,6 +253,23 @@ const scenarios={
   },
   async visitorStorage({page,click,go,audio}){
     await go('library');
+    // Measure the visible notice on the page clock. On Windows WebKit a
+    // protocol round trip can outlast the entire lifetime of the notice.
+    const watchNotice=async (event,text)=>page.evaluate(({event,text})=>{
+      const notice=document.querySelector('#notice');
+      window.noticeTime=Promise.resolve(Infinity);
+      document.addEventListener(event,()=>{
+        window.noticeTime=new Promise(resolve=>{
+          const start=performance.now();
+          const observer=new MutationObserver(()=>{
+            if(notice.hidden||!notice.textContent.includes(text)||!notice.getClientRects().length)return;
+            observer.disconnect();clearTimeout(timer);resolve(performance.now()-start);
+          });
+          const timer=setTimeout(()=>{observer.disconnect();resolve(Infinity)},1800);
+          observer.observe(notice,{attributes:true,subtree:true,childList:true});
+        });
+      },{once:true,capture:true});
+    },{event,text});
     await page.evaluate(()=>{
       const set=Storage.prototype.setItem;
       window.blockGuestSave=true;
@@ -261,8 +278,9 @@ const scenarios={
         return set.call(this,key,value);
       };
     });
+    await watchNotice('click','浏览器无法保存');
     await click('main [data-do="like:coast"]');
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('保存'),null,{timeout:1800});
+    assert(await page.evaluate(()=>window.noticeTime)<1800,'show a visible warning when saving a like fails');
     assert.equal(await page.locator('main [data-do="like:coast"]').getAttribute('aria-label'),'喜欢');
     await click('main [data-do="more:coast"]');await click('dialog [data-do="addTo:coast"]');
     await click('dialog [data-do="create:coast"]');
@@ -284,8 +302,9 @@ const scenarios={
     await click('#addSongs [type=submit]');await page.locator('dialog').waitFor({state:'hidden'});
     assert.deepEqual((await stored())[0].ids,['coast','morning']);
     await page.evaluate(()=>{localStorage.setItem('dm.history','["coast"]');window.blockGuestSave=true});
+    await watchNotice('playing','仅在本页');
     await audio.evaluate(a=>a.dispatchEvent(new Event('playing')));
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('仅在本页'),null,{timeout:1800});
+    assert(await page.evaluate(()=>window.noticeTime)<1800,'show a visible warning when saving history fails');
     await go('history');await click('[data-do=clearHistory]');await click('dialog [data-do=confirmClear]');
     await page.locator('dialog [role=alert]').waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('dm.history')),'["coast"]');
@@ -578,7 +597,7 @@ try{
         await test({page,width,height,click,go,audio,shot});
         assert.deepEqual(errors,[]);console.log(engine,width,name,'passed');
       }catch(e){
-        failures.push([name,width]);console.error(engine,width,name,e.message.slice(0,480),errors);await shot(name+'-failed').catch(()=>{});
+        failures.push([name,width]);console.error(engine,width,name,e.stack?.slice(0,600)||e.message,errors);await shot(name+'-failed').catch(()=>{});
       }finally{await page.close()}
     }
   }

@@ -403,6 +403,46 @@ test('a partial page retry preserves working providers and asks only the failed 
     assert.equal(calls.length,2*total+1);assert(expired.warnings.length);
   }
 });
+test('recovered pages that are empty or too large cannot expose the preceding partial cache',async()=>{
+  for(const size of [0,1881]){
+    let recovered=false;
+    const f=fixture((_,p)=>{
+      const source=p.get('sources');
+      if(source==='qq'&&!recovered)return song('qq','999','Ocean')+'<div class="error-msg">busy</div>';
+      if(!size)return '没有找到';
+      const count=source==='qq'?401:['netease','kugou','migu','kuwo'].includes(source)?370:0;
+      return Array.from({length:count},(_,i)=>song(source,String(4000+i),'Ocean')).join('')||'没有找到';
+    });
+    const params={op:'search',source:'all',q:'Ocean',merge:0};
+    assert.equal((await f.explore(params)).warnings.length,1);
+    recovered=true;assert.deepEqual((await f.explore({...params,retry:1})).warnings,[]);
+    const next=await f.explore({...params,page:size?2:1});
+    assert.deepEqual(next.warnings,[]);
+    assert(size?next.tracks.some(t=>t.source==='qq'):!next.tracks.length);
+  }
+});
+test('a late partial retry cannot replace a result another window just recovered',async()=>{
+  let attempts=0;
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const f=fixture(async(_,p)=>{
+    const source=p.get('sources');
+    if(source==='qq'){
+      attempts++;
+      if(attempts===2){started.resolve();await release.promise}
+      if(attempts<=1)return '<div class="error-msg">busy</div>';
+      return song('qq','82','Sky');
+    }
+    return source==='kuwo'?song(source,'46','Ocean'):'没有找到';
+  });
+  const params={op:'search',q:'Ocean',merge:0};
+  assert((await f.explore(params)).warnings.length);
+  const slow=f.explore({...params,retry:1});await started.promise;
+  try{assert.deepEqual((await f.explore({...params,retry:1})).warnings,[])}
+  finally{release.reject(Error('old provider error'))}
+  await slow;
+  const latest=await f.explore(params);
+  assert.deepEqual(latest.warnings,[]);assert.equal(latest.tracks.length,2);
+});
 test('a retry of a partial search really asks affected providers again',async()=>{
   let attempts=0;
   const f=fixture(()=>song('qq','64','Sea')+(++attempts===1?'<div class="error-msg">QQ音乐 超时</div>':''));

@@ -303,8 +303,10 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
   }
   function save(key,found){
     const size=found.tracks.length+found.items.length;
-    if(!size||size>1800)return;
     if(cache.has(key)){weight-=cache.get(key).weight;cache.delete(key)}
+    // A fresh page can be empty or too large for this cache. In either case
+    // its predecessor must not reappear on the next navigation.
+    if(!size||size>1800)return;
     while(cache.size>=12||weight+size>1800){
       const oldest=cache.keys().next().value;
       weight-=cache.get(oldest).weight;cache.delete(oldest);
@@ -361,11 +363,17 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     const key=JSON.stringify([op,request.path,sources,request.args,remotePage?page:1]);
     let found=cache.get(key);
     if(params.get('retry')==='1'||!found||found.expires<Date.now()){
+      const original=found;
       const retry=found?.expires>Date.now()&&sources.length>1&&found.diagnostics?.failedSources?.length&&
         ['search','match','categories','charts','recommend'].includes(op);
       found=op==='mine'?await personalPage(key,client,request,signal):
         await load(client,request,signal,merge?readBindings:null,retry?found:undefined);
-      check();save(key,found);
+      check();
+      // Another window may already have recovered this exact query. A
+      // slower failure cannot put the earlier warning back in the cache.
+      const latest=cache.get(key);
+      if(latest===original||latest?.diagnostics?.failedSources?.length>(found.diagnostics?.failedSources?.length||0))
+        save(key,found);
     }else{
       if(trace)Object.assign(trace,found.diagnostics,{cached:true});
       if(merge){
