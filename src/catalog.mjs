@@ -180,7 +180,7 @@ function interleave(rows,sources){
   return mixed;
 }
 
-async function load(client,request,signal,readBindings){
+async function load(client,request,signal,readBindings,previous){
   const {op,args,path,sources,page,remotePage}=request;
   // Upstream waits for all providers within a request. Isolate each one,
   // keeping a single deadline for the whole page, including queued work.
@@ -190,6 +190,12 @@ async function load(client,request,signal,readBindings){
   const timeout=soloQQ?40000:sources.length>1&&op!=='mine'?(path==='search'?4200:6500):15000;
   const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
   async function fetchSource(source){
+    // Keep successful providers on explicit retry of a partial aggregate.
+    // Preserve the old deadline and always re-evaluate the user's bindings.
+    if(previous&&!previous.diagnostics.failedSources.includes(source)){
+      return {tracks:previous.tracks.filter(t=>t.source===source),
+        items:previous.items.filter(t=>t.source===source),warnings:[]};
+    }
     limited.throwIfAborted();
     const params=new URLSearchParams(args);
     params.set('page',String(remotePage?page:1));
@@ -248,7 +254,7 @@ async function load(client,request,signal,readBindings){
   const items=[...new Map(data.flatMap(d=>d.items).map(t=>[[t.source,t.type,t.remoteId||t.title].join('\n'),t])).values()];
   if(op==='charts')items.sort((a,b)=>Number(/热歌榜|热门单曲/.test(b.title))-Number(/热歌榜|热门单曲/.test(a.title)));
   return {tracks:interleave(tracks,sources),items:interleave(items,sources),warnings:[...new Set(notes)],title:data[0].title||request.title,pages:data[0].pages,
-    expires:Date.now()+(op==='mine'?30000:90000),diagnostics};
+    expires:previous?.expires??Date.now()+(op==='mine'?30000:90000),diagnostics};
 }
 
 export function createCatalog({getClient,remember,info,lookup,getBindings=async()=>new Map()}){
@@ -355,8 +361,10 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     const key=JSON.stringify([op,request.path,sources,request.args,remotePage?page:1]);
     let found=cache.get(key);
     if(params.get('retry')==='1'||!found||found.expires<Date.now()){
+      const retry=found?.expires>Date.now()&&sources.length>1&&found.diagnostics?.failedSources?.length&&
+        ['search','match','categories','charts','recommend'].includes(op);
       found=op==='mine'?await personalPage(key,client,request,signal):
-        await load(client,request,signal,merge?readBindings:null);
+        await load(client,request,signal,merge?readBindings:null,retry?found:undefined);
       check();save(key,found);
     }else{
       if(trace)Object.assign(trace,found.diagnostics,{cached:true});

@@ -374,6 +374,35 @@ test('an upstream error page cannot finish an incomplete multi-page collection',
   assert.equal(page.more,true);
   await assert.rejects(f.explore({op:'detail',id:playlist.id,page:2}),{status:502});
 });
+test('a partial page retry preserves working providers and asks only the failed ones until expiry',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1700000000000});
+  for(const op of ['search','categories','recommend','charts']){
+    const calls=[];let recovered=false;
+    const f=fixture((_path,p)=>{
+      const source=p.get('sources');calls.push(source);
+      if(!recovered&&source==='qq')throw Error('busy');
+      if(recovered&&source!=='qq')throw Error('do not discard a successful source');
+      if(op==='search')return song(source,'94',source);
+      if(op==='categories')return '<a class="category-chip" href="/music/category_playlists?source='+source+'&amp;category_name=Pop&amp;category_id=13"></a>';
+      if(op==='charts')return '<a class="toplist-card" href="/music/toplist_songs?source='+source+'&amp;toplist_name=Top&amp;toplist_id=94"></a>';
+      return item(source,'94');
+    });
+    const params={op,source:'all',q:'Ocean',merge:0};
+    const previous=await f.explore(params);
+    assert.equal(previous.warnings.length,1,op);
+    const rows=r=>op==='search'?r.tracks:r.items;
+    assert(rows(previous).length>0,op);
+    const total=calls.length;
+    recovered=true;
+    const retry=await f.explore({...params,retry:1});
+    assert.deepEqual(calls.slice(total),['qq'],op);
+    assert.deepEqual(retry.warnings,[]);
+    assert.deepEqual(new Set(rows(retry).map(x=>x.source)),new Set([...rows(previous).map(x=>x.source),'qq']),op);
+    t.mock.timers.tick(91000);
+    const expired=await f.explore({...params,retry:1});
+    assert.equal(calls.length,2*total+1);assert(expired.warnings.length);
+  }
+});
 test('a retry of a partial search really asks affected providers again',async()=>{
   let attempts=0;
   const f=fixture(()=>song('qq','64','Sea')+(++attempts===1?'<div class="error-msg">QQ音乐 超时</div>':''));
