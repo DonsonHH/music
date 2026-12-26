@@ -271,11 +271,11 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 .selecting .browseActions .pill:not(.primary){background:var(--frost);box-shadow:var(--tile-rim)}
 .browseRows.choosing .track{scroll-margin-top:124px;border-radius:var(--r-md);padding-inline:9px}
 .browseRows.choosing .track:has(input:checked){background:var(--frost),var(--chip);box-shadow:var(--edgeLight),var(--tile-rim)}
-.browseRows.choosing input[data-track-select]{appearance:none;width:22px;height:22px;position:relative;
+.browseRows.choosing input[data-track-select],.browseChecks input[type=checkbox]{appearance:none;width:22px;height:22px;position:relative;
   box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--muted) 54%,transparent),var(--rim);
   background:var(--well);border-radius:50%;display:grid;place-items:center}
-.browseRows.choosing input[data-track-select]:checked{background:var(--tint);box-shadow:var(--edgeLight)}
-.browseRows.choosing input[data-track-select]:checked:after{
+.browseRows.choosing input[data-track-select]:checked,.browseChecks input[type=checkbox]:checked{background:var(--tint);box-shadow:var(--edgeLight)}
+.browseRows.choosing input[data-track-select]:checked:after,.browseChecks input[type=checkbox]:checked:after{
   content:"";width:9px;height:5px;transform:translateY(-1px) rotate(-45deg);border-left:2px solid var(--tintInk);border-bottom:2px solid var(--tintInk)}
 .browseRows.choosing .track>.ic,.browseRows.choosing .sourceChip{display:none}
 .browseRows.choosing .rowPlay{border-radius:var(--r-sm)}
@@ -308,7 +308,7 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   #queue,#modal[data-panel],.discovery .browseBatch.selecting{background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 @media(forced-colors:active){
-  .browseRows.choosing input[data-track-select]{appearance:auto}
+  .browseRows.choosing input[data-track-select],.browseChecks input[type=checkbox]{appearance:auto}
   .browseRows.choosing input:checked:after{display:none}
 }
 /* Protect type even on software compositors which report support for

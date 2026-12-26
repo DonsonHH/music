@@ -65,15 +65,17 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 匿名首页可以在不可共享缓存的 HTML 中携带当次公开精选。若浏览器带有登录态、从其他站点进入或公开列表过大，先请求本站曲库接口，私人数据始终不进入 HTML。支持的新版登录客户端会随登录成功响应取得自己的曲库，旧版仍能按原方式读取。不得对网页或 API 设置全站缓存规则。
 
-仅公开资源白名单中的插画、图标、`app.css`、`app.js` 和 `lens.js` 使用 `/v/<内容摘要>/…`。脚本和样式以解压后的 SHA-256 命名并带 SRI，图片沿用前 20 位十六进制摘要。只有匹配完整路径并成功返回的 GET 和 HEAD 才声明 7 天共享缓存。旧路径、错误和带额外查询参数的请求都不共享缓存。反向代理应保留路径和编码协商，勿重写脚本、样式字节或启用自动注入。
+仅公开资源白名单中的插画、图标、`app.css`、`app.js`、`lens.js` 和 `optics.js` 使用 `/v/<内容摘要>/…`。脚本和样式以解压后的 SHA-256 命名并带 SRI，图片沿用前 20 位十六进制摘要。只有匹配完整路径并成功返回的 GET 和 HEAD 才声明 7 天共享缓存。旧路径、错误和带额外查询参数的请求都不共享缓存。反向代理应保留路径和编码协商，勿重写脚本、样式字节或启用自动注入。
 
 首屏 CSS 和模块脚本在页面头部并行加载。光学脚本独立按需加载。登录预取只允许固定的同源接口，页面 CSP 仅为这段预取代码声明内联脚本摘要。访客的公开引导和预载按压缩后的实际字节数控制。超过 3 KiB 时先去掉卡片预载，仍超限则改由曲库接口读取完整列表。
 
-若上一版已采用外置脚本，先核实旧发布包来源并验证其清单，再用 `python deploy/pack.py --minify --previous-release /path/to/extracted-release` 保留上一版的三份静态资源。构建时只从清单核验过的 `src/client.min.json` 读取该版公开内容。发布时仍要核对新旧 URL 可访问，尤其要在切换前打开网页、切换后首次使用光学控件。对提前回滚的场景也应预先准备保留新版资源的回滚包。旧网页直接内联客户端时无需此选项。
+若上一版已采用外置脚本，先核实旧发布包来源并验证其清单，再用 `python deploy/pack.py --minify --previous-release /path/to/extracted-release` 保留上一版静态资源。构建时只从清单核验过的 `src/client.min.json` 和该版附带的 `public/optics.js` 读取对应内容。发布时仍要核对新旧 URL 可访问，尤其要在切换前打开网页、切换后首次使用光学控件。对提前回滚的场景也应预先准备保留新版资源的回滚包。旧网页直接内联客户端时无需此选项。
 
 使用 PowerShell 7 和支持 libwebp、libaom-av1 的 FFmpeg 执行 `./scripts/encode-delivery.ps1` 可从原画重建公开交付尺寸。访客首页在应用脚本到达前通过 `picture` 选择卡片和首张横幅。卡片有 128、168 和 336 像素三种 AVIF，不支持 AVIF 或资源损坏时使用 WebP。沉浸播放器和高清屏保留大图。上游封面仅在当前浏览器页面短期复用，私有请求禁止共享缓存。
 
-光学脚本使用同源带摘要的独立路径。空闲时可预取脚本，第一次操作需要光影的控件才初始化画布，支持时在 Worker 内绘制。空闲时停止绘制。它只使用控件的形状、局部底色和刻度，不截取网页、歌词和封面。无 WebGL2、开启减少动态效果、减少透明度、强制色彩或关闭动态光影时使用基础样式。不要在代理层重写脚本内容或移除 SRI。
+滑杆光影由 `lens.js` 绘制。指针接触玻璃控件后，页面才请求带 SRI 的同源 `optics.js`。原生操作不等渲染器。光学层在工作线程预热用到的着色器，最多保留 12 个装饰节点。原生滑杆的局部光影独立限为 6 个对象。支持的浏览器会在本机短暂绘制背景和登录过渡，跳过授权表单、二维码、歌词、账号表和故障表，不保存、上传截图或请求第三方脚本。无硬件支持、驱动准备失败、启用减少动态效果或强制色彩时保留基础控件。
+
+仓库已包含生成的光学脚本，无需在服务器上安装 React。更新前请查看 [上游来源和校验值](../vendor/liquid-glass/source.json)。开发机安装定义的依赖后运行 `node deploy/build-glass.mjs`，随后加 `--check` 验证产物。构建时关闭本站不需要的两组通用着色器预编译，并在背景复制入口排除敏感区域及内联 SVG。保留上游光学公式、来源文件及许可，不放宽页面安全策略。
 
 ## 测试
 
@@ -107,6 +109,10 @@ node test/interaction-browser.mjs
 node test/lens-browser.mjs
 node test/journeys-browser.mjs
 node test/glass-browser.mjs
+node test/material-browser.mjs
+node test/lyrics-browser.mjs
+node test/admin-glass-browser.mjs
+node deploy/build-glass.mjs --check
 ```
 
 浏览器检查使用临时站点目录、测试账号和示例文件，登录、导入、实际文件比对和桌面管理的联调由 members-browser.mjs 通过独立模拟音源完成。可用 `ENGINE=webkit` 切换引擎，先安装对应浏览器。`LIVE=1` 会查询真实曲目，`TEST_QR=1` 会请求平台二维码，不会自动确认登录。网络和平台结果会发生变化。

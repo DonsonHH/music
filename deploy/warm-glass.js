@@ -12,11 +12,7 @@ async function warm(){
     if(!ext)return false;
     const start=performance.now();
     try{
-      // Also cover the engine's two catch-all programs. If they're cold
-      // a new canvas after a route change may wait for a driver-wide lock.
-      const flat='#define BEND\n#define PASS\n#define DROPS\n#define BLOB\n#define NEAR\n#define LIT\n';
-      for(const features of ['#define FACE\n#define LIT\n','#define FACE\n','#define LIT\n',
-        '#define FACE\n#define TAB\n#define FRAME\n'+flat,flat]){
+      for(const features of ['#define FACE\n#define LIT\n','#define FACE\n','#define LIT\n']){
         const program=gl.createProgram();
         for(const [type,src] of [[gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,FRAGMENT.replace('\n','\n'+features)]]){
           const shader=gl.createShader(type);
@@ -24,13 +20,13 @@ async function warm(){
         }
         gl.bindAttribLocation(program,0,'a');gl.linkProgram(program);gl.flush();
         while(!gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR)){
-          if(gl.isContextLost()||performance.now()-start>(reuse?950:35000))return false;
+          if(gl.isContextLost()||performance.now()-start>(reuse?640:11000))return false;
           await new Promise(done=>setTimeout(done,32));
         }
         if(!gl.getProgramParameter(program,gl.LINK_STATUS))return false;
         gl.deleteProgram(program);
       }
-      return !reuse||performance.now()-start<1000;
+      return !reuse||performance.now()-start<660;
     }finally{gl.getExtension('WEBGL_lose_context')?.loseContext()}
   };
   return await test(false)&&await test(true);

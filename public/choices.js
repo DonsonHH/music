@@ -23,6 +23,7 @@ function closeChoice(focus=false,immediate=false){
   if(!openChoice)return;
   const {anchor,panel,watch}=openChoice;openChoice=null;watch.disconnect();
   anchor.setAttribute('aria-expanded','false');
+  delete anchor.dataset.opens;
   anchor.removeAttribute('aria-activedescendant');anchor.removeAttribute('aria-controls');
   panel.removeAttribute('id');
   setSurface(panel,false,()=>panel.remove(),immediate);
@@ -58,7 +59,10 @@ function placeChoice(){
   const local=inDialog&&!panel.showPopover?inDialog.getBoundingClientRect():null;
   panel.style.left=(x-(local?.left||0))+'px';
   panel.style.top=(y-(local?.top||0))+'px';
-  panel.style.transformOrigin=clamp(r.left+r.width/2-x,10,panel.offsetWidth-10)+'px '+(upward?'bottom':'top');
+  panel.dataset.side=upward?'above':'below';
+  const origin=clamp(r.left+r.width/2-x,16,panel.offsetWidth-16);
+  panel.style.transformOrigin=origin+'px '+(upward?'bottom':'top');
+  anchor.dataset.opens=panel.dataset.side;
 }
 function commitChoice(index){
   const {anchor,panel}=openChoice;

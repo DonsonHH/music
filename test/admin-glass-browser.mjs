@@ -53,12 +53,26 @@ async function audit(width){
   };
   const heightOf=control=>control.evaluate(el=>el.offsetHeight);
   const gap=controls=>controls.evaluateAll(els=>els[1].getBoundingClientRect().left-els[0].getBoundingClientRect().right);
-  const fits=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&
-    [...document.querySelectorAll('main,.switches,.right,.actions,.table,dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+2)),'no horizontal page, table or toolbar overflow');
+  const fits=async()=>assert.deepEqual(await page.evaluate(()=>[
+    ...document.querySelectorAll('html,main,.switches,.right,.actions,.table,dialog[open]')
+  ].flatMap(el=>{
+    const overflow=el.scrollWidth-(el===document.documentElement?innerWidth:el.clientWidth);
+    if(overflow<=(el===document.documentElement?1:2))return [];
+    const right=el.getBoundingClientRect().right;
+    return [[el.tagName,el.className,overflow,[...el.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>right+2).map(n=>n.tagName).slice(0,10)]];
+  })),[],'no horizontal page, table or toolbar overflow');
   try{
     const response=await page.goto(desk.url,{waitUntil:'commit'});
     assert(response.ok());assert.equal(response.headers()['cache-control'],'private, no-store');
     assert(response.headers()['content-security-policy'].includes("script-src 'sha256-"));
+    assert(!/script-src [^;]*(?:'unsafe-|'self'|https?:)/.test(response.headers()['content-security-policy']));
+    assert(response.headers()['content-security-policy'].includes("worker-src 'self'"));
+    const worker=new URL('optics.js',page.url()).href;
+    assert.equal((await fetch(worker)).status,403,'the rendering worker shares the local session boundary');
+    const asset=await page.request.get(worker);
+    assert.equal(asset.status(),200);assert.equal(asset.headers()['cache-control'],'private, no-store');
+    assert.equal((await page.request.get(worker+'?stale')).status(),403);
+    await page.waitForFunction(()=>typeof window.dmGlass?.show==='function');
     await by('rows').locator('tr').nth(2).waitFor();await page.evaluate(()=>document.fonts.ready);
     await shot('dark');
     const measured=await Promise.all(['refresh','close','search','add','open','allow'].map(id=>heightOf(by(id))));

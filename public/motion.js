@@ -71,9 +71,10 @@ function surfaceScale(el,open){
   if(!canAnimate()||el.classList.contains('filterTray')||el.classList.contains('dismissing')){
     el.style.removeProperty('scale');surfaceSprings.delete(el);return;
   }
-  const from=prior?.value??(open ? .955 : 1);
-  const spring=springMotion(from,open?1:.965,v=>{el.style.scale=String(v)},{
-    omega:open?15:24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
+  const picker=el.matches('.glassOptions,#qualityMenu,#sourcePicker');
+  const from=prior?.value??(open ? (picker ? .86 : .955) : 1);
+  const spring=springMotion(from,open?1:picker ? .88 : .965,v=>{el.style.scale=String(v)},{
+    omega:open?(picker?23:15):24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
     done:()=>{el.style.removeProperty('scale');surfaceSprings.delete(el)}
   });
   surfaceSprings.set(el,spring);
@@ -88,7 +89,14 @@ function setSurface(el,open,onClosed,immediate=false){
     pending?.cancel();
     el.inert=false;
     el.classList.toggle('instant',fast||!canAnimate());
-    if(el===modal){if(!el.open)el.showModal()}
+    if(el===modal){
+      if(!el.open){
+        el.showModal();
+        // Some engines auto-focus the close button before the form field.
+        // The entry animation must not leave an unsolicited tooltip over it.
+        closeHint();
+      }
+    }
     else el.hidden=false;
     if(enter&&!immediate)surfaceScale(el,true);
     return;
@@ -181,9 +189,11 @@ const selectionMotions=new Map();
 // adjacent choices. Commit once on release and leave vertical swipes alone.
 let segmentDrag,segmentOrigin;
 document.addEventListener('pointerdown',event=>{
-  const first=event.target.closest('button[aria-pressed=true]');
-  const bar=first?.closest('.prefTabs,.browseTabs,#browsePicker');
-  if(!bar||event.button||!event.isPrimary||first.disabled)return;
+  const pressed=event.target.closest('button[aria-checked]');
+  const bar=pressed?.closest('.prefTabs,.browseTabs,#browsePicker');
+  if(!bar||event.button||!event.isPrimary||pressed.disabled)return;
+  const first=bar.querySelector('button[aria-checked=true]');
+  if(!first)return;
   const items=[...bar.querySelectorAll('button')].map(el=>({el,box:el.getBoundingClientRect()}));
   segmentDrag={bar,first,items,id:event.pointerId,x:event.clientX,y:event.clientY};
   if(event.pointerType==='touch')bar.addEventListener('touchmove',holdSegment,{passive:false});

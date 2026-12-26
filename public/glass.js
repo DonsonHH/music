@@ -4,14 +4,14 @@ const glassControls=(()=>{
   const group='#arrows,#account,#controls,.browseActions,.queueModes,.prefTabs,.browseTabs,#browsePicker,.pager';
   const field='#search,.insetSearch,.fieldGlass';
   const panel=group+','+field;
-  const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button';
+  const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
   const ignore='#verses,.queueRows,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
   let wanted,loading=false,failed=false;
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){
     if(!(node instanceof Element))return;
     const el=node.closest(panel+','+separate);
-    if(!el||el.matches(':disabled,[aria-disabled=true]')||el.closest(ignore))return;
+    if(!el||node.closest(':disabled,[aria-disabled=true]')||el.closest(ignore))return;
     const parent=el.closest(panel);
     return parent||el;
   }
@@ -40,12 +40,32 @@ const glassControls=(()=>{
     };
     document.head.append(script);
   }
-  for(const type of ['pointerover','pointerdown','focusin'])document.addEventListener(type,intent,{capture:true,passive:true});
+  for(const type of ['pointerover','pointerdown'])document.addEventListener(type,intent,{capture:true,passive:true});
   function clear(){
     wanted=null;window.dmGlass?.clear();
   }
   window.addEventListener('dm:lens-unavailable',clear);
-  return {clear,host};
+  // Only turn the whole page on a successful account transition. A blocked
+  // driver, interrupted transition or hidden tab cannot stall a login.
+  function enter(change){
+    if(!allow()||keyboardSurface||!window.dmGlass?.turn||!document.startViewTransition)return change();
+    return new Promise((resolve,reject)=>{
+      let task,deadline;
+      function commit(){
+        if(!task){
+          clearTimeout(deadline);document.removeEventListener('visibilitychange',commit);
+          task=Promise.resolve().then(change);
+          task.then(resolve,reject);
+        }
+        return task.catch(()=>{});
+      }
+      const anchor=document.querySelector('#account .profile');
+      deadline=setTimeout(commit,540);
+      document.addEventListener('visibilitychange',commit,{once:true});
+      try{if(!window.dmGlass.turn(anchor,commit,'right'))commit()}catch{commit()}
+    });
+  }
+  return {clear,host,enter};
 })();
 
 // A native range and a native checkbox keep their keyboard and AT contracts.
@@ -71,6 +91,7 @@ document.addEventListener('pointermove',event=>{
   const travel=Math.max(1,input.clientWidth-input.clientHeight);
   state.ratio=Math.max(0,Math.min(1,from+dx/travel));
   const drop=input.nextElementSibling;
+  switches.get(input)?.move.place(state.ratio);
   drop.style.setProperty('--drop-position',state.ratio*travel+'px');
   input.parentNode.classList.add('sliding');
 },true);
@@ -109,12 +130,12 @@ function barEntries(bar){
 }
 function tabStop(bar,target){
   const entries=barEntries(bar);
-  const next=entries.find(el=>el===target)||entries.find(el=>el.getAttribute('aria-pressed')==='true'&&bar.matches(segmentRail))||
+  const next=entries.find(el=>el===target)||entries.find(el=>el.getAttribute('aria-checked')==='true'&&bar.matches(segmentRail))||
     entries.find(el=>el.tabIndex===0&&el.hasAttribute('tabindex'))||entries.find(el=>el.matches('.mainPlay'))||entries[0];
   for(const b of bar.querySelectorAll(':scope > button')){
     if(b.tabIndex!==(b===next?0:-1))b.tabIndex=b===next?0:-1;
   }
-  if(!bar.getAttribute('role'))bar.setAttribute('role',bar.matches(segmentRail)?'group':'toolbar');
+  if(!bar.getAttribute('role'))bar.setAttribute('role',bar.matches(segmentRail)?'radiogroup':'toolbar');
   if(!bar.getAttribute('aria-label'))bar.setAttribute('aria-label',barLabels[bar.id]||
     (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':'队列操作'));
 }
@@ -137,7 +158,7 @@ function watchBars(records){
   }
   for(const bar of dirty)if(bar.isConnected)tabStop(bar);
 }
-new MutationObserver(watchBars).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','disabled']});
+new MutationObserver(watchBars).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-checked','disabled']});
 window.addEventListener('resize',updateBars);
 document.addEventListener('focusin',e=>{
   const group=e.target.parentElement;
@@ -145,12 +166,13 @@ document.addEventListener('focusin',e=>{
 });
 document.addEventListener('keydown',e=>{
   const bar=e.target.parentElement;
+  const vertical=bar?.matches(segmentRail)&&['ArrowUp','ArrowDown'].includes(e.key);
   if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||!bar?.matches(nativeBars+','+segmentRail)||
-     !['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+     !vertical&&!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
   const list=barEntries(bar),index=list.indexOf(e.target);
   if(index<0)return;
   e.preventDefault();e.stopPropagation();
-  const to=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(e.key==='ArrowRight'?1:-1)+list.length)%list.length;
+  const to=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+list.length)%list.length;
   const next=list[to];tabStop(bar,next);next.focus({preventScroll:true});
   if(bar.matches(segmentRail)&&next!==e.target)next.click();
 },true);
@@ -161,7 +183,9 @@ function prepareField(input){
   if(!input.matches('dialog label input:not([type=file],[type=hidden],[type=range],[type=checkbox],[type=radio])'))return;
   let wrap=input.closest('.fieldGlass');
   if(!wrap){
-    const label=input.labels?.[0],caption=(label?.firstChild?.textContent||input.placeholder||'内容').trim();
+    const label=input.closest('label');
+    const caption=(input.getAttribute('aria-label')||label.firstChild?.textContent||input.placeholder||'内容').trim();
+    const focused=document.activeElement===input;
     wrap=document.createElement('span');wrap.className='fieldGlass';
     wrap.setAttribute('data-glass-skip','');
     const clear=document.createElement('button');
@@ -173,7 +197,10 @@ function prepareField(input){
       if(input.disabled||input.readOnly)return;
       input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});
     });
-    input.before(wrap);wrap.append(input,clear);
+    // Siblings, never two labelable controls inside one <label>. The
+    // original label, field, validation and autofill remain associated.
+    label.before(wrap);wrap.append(label,clear);
+    if(focused)input.focus({preventScroll:true});
   }
   const visible=!!input.value&&!input.disabled&&!input.readOnly;
   wrap.classList.toggle('filled',visible);wrap.querySelector('.fieldClear').inert=!visible;

@@ -40,6 +40,15 @@ function entrypoints(html){
   ['lens.js',attr(script,'data-lens-src'),attr(script,'data-lens-integrity')]
  ];
 }
+async function staticResources(html,request){
+ const assets=entrypoints(html);
+ const script=await (await request(assets[0][1])).text();
+ const path=script.match(/\/v\/[0-9a-f]{64}\/optics\.js/)?.[0];
+ assert(path&&!html.includes(path),'optics are deferred until interaction');
+ const integrity='sha256-'+Buffer.from(path.split('/')[2],'hex').toString('base64');
+ assert(script.includes(integrity),'the same immutable URL is integrity checked');
+ return [...assets,['optics.js',path,integrity]];
+}
 test('guest and signed-in documents share only integrity-checked static client bytes',async t=>{
  const {request,login,published,hidden}=await app(t),{cookie}=await login();
  const documents=await Promise.all(['',cookie].map(async session=>{
@@ -51,7 +60,7 @@ test('guest and signed-in documents share only integrity-checked static client b
   const html=await page.text();
   assert(!html.includes('<style>'));
   assert(!html.includes('合并同曲多源'));
-  return entrypoints(html);
+  return staticResources(html,request);
  }));
  assert.deepEqual(documents[0],documents[1]);
  for(const [name,path,sri] of documents[0]){
@@ -75,7 +84,7 @@ test('guest and signed-in documents share only integrity-checked static client b
 test('versioned script and style cache keys reject unrecognized names, query aliases, unsafe requests and impossible encodings',async t=>{
  const {request,login,origin}=await app(t),{cookie}=await login();
  const html=await (await request('/')).text();
- for(const [name,path] of entrypoints(html)){
+ for(const [name,path] of await staticResources(html,request)){
   const ok=await request(path,cookie,undefined,{'accept-encoding':'identity'});
   const text=await ok.text();
   assert.equal(ok.headers.get('vary'),'Accept-Encoding');

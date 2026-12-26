@@ -53,10 +53,10 @@ const discovery=(()=>{
     pickedType='';
   }
   function pickType(type){
-    const from=$('browsePicker').querySelector('[aria-pressed=true]')?.getBoundingClientRect();
+    const from=$('browsePicker').querySelector('[aria-checked=true]')?.getBoundingClientRect();
     pickedType=type;
-    for(const b of $('browsePicker').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.browseKind===type));
-    moveIndicator($('browsePicker').querySelector('[aria-pressed=true]'),from);
+    for(const b of $('browsePicker').querySelectorAll('button'))b.setAttribute('aria-checked',String(b.dataset.browseKind===type));
+    moveIndicator($('browsePicker').querySelector('[aria-checked=true]'),from);
   }
   $('query').addEventListener('focus',()=>{
     if(!owner||leaving)return;
@@ -64,8 +64,8 @@ const discovery=(()=>{
       setSurface($('browsePicker'),true);pickType(pickedType||active?.params.type||'song');return;
     }
     const picker=document.createElement('div');
-    picker.id='browsePicker';picker.setAttribute('role','group');picker.setAttribute('aria-label','搜索类型');
-    picker.innerHTML=Object.entries(types).map(([key,label])=>`<button type="button" data-browse-kind="${key}">${label}</button>`).join('');
+    picker.id='browsePicker';picker.setAttribute('role','radiogroup');picker.setAttribute('aria-label','搜索类型');
+    picker.innerHTML=Object.entries(types).map(([key,label])=>`<button type="button" role="radio" data-browse-kind="${key}">${label}</button>`).join('');
     $('search').append(picker);setSurface(picker,true);pickType(active?.params.type||'song');
     picker.addEventListener('mousedown',event=>event.preventDefault());
     picker.addEventListener('click',event=>{
@@ -420,7 +420,7 @@ const discovery=(()=>{
     const showCover=item&&item.type!=='category';
     const selector=sourceSelect(e);
     const includeFilter=['chart','detail','link','mine'].includes(op)||type==='song';
-    const tabs=isSearch?`<div class="browseTabs">${Object.entries(types).map(([key,label])=>`<button data-do="browse:type:${key}" aria-pressed="${type===key}">${label}</button>`).join('')}</div>`:'';
+    const tabs=isSearch?`<div class="browseTabs" role="radiogroup" aria-label="搜索类型">${Object.entries(types).map(([key,label])=>`<button role="radio" data-do="browse:type:${key}" aria-checked="${type===key}">${label}</button>`).join('')}</div>`:'';
     const extra=op==='categories'?link('open:recommend','推荐歌单'):op==='recommend'?link('open:categories','按分类浏览'):op==='mine'?`<button class="link" data-do="tab:accounts">${icon('settings',15)}管理平台</button>`:'';
     const find=collection(e)&&e.result?.tracks?.length?
       '<button class="ic" data-do="browse:find" title="歌单内查找" aria-label="歌单内查找" aria-expanded="'+(e.find!==undefined)+'">'+icon('search',18)+'</button>':'';
@@ -574,9 +574,9 @@ const discovery=(()=>{
     const platform=focused?.matches('[data-browse-source]')?focused:null;
     const tabs=$('content').querySelector('.browseTabs');
     $('content').innerHTML=`<div class="discovery" ${onHome?'id="browseHome"':''}>${onHome?homePage():page(e)}</div>`;
-    if(tabs&&e?.params.op==='search'&&tabs.querySelector('[aria-pressed=true]')?.dataset.do==='browse:type:'+e.params.type)
+    if(tabs&&e?.params.op==='search'&&tabs.querySelector('[aria-checked=true]')?.dataset.do==='browse:type:'+e.params.type)
       $('content').querySelector('.browseTabs')?.replaceWith(tabs);
-    if(tabs?.contains(focused))$('content').querySelector('.browseTabs [aria-pressed=true]')?.focus({preventScroll:true});
+    if(tabs?.contains(focused))$('content').querySelector('.browseTabs [aria-checked=true]')?.focus({preventScroll:true});
     if(platform){
       // A response may arrive while the listbox is open. Keep its live anchor
       // only if the same choices and value still belong to this page.

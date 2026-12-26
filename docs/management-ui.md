@@ -14,6 +14,8 @@
 
 [按钮组](https://liquidglass.onemorethink.dev/docs/button-group)共用外框。输入框使用原生编辑，保留键盘、表单校验和无障碍名称。[开关](https://liquidglass.onemorethink.dev/docs/switch)保留原生选中状态，拖动只预览。[对话框](https://liquidglass.onemorethink.dev/docs/dialog)阻止页面滚动并把焦点还给原操作。页面跟随系统深浅色、减少动态效果和强制颜色。光学层不可用时仍可操作全部控件。
 
+本地管理页使用与站点同一份光学脚本。工作线程只能在一次性桌面会话内加载，文档与脚本均禁止缓存。账号表、故障记录和授权字段不参与装饰背景绘制。
+
 ## 本机验证
 
 安装开发依赖后执行 `node test/admin-glass-browser.mjs`，设置 `ENGINE` 为 `chromium`、`firefox` 或 `webkit`。默认检查宽度 1360、960、768、390 和 320 像素。测试使用回环地址和模拟账号，无需桌面配对、远程管理权限或真实平台登录。

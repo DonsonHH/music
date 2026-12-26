@@ -4,7 +4,7 @@ body.light{--font:#20202b;--muted:#595666;--dim:#686478;--line:#20143512;--bg:#f
 body{margin:0;color:var(--font);background:var(--bg);overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input{font:inherit;color:inherit;border:0;background:none;padding:0;outline-offset:4px;accent-color:var(--accent)}
 button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .18s,color .18s,opacity .18s,transform .22s;-webkit-tap-highlight-color:transparent}
-button:active{transform:scale(.965)}
+button:active:not([disabled],[aria-disabled=true]){filter:brightness(1.06)}
 button:disabled{opacity:.3;cursor:default}
 svg,img{display:block;flex:none}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent)}
@@ -184,8 +184,8 @@ dialog p.error{color:#ec7588;margin:8px 0 0}
 .prefTitle h1{font-size:32px;letter-spacing:.025em}
 .prefTabs{gap:30px;margin:14px 0 24px;border-bottom:1px solid var(--line)}
 .prefTabs button{font-size:15px;font-weight:550;position:relative;padding:12px 0 15px;color:var(--muted)}
-.prefTabs button[aria-pressed=true]{color:var(--accent)}
-.prefTabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;border-radius:var(--r-xs);background:var(--accent)}
+.prefTabs button[aria-checked=true]{color:var(--accent)}
+.prefTabs button[aria-checked=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;border-radius:var(--r-xs);background:var(--accent)}
 .prefHead,.lyricSample{border-radius:var(--r-lg);min-height:136px;padding:22px 28px;overflow:hidden;margin-bottom:18px;color:white;
 background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/compact/sunset.webp) center 50%/cover}
 .prefHead>div,.serviceMeta{min-width:0;display:grid;gap:3px}

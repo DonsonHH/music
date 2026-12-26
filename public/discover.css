@@ -4,7 +4,7 @@
 #browsePicker{position:absolute;left:0;top:calc(100% + 8px);width:100%;min-width:min(252px,calc(100vw - 104px));display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:var(--side);border:1px solid var(--line);box-shadow:0 10px 26px var(--shadow);border-radius:var(--r-lg);padding:9px}
 #browsePicker button{padding:9px 5px;border-radius:var(--r-sm);color:var(--muted);font-size:14px}
 #browsePicker button:hover{background:var(--hover);color:var(--font)}
-#browsePicker button[aria-pressed=true]{background:var(--active);color:var(--accent);font-weight:600}
+#browsePicker button[aria-checked=true]{background:var(--active);color:var(--accent);font-weight:600}
 .browseFeature{isolation:isolate;position:relative;overflow:hidden;border-radius:var(--r-lg);display:flex;align-items:center;justify-content:space-between;min-height:clamp(262px,22vw,390px);background:linear-gradient(120deg,#27264b,#855d8b 62%,#ab674c);padding:3% 5%;color:white}
 .browseBackdrop,.browseBackdrop img,.browseFeature:before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .browseBackdrop{z-index:-2;background:url(/compact/sunsetmobile.webp) center 48%/cover}
@@ -48,8 +48,8 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
 .browseTools{flex-wrap:wrap;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:20px}
 .browseTabs{gap:27px;margin-right:auto}
 .browseTabs button{position:relative;color:var(--muted);font-weight:550;letter-spacing:.03em;height:38px;font-size:16px}
-.browseTabs button[aria-pressed=true]{color:var(--accent)}
-.browseTabs button[aria-pressed=true]:after{content:"";position:absolute;left:0;right:0;bottom:-15px;height:3px;border-radius:var(--r-xs);background:var(--accent)}
+.browseTabs button[aria-checked=true]{color:var(--accent)}
+.browseTabs button[aria-checked=true]:after{content:"";position:absolute;left:0;right:0;bottom:-15px;height:3px;border-radius:var(--r-xs);background:var(--accent)}
 .browseSource{position:relative;display:inline-flex;max-width:100%}
 .browseSource select,.browseFilter,.browseTags button{font:inherit;color:var(--font);font-size:14px;appearance:none;cursor:pointer;padding:0 15px;line-height:1;border:1px solid var(--line);border-radius:var(--r-pill);height:37px;background:var(--surface);white-space:nowrap}
 .browseSource select{padding-right:35px;min-width:130px}
@@ -118,7 +118,7 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
   .browseCompact .browseArt{margin-bottom:8px;width:100%}.browseCompact .card strong,.browseGrid .card strong{font-size:14px}
   .browseCompact .card small,.browseGrid .card small{font-size:11px}
   .browseGrid{row-gap:18px}.browseTabs{gap:15px}.browseTools:has(.browseTabs){gap:13px 8px}
-  .browseTabs button[aria-pressed=true]:after{bottom:-4px}
+  .browseTabs button[aria-checked=true]:after{bottom:-4px}
   .browseTitle{gap:7px}.browseTitle h1{font-size:22px}
   .browseHeadArt{width:60px;margin-right:5px}
   .browseConnect svg,.browseActions .pill:not(.primary) svg{display:none}

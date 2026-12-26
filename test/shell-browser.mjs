@@ -179,7 +179,7 @@ async function check(width){
     }),'all signed-in settings tabs fit their glass track');
     const profile=page.locator('.prefTabs [data-do="tab:profile"]');
     await profile.press('Enter');
-    assert(await profile.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-pressed')==='true'),
+    assert(await profile.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-checked')==='true'),
       'keyboard activation keeps focus on the new tab');
     await page.keyboard.press('ArrowLeft');
     assert(await page.locator('.prefTabs [data-do="tab:accounts"]').evaluate(el=>el===document.activeElement),

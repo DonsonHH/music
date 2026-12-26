@@ -204,7 +204,8 @@ function shell(){
   updateRail();
   syncSearch();
   $('arrows').innerHTML=btn('menu','菜单','menu',23,'mobile')+btn('back','后退','left',22,'desk')+btn('forward','前进','right',22,'desk');
-  $('arrows').children[1].disabled=at===0;$('arrows').children[2].disabled=at>=trail.length-1;
+  $('arrows').querySelector('[data-do=back]').disabled=at===0;
+  $('arrows').querySelector('[data-do=forward]').disabled=at>=trail.length-1;
   $('account').innerHTML=btn('preferences','设置','settings',21)+
     `<button class="profile" data-do="account" aria-label="${owner?'账号菜单':'登录'}"><span>${owner?esc([...viewer.name][0]):icon('user',17)}</span><b>${owner?esc(viewer.name):'登录'}</b></button>`;
 }
@@ -215,8 +216,8 @@ window.addEventListener('resize',updatePlaceholder);
 function go(target,index){
   afterLogin='';
   const changed=target!==view,prior=canAnimate()&&$('rail').querySelector('.selected')?.getBoundingClientRect();
-  const activeTab=canAnimate()&&document.querySelector('.prefTabs [aria-pressed=true]')?.getBoundingClientRect();
-  const priorType=canAnimate()&&document.querySelector('.browseTabs [aria-pressed=true]')?.getBoundingClientRect();
+  const activeTab=canAnimate()&&document.querySelector('.prefTabs [aria-checked=true]')?.getBoundingClientRect();
+  const priorType=canAnimate()&&document.querySelector('.browseTabs [aria-checked=true]')?.getBoundingClientRect();
   closePanels();
   trail[at].top=$('rightPane').scrollTop;
   if(view==='search'&&trail[at].query===undefined)trail[at].query=query;
@@ -237,9 +238,9 @@ function go(target,index){
   shell();render();$('rightPane').scrollTop=index===undefined?0:trail[at].top;
   if(changed){
     glide($('content'),[{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],180);
-    if(priorType)moveIndicator(document.querySelector('.browseTabs [aria-pressed=true]'),priorType);
+    if(priorType)moveIndicator(document.querySelector('.browseTabs [aria-checked=true]'),priorType);
     if(!mobileNav.matches)moveIndicator($('rail').querySelector('.selected'),prior);
-  }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-pressed=true]'),activeTab);
+  }else if(target==='settings')moveIndicator(document.querySelector('.prefTabs [aria-checked=true]'),activeTab);
 }
 function pruneListHistory(){
   const live=new Set(lists.map(list=>list.id));
@@ -335,7 +336,7 @@ function render(){
   if(view==='settings'){
     const inTabs=document.activeElement?.closest('.prefTabs');
     $('content').innerHTML=preferencePage();
-    if(inTabs)$('content').querySelector('.prefTabs [aria-pressed=true]')?.focus({preventScroll:true});
+    if(inTabs)$('content').querySelector('.prefTabs [aria-checked=true]')?.focus({preventScroll:true});
     $('content').querySelectorAll('input[type=range]').forEach(drawSlider);
     return;
   }

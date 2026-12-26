@@ -38,16 +38,19 @@ function remote(){
 
 function page(){
   const read=p=>readFileSync(join(here,p),'utf8').replace(/\r\n/g,'\n');
-  const script=read('admin.js');
+  // Keep the loopback document hash-only. The worker receives the same
+  // reviewed bytes, scoped to this one redeemed desktop session.
+  const optics=read('../public/optics.js');
+  const script=read('admin.js')+'\n;'+optics;
   const html=read('admin.html').replace('<!-- mark -->',()=>read('../public/mark.svg'))
       .replace('<!-- style -->',()=>'<style>'+read('admin.css')+'</style>')
-      .replace('<!-- script -->',()=>'<script>'+script+'</script>');
+      .replace('<!-- script -->',()=>'<script data-glass-worker="optics.js">'+script+'</script>');
   const hash=createHash('sha256').update(script).digest('base64');
-  return {html,csp:`default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`};
+  return {html,optics,csp:`default-src 'none'; script-src 'sha256-${hash}'; worker-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`};
 }
 
 export async function openDesk(control,{idleMs=15*60_000}={}){
-  const {html,csp}=page(),ticket='/open/'+random(),cookie='music_'+random().slice(0,12)+'='+random();
+  const {html,csp,optics}=page(),ticket='/open/'+random(),cookie='music_'+random().slice(0,12)+'='+random();
   const prefix='/music-'+random()+'/',proof=random();
   const until=Date.now()+45000;
   let origin,redeemed=false,busy=false;
@@ -72,6 +75,7 @@ export async function openDesk(control,{idleMs=15*60_000}={}){
     }
     if(!redeemed||!req.headers.cookie?.split(/;\s*/).includes(cookie))return send(403,{error:'请从桌面重新打开管理中心'});
     if(req.method==='GET'&&req.url===prefix){idle.refresh();return send(200,html,'text/html; charset=utf-8')}
+    if(req.method==='GET'&&req.url===prefix+'optics.js')return send(200,optics,'text/javascript; charset=utf-8');
     if(req.method==='GET'&&req.url===prefix+'proof'&&req.headers['x-donson']==='1')
       return send(200,{proof});
     if(req.method!=='POST'||req.url!==prefix+'manage'||req.headers.origin!==origin||req.headers['x-page-proof']!==proof||req.headers['x-donson']!=='1'||

@@ -33,7 +33,7 @@ const dialog=page.locator('dialog[open]');
 async function renameList(track,expected){
   await navigate('library');
   await action('more:'+track);await action('addTo:'+track);await action('create:'+track);
-  await page.fill('#newList input','Before');await click('#newList button');
+  await page.fill('#newList input','Before');await click('#newList button:not([type=button])');
   const nav=page.locator('#playlistNav .mix').filter({hasText:'Before'});
   await openRail();await nav.click();
   const original=await nav.getAttribute('data-view');
@@ -41,7 +41,7 @@ async function renameList(track,expected){
   await action('renameList');
   assert.equal(await dialog.locator('[name=name]').inputValue(),'Before');
   await dialog.locator('[name=name]').fill('  '+expected+'  ');
-  await dialog.locator('form button').click();
+  await dialog.locator('form button:not([type=button])').click();
   await page.getByRole('heading',{name:expected,exact:true}).waitFor();
   await page.reload({waitUntil:'domcontentloaded'});
   const same=page.locator('#playlistNav [data-view="'+original+'"]');
@@ -95,7 +95,7 @@ try{
   assert.equal(await page.locator('.hero').count(),0);
   await page.locator('dialog [data-do=account]').click();
   await page.fill('#login [name=username]','fixture');await page.fill('#login [name=password]',password);
-  await click('#login button');await page.waitForSelector('#browseHome');
+  await click('#login button:not([type=button])');await page.waitForSelector('#browseHome');
   assert.equal(await page.locator('#shell[inert],#player[inert],.hero').count(),0);
   console.log(engine,'a public library outage still permits private login');
   await renameList('s-0','Private <2>');
@@ -110,7 +110,7 @@ try{
   await click('.profile');await click('dialog [data-do=upload]');
   await page.setInputFiles('#upload [name=file]',resolve('starter/audio/evening.mp3'));
   await page.setInputFiles('#upload [name=lyrics]',{name:'test.lrc',mimeType:'text/plain',buffer:Buffer.from('[00:00]New lyrics')});
-  await click('#upload button');await page.locator('dialog .error').waitFor();
+  await click('#upload button:not([type=button])');await page.locator('dialog .error').waitFor();
   assert.match(await dialog.innerText(),/已加入私人曲库/);
   assert.equal(await page.locator('main .rowPlay:has-text("evening")').count(),1);
   await dialog.getByRole('button',{name:/重试歌词/}).click();

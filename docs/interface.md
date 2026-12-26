@@ -1,7 +1,7 @@
 # 浏览、听歌和管理
 
 - 搜索结果和歌单工具栏依次提供播放、导入、下载和多选。下载会根据权限显示。按 Tab 进入工具栏后，左右键移动，Home 和 End 跳到两端。光标悬停或键盘聚焦会显示操作名称。手机长按只显示提示，不执行操作。
-- 切换分段选项时可以直接点目标，也可以从已选项拖动到其他项再松开。拖动中不会发起新的搜索请求。
+- 切换分段选项时可以直接点目标，也可以从任一选项拖动到目标后松开。方向键选择，Home 和 End 到两端。拖动中不会发起新的搜索请求。
 - 进入平台歌单后，放大镜会在已加载的歌曲里查找歌名、歌手或专辑。查找状态下，整组操作只作用于匹配结果。需要更多歌曲时点「加载更多」。退出查找后恢复原列表。
 - 列表中的锁表示私人曲目。平台图标旁的加号与数字表示合并的其他音源数量。平台选择器、授权、报错与确认对话框保留完整名称。
 - 平台图标默认使用随主题变化的单色线稿。打开「设置 → 外观与歌词 → 彩色平台图标」，可在开关左侧预览彩色样式。偏好按访客和账号分开保存在当前浏览器。系统强制色彩优先使用线稿。
@@ -11,7 +11,13 @@
 
 ## 设计参考
 
-参考 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/38ed8b9b2792e80cc6878230f395318a9c1d4d61) 的组件交互，以及 [YAQMC 的歌词视图](https://github.com/YAQMC/YAQMC/blob/91cbe3e0fa2b8cd2b6024f1f5a5d4f357c5ef7e1/src/components/lyrics-scene/LyricsViewport.tsx) 对定位、层次和减少动态效果的处理。本站使用现有原生控件、CSS、Web Animations 和按需启动的 WebGL 层。没有加入 React 或第三方运行时。歌词按已有行时间戳同步，不推测逐字时间。
+[Liquid Glass UI 的布局规则](https://liquidglass.onemorethink.dev/docs/layout)用于网页版和[管理中心](management-ui.md)。含搜索框的工具行高 48 像素，常规控件和紧凑操作分别使用 40 与 32 像素。相邻的独立按钮留出 8 像素。同一组里的按钮共用外框、焦点顺序和按压反馈。长列表和大段文字保持平面，避免滚动时堆叠模糊。
+
+网页保留原生按钮、滑杆和可编辑字段。指针悬停或按下时，控件会轻微膨起，拉远后回弹。开关和分段选项能拖动预览，弹层沿触发点展开和收起。登录或注册成功时，支持的设备可以使用[整页过渡](https://liquidglass.onemorethink.dev/docs/sweep)。日常切页、切歌、键盘和减少动态效果模式下优先及时响应。
+
+[固定版本的光学层](https://github.com/bilalgursen/liquid-glass/tree/2107a389cc0afecacc98e94c3ebb935123eea4d9)由 React 挂载在独立的装饰节点内，不接收点击，也不接管表单或播放。打包与资源校验见[自托管指南](hosting.md)。控件在光学层启动前、无硬件支持或脚本加载失败时，仍可使用 CSS、原生表单和系统键盘操作。
+
+[沉浸歌词](lyrics.md)参考 [YAQMC 的歌词视图](https://github.com/YAQMC/YAQMC/blob/91cbe3e0fa2b8cd2b6024f1f5a5d4f357c5ef7e1/src/components/lyrics-scene/LyricsViewport.tsx)对层次、定位和减少动态效果的处理。按已有行时间戳同步，不推测逐字时间。
 
 ## 平台标识
 

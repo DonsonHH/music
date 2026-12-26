@@ -57,10 +57,10 @@ async function check(width,mode){
       const hover=await play.boundingBox();
       assert(hover.width>rect.width+.4&&hover.height>rect.height+.4,'hover gently enlarges the main play button');
       await page.mouse.down();
-      await page.waitForFunction(h=>document.querySelector('.mainPlay').getBoundingClientRect().height<h-.4,rect.height);
+      await page.waitForFunction(h=>document.querySelector('.mainPlay').getBoundingClientRect().height>h+.5,hover.height);
       await page.waitForTimeout(180);
       const pressed=await play.boundingBox();
-      assert(pressed.height>rect.height*.85&&pressed.width>rect.width*.9,'press response must not stack multiple compressions');
+      assert(pressed.height>hover.height&&pressed.height<rect.height*1.18&&pressed.width<rect.width*1.12,'one responsive glass body grows within its surrounding gap');
       await page.mouse.move(1,1);await page.mouse.up();
       const first=page.locator('#nav [data-view=library]');
       await first.hover();
@@ -158,24 +158,24 @@ async function check(width,mode){
       await r.fulfill({status:401,json:{error:'测试登录未通过'}});
     });
     try{
-      await click('#login button');
+      await click('#login button:not([type=button])');
       await page.waitForSelector('#login button[aria-busy=true]',{timeout:3000});
-      assert(await page.locator('#login button').isDisabled());
+      assert(await page.locator('#login button:not([type=button])').isDisabled());
     }finally{response.resolve()}
     await page.waitForSelector('#modal [role=alert]');
     assert.equal(await page.locator('#modal [role=alert]').innerText(),'测试登录未通过');
-    assert(await page.locator('#login button').isEnabled());
+    assert(await page.locator('#login button:not([type=button])').isEnabled());
     assert(await page.locator('#login [aria-invalid=true]').count()>0);
     await page.locator('#login input[name=password]').fill('updated');
     assert.equal(await page.locator('#login [aria-invalid=true]').count(),0);
     if(mode==='reduce'){
       await page.unroute('**/api/login?*');
       await page.locator('#login [name=password]').fill(password);
-      await click('#login button');await page.waitForSelector('#browseHome');
+      await click('#login button:not([type=button])');await page.waitForSelector('#browseHome');
       assert(await page.locator('#notice:visible svg').count(),'sign-in confirms success after the account library has loaded');
       await click('.profile');await click('dialog [data-do=upload]');
       await page.setInputFiles('#upload [name=file]',join('starter','audio','evening.mp3'));
-      await click('#upload button');await page.waitForSelector('main [data-track^="l-"]');
+      await click('#upload button:not([type=button])');await page.waitForSelector('main [data-track^="l-"]');
       await page.waitForSelector('#notice:has-text("已加入私人曲库") svg');
       let checked=true;
       await page.route('**/api/platform',r=>r.fulfill({json:{checked,platforms:{}}}));

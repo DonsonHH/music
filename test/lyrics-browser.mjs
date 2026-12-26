@@ -190,6 +190,28 @@ try{
   await still.setViewportSize({width:320,height:350});
   const tiny=await sample(still,'smallest');
   assert(tiny.visible&&tiny.font>=15&&tiny.lineHeight<tiny.height&&!tiny.overflow&&Math.abs(tiny.anchor-.5)<.04);
+  const collisions=[];
+  for(const [width,height] of [[320,350],[320,568],[360,480],[390,844],[430,932],[520,350],[568,320],[640,360],[679,865],[844,390],[1024,768],[1440,900]]){
+    await still.setViewportSize({width,height});
+    const issues=await still.evaluate(async()=>{
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      const items=[...document.querySelectorAll('#player button,#player input[type=range],#stage .stageTop button,#stage .stageMeta button')]
+        .map(el=>({el,box:el.getBoundingClientRect(),name:el.dataset.do||el.id||el.className}))
+        .filter(({el,box})=>box.width&&box.height&&getComputedStyle(el).visibility!=='hidden');
+      const bad=[];
+      for(const [i,{box:a,name}] of items.entries()){
+        if(a.top<-.5||a.left<-.5||a.right>innerWidth+.5||a.bottom>innerHeight+.5)bad.push([name,'clipped']);
+        for(const {box:b,name:other} of items.slice(i+1)){
+          const dx=Math.min(a.right,b.right)-Math.max(a.left,b.left),dy=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);
+          if(dx>.5&&dy>.5)bad.push([name,other,Math.round(dx),Math.round(dy)]);
+        }
+      }
+      return bad;
+    });
+    if(issues.length)collisions.push({width,height,issues});
+  }
+  console.log(engine,'stage geometry',JSON.stringify(collisions));
+  assert.deepEqual(collisions,[],'visible controls stay inside and never obscure each other');
   await still.close();
   assert.deepEqual(media,[]);assert.deepEqual(errors,[]);
   if(engine==='chromium'){

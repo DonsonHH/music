@@ -23,6 +23,13 @@ async function check(width,mode){
   const height=width===844?390:width>900?900:844;
   const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<=760,reducedMotion:mode==='layout'?'reduce':'no-preference',colorScheme:'dark'});
   const page=await ctx.newPage(),issues=[],audio=[],outsiders=[],optics=[];
+  await page.addInitScript(()=>{
+    window.turns=0;window.policyViolations=[];
+    document.addEventListener('securitypolicyviolation',event=>window.policyViolations.push(event.violatedDirective));
+    new MutationObserver(records=>{
+      if(records.some(m=>m.attributeName==='data-sweep'&&m.target.hasAttribute('data-sweep')))window.turns++;
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-sweep']});
+  });
   page.on('request',r=>{if(r.url().endsWith('/optics.js'))optics.push(r.url())});
   const shot=async name=>{if(output)await page.screenshot({path:join(output,engine+'-'+width+'-'+name+'.png')})};
   page.setDefaultTimeout(engine==='webkit'?40000:12000);
@@ -62,7 +69,7 @@ async function check(width,mode){
       await click('#account .profile');
       await page.locator('dialog[open]').waitFor();
       await shot('login');
-      await heights('#login input,#login button[type=submit]',48);
+      await heights('#login input,#login .primary',48);
       await fits('login');
       await page.keyboard.press('Escape');
       assert.equal(optics.length,0,'reduced motion does not start the glass runtime');
@@ -71,7 +78,7 @@ async function check(width,mode){
       const act=async selector=>page.locator(selector).first().press('Enter');
       await act('#account [data-do=preferences]');
       await page.locator('.prefTabs').waitFor();
-      const active=page.locator('.prefTabs [aria-pressed=true]');
+      const active=page.getByRole('radiogroup',{name:'设置分类'}).getByRole('radio',{checked:true});
       expect(await page.locator('.prefTabs button').evaluateAll(rows=>rows.filter(b=>b.tabIndex===0).length)===1,'one tab stop in settings');
       await active.focus();await page.keyboard.press('ArrowRight');
       expect((await active.getAttribute('data-do'))==='tab:appearance','arrow keys commit the focused segment');
@@ -104,9 +111,62 @@ async function check(width,mode){
       expect(!!await page.locator('#controls').evaluate(el=>el.getAttribute('role')==='toolbar'&&[...el.querySelectorAll('button')].filter(b=>b.tabIndex===0&&b.offsetWidth).length===1),'transport is one keyboard unit');
       expect(!await page.locator('#controls .mainPlay').evaluate(el=>el.disabled),'fallback stays usable');
     }
+    if(mode==='motion'){
+      const settle=()=>page.waitForFunction(()=>!document.querySelector('main').getAnimations().some(a=>a.playState==='running'));
+      // Simulate a blocked optical download. Every interaction must also
+      // work, with the same spring direction, before the engine is ready.
+      await page.route('**/optics.js',r=>r.abort());
+      const target=page.locator('#account [data-do=preferences]');
+      const group=page.locator('#account'),base=await group.boundingBox();
+      const fine=await page.evaluate(()=>matchMedia('(hover:hover) and (pointer:fine)').matches);
+      await target.hover();
+      if(fine)await page.waitForFunction(w=>document.querySelector('#account').getBoundingClientRect().width>w+.2,base.width);
+      await page.waitForTimeout(220);
+      const hovered=await group.boundingBox();
+      expect(fine?hovered.width>base.width+.2:Math.abs(hovered.width-base.width)<.1,'hover only on a fine pointer');
+      await page.mouse.down();
+      await page.waitForFunction(w=>document.querySelector('#account').getBoundingClientRect().width>w+.2,hovered.width);
+      await page.waitForTimeout(190);
+      const held=await group.boundingBox();
+      expect(held.width>hovered.width&&held.height>hovered.height,'press swells the toolbar '+JSON.stringify({base,hovered,held}));
+      await page.mouse.move(Math.min(width-3,base.x+base.width-4),base.y+base.height/2,{steps:6});
+      const pulled=await group.boundingBox();
+      expect(pulled.x>held.x+1&&pulled.x<held.x+15,'pull follows with a capped displacement '+JSON.stringify({held,pulled}));
+      await page.mouse.up();await page.mouse.move(0,0);
+      await target.click();await page.locator('.prefTabs').waitFor();await settle();
+      const choices=page.locator('.prefTabs button'),right=await choices.last().boundingBox();
+      const other=await choices.first().boundingBox();
+      await page.mouse.move(right.x+right.width/2,right.y+right.height/2);await page.mouse.down();
+      await page.mouse.move(other.x+other.width/2,other.y+other.height/2,{steps:8});
+      expect(await page.locator('.prefTabs .tabLens').count()===1,'preview starts on an unselected segment');
+      await page.mouse.up();
+      expect(await choices.first().getAttribute('aria-checked')==='true','release on the current tab keeps it');
+      const box=page.locator('[data-pref=priority]');
+      await box.click();const panel=page.locator('.glassOptions:not([inert])');
+      await panel.waitFor();
+      expect(['above','below'].includes(await panel.getAttribute('data-side')),'picker attaches towards the available space');
+      await shot('open-choices');await page.keyboard.press('Escape');
+      await panel.waitFor({state:'hidden'});
+      await click('#account .profile');await page.locator('dialog').waitFor();
+      const login=page.locator('#login [name=username]');
+      await login.fill('listener');await page.locator('#login [type=password]').fill(password);
+      await click('#login .primary');await page.locator('dialog').waitFor({state:'hidden'});
+      await page.locator('#account [aria-label=账号菜单]').waitFor();
+      expect(!await page.locator('#login [type=password]').evaluateAll(es=>es.some(el=>el.value)),'no value kept on the signed in page');
+    }
     if(mode==='engine'){
       await page.locator('#account [data-do=preferences]').hover();
-      await page.locator('#account[data-glass-mounted] canvas').waitFor({state:'attached',timeout:45000});
+      await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+        !window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:19000});
+      const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+      if(!ready){
+        assert.equal(await page.locator('[data-glass-mounted]').count(),0);
+        await click('#account [data-do=preferences]');await click('[data-pref=priority]');
+        await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
+        assert.equal(await page.locator('[data-pref=priority]').getAttribute('value'),'qq');
+        console.log(engine,width,'native control fallback checked');
+      }else{
+      await page.locator('#account[data-glass-mounted] canvas').waitFor({state:'attached'});
       const state=await page.evaluate(()=>{
         const script=document.querySelector('script[src$="/optics.js"]');
         const canvas=document.querySelector('#account [data-glass-host] canvas');
@@ -122,11 +182,22 @@ async function check(width,mode){
       await page.locator('[data-pref=priority]').hover();
       await page.locator('[data-pref=priority][data-glass-mounted] canvas').waitFor({state:'attached'});
       await shot('engine-settings');
+      await click('#account .profile');await page.locator('dialog').waitFor();
+      await page.locator('#login [name=username]').fill('listener');
+      await page.locator('#login [name=password]').fill(password);
+      await click('#login .primary');
+      await page.locator('#account [aria-label=账号菜单]').waitFor();
+      await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-sweep'));
+      assert(!await page.locator('dialog[open],#login input:valid').count(),'credential form is closed and empty');
+      console.log(engine,width,'sign-in turn observed',await page.evaluate(()=>turns>0));
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.locator('[data-glass-mounted]').first().waitFor({state:'detached'});
+      await click('#account [data-do=preferences]');
       await click('[data-pref=priority]');await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
       assert.equal(await page.locator('[data-pref=priority]').getAttribute('value'),'qq');
+      }
     }
+    assert.deepEqual(await page.evaluate(()=>window.policyViolations),[]);
     expect(!issues.length,'page errors '+issues.join(','));
     expect(!audio.length&&!outsiders.length,'unexpected request');
     console.log(engine,mode,width,'checked',findings.length);
@@ -134,8 +205,9 @@ async function check(width,mode){
   finally{await ctx.close()}
 }
 try{
-  for(const mode of ['layout','controls','engine'])if(run(mode)){
-    for(const width of (process.env.CHECK_WIDTHS||'1440,679,390,320').split(',').map(Number))await check(width,mode);
+  for(const mode of ['layout','controls','motion','engine'])if(run(mode)){
+    const widths=process.env.CHECK_WIDTHS||(['layout','controls'].includes(mode)?'1440,679,390,320':'1440,390');
+    for(const width of widths.split(',').map(Number))await check(width,mode);
   }
   if(output)await writeFile(join(output,engine+'-issues.json'),JSON.stringify(findings,null,2));
   assert.deepEqual(findings,[]);

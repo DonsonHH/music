@@ -149,6 +149,18 @@ dialog::backdrop{background:#0d09275e;-webkit-backdrop-filter:blur(5px);backdrop
 #fields input{color:var(--text)}
 dialog .right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
 dialog .right button{padding:0 6px}
+[data-glass-target]{isolation:isolate;position:relative;--glass-tint:var(--page)}
+dm-skin[data-glass-host]{display:block;position:absolute;inset:0;border-radius:inherit;isolation:isolate;
+  z-index:-1;pointer-events:none;user-select:none;opacity:0;transition:opacity .16s var(--curve);
+  overflow:clip;overflow-clip-margin:8px;contain:paint}
+dialog dm-skin[data-glass-host],.actions dm-skin[data-glass-host],.right dm-skin[data-glass-host]{overflow-clip-margin:0}
+.actions [data-glass-host],dialog [data-glass-host]{clip-path:inset(0 round var(--radius));transform:none!important;scale:none!important;translate:none!important}
+[data-glass=tinted]>dm-skin{background:var(--tint)}
+[data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
+body [data-glass-mounted]{background:transparent!important;border-color:transparent;box-shadow:none!important}
+@media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
+  dm-skin{display:none}
+}
 /* Local glass while the optical layer is absent. Paint the rim only on
    hovered controls and never filter the scrolling table or its rows. */
 :is(button,.group,.entry)[data-glass]:not([data-glass-mounted]):after{

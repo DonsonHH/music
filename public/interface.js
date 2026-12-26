@@ -238,15 +238,15 @@ const lightTarget=motionTarget+',.card,.browseConnect,.browseWarning,.browseFeat
 // A shared surface for related controls. Stay under the renderer's six
 // active targets and avoid any WebGL work per song or per table row.
 function opticalTarget(el){
-  if(!el||el.closest('dialog,.queueRows'))return null;
-  if(el.matches('.mainPlay,.qualityBadge,.sourceChip,#lyricSource,.glassChoice,.browseFilter,.prefLevel,.connect,.heroActs button,.stageActions .ic,.stageTop>.ic,.queueModes button,.subactions button,.railTools button,.browseTags button,#arrows .ic,#account .ic'))return el;
-  return el.closest('.browseActions,.prefTabs,.browseTabs,#browsePicker,.sourceActions');
+  if(!el||el.closest('.queueRows'))return null;
+  const host=glassControls.host(el);
+  return host&&!host.matches('#search,.insetSearch,.fieldGlass,.prefTabs,.browseTabs,#browsePicker')?host:null;
 }
 let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
 // Hover and keyboard users get the same short label. Holding an icon on
 // touch reveals its meaning without accidentally downloading or playing.
-const helpSelector='.glyphAction:not(:disabled),.sourceChip,#lyricSource,.platformBadge[title]';
+const helpSelector='.glyphAction:not(:disabled),.sourceChip,#lyricSource,.platformBadge[title],button.ic[title]:enabled,.qualityHead button[title]:enabled';
 let hintWait,hintNode,hintOwner,heldHint,blockHintClick;
 function closeHint(){
   clearTimeout(hintWait);
@@ -370,9 +370,10 @@ function pressControl(el,active){
     };
     pressure.set(el,state);
   }
-  const hover=el===hoverButton,group=el.matches('.browseActions,.prefTabs,.browseTabs,#browsePicker,.sourceActions');
-  state.x.to(active ? .956 : hover?(group?1.006:1.038):1,active?-.55:undefined);
-  state.y.to(active ? .92 : hover?(group?1.026:1.055):1,active?-.85:undefined);
+  const hover=el===hoverButton,group=el.matches('#arrows,#account,#controls,.browseActions,.queueModes,.pager');
+  const width=group?1.016:1.038;
+  state.x.to(active?(group?1.033:1.075):hover?width:1,active ? .26 : undefined);
+  state.y.to(active?1.08:hover?1.04:1,active ? .38 : undefined);
 }
 function ripple(el,x,y){
   const b=el.getBoundingClientRect(),surface=el.closest('dialog')||document.body;
@@ -392,7 +393,14 @@ function pressEnd(event){
   pressTargets.delete(event.pointerId);
   if(state.range)return state.range.resize(false);
   if(state.toggle)return setDrop(state.toggle,false);
-  pressControl(state.el,false);
+  const target=state.optic||state.el;
+  if(state.pulled){
+    const offset=target.style.translate;
+    target.style.removeProperty('translate');
+    if(effectsAllowed()&&target.isConnected)target.animate([{translate:offset},{translate:'0 0'}],
+      {duration:320,easing:'cubic-bezier(.18,1.48,.37,1)'});
+  }
+  pressControl(target,false);
   if(state.optic&&state.optic!==hoverButton)trackLens(state.optic,'press',false);
 }
 document.addEventListener('pointerdown',e=>{
@@ -404,8 +412,8 @@ document.addEventListener('pointerdown',e=>{
   const el=e.target.closest(motionTarget);
   if(!el||!effectsAllowed())return;
   const optic=opticalTarget(el);
-  pressTargets.set(e.pointerId,{el,optic});
-  pressControl(el,true);
+  pressTargets.set(e.pointerId,{el,optic,x:e.clientX,y:e.clientY});
+  if(optic||!el.closest('.prefTabs,.browseTabs,#browsePicker,.option,.choiceOption,.sourceOption,.navrow'))pressControl(optic||el,true);
   if(optic)trackLens(optic,'press',true);
   ripple(el,e.clientX,e.clientY);
 },true);
@@ -418,6 +426,15 @@ window.addEventListener('blur',releasePresses);
 window.addEventListener('pagehide',releasePresses);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releasePresses()});
 document.addEventListener('pointermove',e=>{
+  const state=pressTargets.get(e.pointerId);
+  if(state?.optic&&effectsAllowed()&&state.optic.isConnected){
+    const dx=e.clientX-state.x,dy=e.clientY-state.y;
+    if(e.pointerType==='touch'&&Math.abs(dy)>Math.abs(dx))return;
+    if(!state.pulled&&Math.hypot(dx,dy)<4)return;
+    state.pulled=true;
+    state.optic.style.translate=8*Math.tanh(dx/45)+'px '+6*Math.tanh(dy/45)+'px';
+    return;
+  }
   if(e.pointerType==='mouse'&&!e.buttons)illuminate(e.clientX,e.clientY,e.target.closest(lightTarget));
 },{passive:true});
 document.addEventListener('pointerout',e=>{if(!e.relatedTarget||hoverButton&&!hoverButton.contains(e.relatedTarget))clearLight()});

@@ -242,10 +242,10 @@ async function review(width,height,storageState,extra=false){
       const a=await first.boundingBox(),b=await next.boundingBox();
       await page.mouse.move(a.x+a.width/2,a.y+a.height/2);
       await page.mouse.down();await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:6});
-      assert.equal(await first.getAttribute('aria-pressed'),'true','no premature action during drag');
+      assert.equal(await first.getAttribute('aria-checked'),'true','no premature action during drag');
       await page.mouse.up();
-      await page.waitForSelector('.prefTabs [data-do="tab:appearance"][aria-pressed=true]');
-      assert.equal(await page.locator('.prefTabs [aria-pressed=true]').count(),1);
+      await page.waitForSelector('.prefTabs [data-do="tab:appearance"][aria-checked=true]');
+      assert.equal(await page.locator('.prefTabs [aria-checked=true]').count(),1);
       await first.press('Enter');await page.waitForSelector('#sleepSelect');
       assert.equal(await page.locator('.prefTabs .movingHighlight').count(),0,'keyboard activation does not drift');
       if(mobile&&engine==='chromium'){
@@ -256,10 +256,10 @@ async function review(width,height,storageState,extra=false){
         for(const end of ['touchCancel','touchEnd']){
           await touch('touchStart',0);
           for(const fraction of [.15,.36,.58,.8,1])await touch('touchMove',fraction);
-          assert.equal(await first.getAttribute('aria-pressed'),'true');
+          assert.equal(await first.getAttribute('aria-checked'),'true');
           await touch(end);
           await settle();
-          assert.equal(await next.getAttribute('aria-pressed'),String(end==='touchEnd'),'touch drag commits only when released');
+          assert.equal(await next.getAttribute('aria-checked'),String(end==='touchEnd'),'touch drag commits only when released');
         }
         await session.detach();
       }
@@ -755,14 +755,14 @@ async function manage(){
     const page=await browser.newPage({viewport:{width,height:width<500?844:920},colorScheme:'dark',hasTouch:width<500});
     const shot=async label=>{if(output)await page.screenshot({path:join(output,engine+'-'+width+'-admin-'+label+'.png')})};
     try{
-      await page.goto(desk.url,{waitUntil:'commit'});await page.waitForSelector('#rows tr');
+      await page.goto(desk.url,{waitUntil:'commit'});await page.locator('#rows tr').first().waitFor();
       await page.click('#refresh');await started.promise;
       try{
         await page.click('#diagnostics summary');
         await page.waitForFunction(()=>document.querySelector('#diagnostics').open);
         await page.waitForTimeout(100);
       }finally{release.resolve()}
-      await page.waitForSelector('#events tr',{timeout:6000});
+      await page.locator('#events tr').first().waitFor({timeout:6000});
       assert.deepEqual(flags,[false,false,true],'opening diagnostics while refreshing should trigger one follow-up');
       const refresh=page.locator('#refreshEvents');
       await refresh.press('Enter');

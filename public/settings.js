@@ -551,7 +551,7 @@ function preferencePage(){
        <p class="prefHint">正值让歌词提前，负值让歌词延后。将光影调至零可关闭动画。</p>`;
   }else inner=settingsTab==='profile'?profileSettings():accountRows();
   return `<section class="preferences"><div class="prefTitle"><h1>设置</h1>${!['accounts','profile'].includes(settingsTab)?'<button class="link" data-do="resetPrefs">恢复默认</button>':''}</div>
-     <div class="prefTabs">${Object.entries(tabs).map(([key,label])=>`<button aria-pressed="${key===settingsTab}" data-do="tab:${key}">${label}</button>`).join('')}</div>
+     <div class="prefTabs" role="radiogroup" aria-label="设置分类">${Object.entries(tabs).map(([key,label])=>`<button role="radio" aria-checked="${key===settingsTab}" data-do="tab:${key}">${label}</button>`).join('')}</div>
      <div id="prefPanel">${inner}</div></section>`;
 }
 function showPreferences(tab='playback'){

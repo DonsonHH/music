@@ -113,7 +113,7 @@ try{
   assert.equal(await page.locator('.card').count(),6);
   if(scale===1&&width<=1440){
     await page.click('.profile');await page.fill('#login [name=username]','example-owner');await page.fill('#login [name=password]',password);
-    await page.click('#login button');await page.waitForSelector('#browseHome');
+    await page.click('#login button:not([type=button])');await page.waitForSelector('#browseHome');
     assert.equal(requests.filter(x=>x==='/api/library').length,0);
     requests.length=0;
     // Navigate again without a hard reload. Request events alone also count
@@ -196,7 +196,7 @@ try{
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.waitForSelector('.hero');
  await page.click('.profile');await page.fill('#login [name=username]','example-owner');await page.fill('#login [name=password]',password);
- await page.click('#login button');
+ await page.click('#login button:not([type=button])');
  await page.waitForSelector('[data-do=retryLibrary]');
  assert.equal(await page.locator('#login').count(),0);
  let remainingFailures=2;

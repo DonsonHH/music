@@ -13,7 +13,7 @@ let wanted,serial=0,enabled=true,root,preflight,ready=false;
 const url=document.currentScript?.src||document.currentScript?.dataset.glassWorker;
 const selector='[data-glass]';
 const backdrop='header,#player,#rail,#stage,.prefBox,.hero,.browseFeature,.browseTools,.browseBatch,.subactions,#queue,dialog,.sheet,.switches,.userRow,main';
-const except='input,textarea,svg,video,canvas,audio,iframe,[data-glass-host],[data-glass-skip],[data-glass-mounted],#verses,.queueRows,#qrFrame,.profile';
+const except='input,textarea,svg,video,canvas,audio,iframe,[data-glass-host],[data-glass-skip],[data-glass-mounted],#verses,.queueRows,#qrFrame,.profile,#rows,#events,#fields';
 const cap=12;
 function paint(){
   root.render([...surfaces.values()].map(({skin,key,still,tinted,face})=>
@@ -42,8 +42,8 @@ function detach(){
   if(changed)paint();
 }
 function mount(el){
-  if(!el||!enabled||!eligible()||el.matches(':disabled,[aria-disabled=true],input,select,textarea')||
-    el.closest('[inert],[hidden],dialog:not([open])'))return;
+  if(!el||!enabled||!eligible()||el.matches(':disabled,[aria-disabled=true],input,select,textarea,details,dialog')||
+    el.closest('[inert],[hidden],dialog:not([open]),#rows,#events'))return;
   if(surfaces.has(el)){
     const entry=surfaces.get(el);
     if(entry.skin.parentNode===el){
@@ -90,13 +90,15 @@ function show(el){
   }
   try{
     const worker=preflight=new Worker(url);
-    const timer=setTimeout(()=>finish(false),39000);
+    const timer=setTimeout(()=>finish(false),13000);
     function finish(ok){
       if(worker!==preflight)return;
       clearTimeout(timer);preflight=null;worker.terminate();
       enabled=ready=ok;
       const next=wanted;wanted=null;
-      if(ok&&next?.isConnected&&eligible())show(next);
+      // A cold driver may finish well after the pointer left, or while a
+      // new page has keyboard focus. Never animate that stale target.
+      if(ok&&next?.isConnected&&next.matches(':hover,:active')&&eligible())show(next);
     }
     worker.onmessage=event=>finish(event.data===true);
     worker.onerror=e=>{e.preventDefault();finish(false)};
@@ -110,6 +112,7 @@ function sync(){
 }
 window.dmGlass={
   show,clear,
+  get status(){return !enabled?'fallback':ready?'ready':'waiting'},
   turn(control,change,direction='left'){
     if(!eligible()||!control?.isConnected||!root||!enabled)return false;
     try{
@@ -120,12 +123,11 @@ window.dmGlass={
 };
 document.addEventListener('pointerover',intent,{passive:true,capture:true});
 document.addEventListener('pointerdown',intent,{passive:true,capture:true});
-document.addEventListener('focusin',intent,true);
 document.addEventListener('visibilitychange',sync);
 window.addEventListener('pagehide',clear);
 reduce.addEventListener('change',sync);
 navigator.connection?.addEventListener?.('change',sync);
 // A retained lens is only a rendering cache. Never keep old account surfaces.
 window.addEventListener('dm:glass-clear',clear);
-const current=document.querySelector('[data-glass]:hover,[data-glass]:focus-within');
+const current=document.querySelector('[data-glass]:hover,[data-glass]:active');
 if(current)show(current);

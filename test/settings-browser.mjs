@@ -75,7 +75,7 @@ async function run(width,height){
   assert.equal(await prefs('priority').getAttribute('value'),'qq');
   await button('tab:appearance');assert.equal(await prefs('offset').inputValue(),'1.2');
   await button('resetPrefs');await button('tab:playback');await button('resetPrefs');
-  step='login';await click('.profile');await p.fill('[name=username]',username);await p.fill('[name=password]',password);await click('#login button');
+  step='login';await click('.profile');await p.fill('[name=username]',username);await p.fill('[name=password]',password);await click('#login button:not([type=button])');
   await p.waitForSelector('#browseHome');await settings();await p.waitForSelector('[data-do="tab:accounts"]');await button('tab:accounts');
   await p.waitForFunction(()=>!document.querySelector('[data-do=refreshAccounts]').disabled);
   assert.equal(await p.locator('.platformLine').count(),12);assert.equal(await p.locator('.prefError').count(),0);

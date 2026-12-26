@@ -43,7 +43,10 @@ function springMotion(from,target,update,{omega=22,zeta=.68,velocity=0,done}={})
     if(springSteps.size&&!springFrame)springFrame=requestAnimationFrame(advanceSprings);
   }
   to(target);
-  return {to,stop,get value(){return value},get velocity(){return velocity}};
+  function place(next){
+    stop();value=target=next;velocity=0;update(value,velocity);
+  }
+  return {to,stop,place,get value(){return value},get velocity(){return velocity}};
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&springFrame){cancelAnimationFrame(springFrame);advanceSprings(performance.now())}

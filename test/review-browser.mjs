@@ -178,9 +178,9 @@ try{
  console.log(engine,'rapid paused changes and guest default playback switch passed');
  await page.goto(origin+'/#settings/accounts',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#login');await page.fill('[name=username]','listener');await page.fill('[name=password]',password);
- await click('#login button');await page.waitForSelector('[data-do="connect:qq"]');
+ await click('#login button:not([type=button])');await page.waitForSelector('[data-do="connect:qq"]');
  assert.equal(new URL(page.url()).hash,'#settings/accounts');
- assert.equal(await page.locator('[data-do="tab:accounts"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('[data-do="tab:accounts"]').getAttribute('aria-checked'),'true');
  await click('[data-do="connect:netease"]');
  await page.waitForSelector('#qrFrame img');
  await page.waitForSelector('[data-do="unlink:netease"]');

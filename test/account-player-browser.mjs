@@ -61,7 +61,7 @@ const paused=()=>page.locator('audio').evaluate(a=>a.paused);
 try{
   await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});
   await click('.profile');await page.fill('#login [name=username]','fixture');
-  await page.fill('#login [name=password]',password);await click('#login button');
+  await page.fill('#login [name=password]',password);await click('#login button:not([type=button])');
   await page.waitForSelector('#browseHome');
   await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
   await page.check('[data-pref=dockLyrics]');

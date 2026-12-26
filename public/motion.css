@@ -8,7 +8,11 @@
 #modal{--in:260ms;--out:175ms;--from:translateY(14px) scale(.93)}
 #modal::backdrop{opacity:1;transition:opacity .24s var(--enter)}
 #modal[data-closing]::backdrop{opacity:0;transition:opacity .16s var(--exit)}
-#qualityMenu,#sourcePicker{--curve:var(--spring);--from:scale(.96);--away:scale(.965)}
+#qualityMenu,#sourcePicker,.glassOptions{
+  --curve:var(--spring);--rise:-7px;--from:translateY(var(--rise)) scale(.94,.73);
+  --away:translateY(var(--rise)) scale(.96,.81)
+}
+:is(#qualityMenu,#sourcePicker,.glassOptions)[data-side=above]{--rise:7px}
 #queue{transform-origin:bottom right;--from:translateY(12px) scale(.95);--out:165ms}
 #browsePicker{transform-origin:top center;--from:translateY(-5px) scale(.96);--away:translateY(-5px) scale(.96);--in:180ms;--out:130ms}
 #stage{--target:translateY(var(--pull,0px));--in:290ms;--out:205ms;--from:translateY(28px) scale(.98);--away:translateY(38px) scale(.985);--curve:var(--morph)}
@@ -39,7 +43,7 @@
 button,#controls .ic{transition:transform .21s var(--spring),background-color .16s,color .16s,opacity .16s}
 button:active,#controls .ic:active{transition-duration:85ms;transition-timing-function:var(--enter)}
 .prefRow input[role=switch]:after{transition:transform .2s var(--spring),scale .17s var(--spring)}
-#tools button:active{scale:.96}
+:is(#tools,#controls,#account,#arrows,.browseActions) button:active>svg{scale:.96}
 .ic[data-do^="like:"] svg{transition:transform .22s var(--spring)}
 .ic[data-do^="like:"]:active svg{transform:scale(.82);transition-duration:80ms}
 @keyframes heartBeat{0%{transform:scale(.84)}42%{transform:scale(1.23)}72%{transform:scale(.975)}100%{transform:scale(1)}}
