@@ -174,7 +174,7 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();e.stopPropagation();
   const to=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+list.length)%list.length;
   const next=list[to];tabStop(bar,next);next.focus({preventScroll:true});
-  if(bar.matches(segmentRail)&&next!==e.target)next.click();
+  if(bar.matches(segmentRail)&&bar.id!=='browsePicker'&&next!==e.target)next.click();
 },true);
 
 // Keep labels, autocomplete and input identity intact. The clear button is

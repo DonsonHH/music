@@ -153,6 +153,29 @@ async function check(width,mode){
       await click('#login .primary');await page.locator('dialog').waitFor({state:'hidden'});
       await page.locator('#account [aria-label=账号菜单]').waitFor();
       expect(!await page.locator('#login [type=password]').evaluateAll(es=>es.some(el=>el.value)),'no value kept on the signed in page');
+      const searches=[];
+      await page.route('**/api/explore?*',r=>{
+        const params=new URL(r.request().url()).searchParams;
+        if(params.get('op')==='search')searches.push(params.get('type'));
+        return r.fulfill({json:{items:[],tracks:[],warnings:[]}});
+      });
+      const query=page.locator('#query'),picker=page.locator('#browsePicker');
+      await query.focus();await query.press('Tab');
+      const selected=()=>picker.evaluate(el=>el.querySelector('[aria-checked=true]')===document.activeElement?
+        document.activeElement.dataset.browseKind:'outside');
+      assert.equal(await selected(),'song');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await selected(),'playlist','choosing a kind keeps focus in the search group');
+      await page.keyboard.press('ArrowRight');assert.equal(await selected(),'album');
+      await page.keyboard.press('Enter');assert(await query.evaluate(el=>el===document.activeElement));
+      await query.fill('album sample');await query.press('Tab');
+      if(await page.locator('#clearSearch').evaluate(el=>el===document.activeElement))await page.keyboard.press('Tab');
+      assert.equal(await selected(),'album');
+      await page.keyboard.press('ArrowLeft');assert.equal(await selected(),'playlist');
+      assert.deepEqual(searches,[],'an arrow-key preview cannot submit a query');
+      await page.keyboard.press('Space');
+      await page.locator('.browseTabs [aria-checked=true]').waitFor();
+      assert.deepEqual(searches,['playlist']);
     }
     if(mode==='engine'){
       await page.locator('#account [data-do=preferences]').hover();
