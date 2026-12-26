@@ -54,8 +54,10 @@ const highPhone=phone+' and '+dense;
 
 export function clientSource(root,urls){
   const read=name=>readFileSync(join(root,'public',name),'utf8').replace(/\r\n/g,'\n');
-  const template=read('index.html'),icons=read('icons.js'),app=read('app.js'),lens=read('lens.js');
-  const css=['style','discover','personal','player','material','motion','shell','controls','organize','surfaces'].map(name=>read(name+'.css')).join('\n');
+  const template=read('index.html'),icons=read('icons.js'),app=read('app.js'),lens=read('lens.js'),optics=read('optics.js');
+  const moduleHash=hash(optics);
+  const material={src:'/v/'+moduleHash.toString('hex')+'/optics.js',integrity:'sha256-'+moduleHash.toString('base64')};
+  const css=['style','discover','personal','player','material','motion','shell','controls','organize','surfaces','glass'].map(name=>read(name+'.css')).join('\n');
   // Keep the fixed player and its sheets in the static bundle. Only the fixed
   // source template is read here, well before a library is supplied.
   const from=template.indexOf('<section id="stage"'),to=template.indexOf(entry);
@@ -81,14 +83,14 @@ export function clientSource(root,urls){
     .replace('// organize module',()=>read('organize.js'))
     .replace('// lyric motion module',()=>read('lyric-motion.js'))
     .replace('// stage module',()=>read('player.js'))
-    .replace('// interface module',()=>read('interface.js'))
+    .replace('// interface module',()=>read('interface.js')+'\nconst glassAsset='+JSON.stringify(material)+';\n'+read('glass.js'))
     .replace('// personal module',()=>read('personal.js'))
     .replace('// cover module',()=>read('covers.js'))
     .replace('// discovery module',()=>read('discover.js'));
   if(!['hydratePreferences','discoveryRender','musicBatch','stageArt'].every(fn=>script.includes('function '+fn+'(')))throw Error('Missing UI module');
   const heroRules='@media '+highDesktop+'{.hero{--hero:var(--full)}}@media '+highPhone+'{.hero{--hero:var(--dense)}}';
   const cssVersioned=css.replace('/* hero density */',heroRules).replace(/url\((\/(?:art|thumb|compact)\/[a-z]+\.webp)\)/g,(_,path)=>'url('+urls[path]+')');
-  return {html,script,css:cssVersioned,lens,input:hash([html,script,cssVersioned,lens].join('\0')).toString('base64')};
+  return {html,script,css:cssVersioned,lens,optics,input:hash([html,script,cssVersioned,lens].join('\0')).toString('base64')};
 }
 
 // Only the anonymous, already-public projection is eligible for the guest
@@ -109,6 +111,7 @@ export function buildPage(root,urls){
   const app=asset('app.js',client.script,'text/javascript',client.br?.script);
   const style=asset('app.css',client.css,'text/css',client.br?.css);
   const lens=asset('lens.js',client.lens,'text/javascript',client.br?.lens);
+  asset('optics.js',source.optics,'text/javascript');
   // Only a verified, explicitly retained public build can supply old URLs.
   // Never serve a newer file for a missing hash or scan arbitrary directories.
   const prior=join(root,'src','client.previous.json');
@@ -117,6 +120,7 @@ export function buildPage(root,urls){
     asset('app.js',previous.script,'text/javascript');
     asset('app.css',previous.css,'text/css');
     asset('lens.js',previous.lens,'text/javascript');
+    if(previous.optics)asset('optics.js',previous.optics,'text/javascript');
   }
   const shell=source.html.replaceAll('/mark.svg',urls['/mark.svg']).replace(sheet,'')
     .replace('<div id="shell">','<div id="shell" inert>')

@@ -2,7 +2,7 @@
   "name":"donson-music",
   "private":true,
   "type":"module",
-  "scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs","qa":"node test/browser.mjs"},
+  "scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs","qa":"node test/browser.mjs","build:glass":"node deploy/build-glass.mjs","check:glass":"node deploy/build-glass.mjs --check"},
   "engines":{"node":">=22.16"},
-  "devDependencies":{"playwright":"1.63.0","esbuild":"0.28.2"}
+  "devDependencies":{"playwright":"1.63.0","esbuild":"0.28.2","react":"19.3.0","react-dom":"19.3.0","scheduler":"0.28.0"}
 }

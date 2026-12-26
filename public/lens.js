@@ -18,7 +18,7 @@ out vec4 color;
 uniform vec2 size,mouse;
 uniform vec4 rail;
 uniform vec3 tint;
-uniform float radius,light,ellipse;
+uniform float radius,light,ellipse,lastStop;
 uniform int kind;
 
 float box(vec2 p,vec2 halfSize,float r){
@@ -40,11 +40,11 @@ vec3 field(vec2 p){
     return mix(glow,bar,1.-smoothstep(-.45,.45,d));
   }
   // rail = first stop offset, pitch, half-height and horizontal end inset.
-  float pitch=rail.y,halfWidth=pitch*2.+rail.w;
-  float d=box(p-vec2(rail.x+pitch*2.,0),vec2(halfWidth,rail.z),rail.z);
+  float pitch=rail.y,middle=pitch*lastStop*.5,halfWidth=middle+rail.w;
+  float d=box(p-vec2(rail.x+middle,0),vec2(halfWidth,rail.z),rail.z);
   vec3 ink=mix(vec3(.51,.38,.84),vec3(.70,.58,1.),clamp(1.+p.x/halfWidth,0.,1.));
   vec3 paint=mix(ink,mix(base,vec3(.55,.55,.60),.27),smoothstep(-.6,.6,p.x));
-  float mark=clamp(round((p.x-rail.x)/pitch),0.,4.);
+  float mark=clamp(round((p.x-rail.x)/pitch),0.,lastStop);
   float spot=length(p-vec2(rail.x+pitch*mark,0));
   paint=mix(paint,vec3(1),.72*(1.-smoothstep(1.9,2.6,spot)));
   return mix(glow,paint,1.-smoothstep(-.6,.6,d));
@@ -93,7 +93,7 @@ void main(){
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))return false;
     gl.useProgram(program);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     uniform={};
-    for(const name of ['size','mouse','rail','radius','light','kind','tint','ellipse'])
+    for(const name of ['size','mouse','rail','radius','light','kind','tint','ellipse','lastStop'])
       uniform[name]=gl.getUniformLocation(program,name);
     return true;
   }
@@ -116,6 +116,7 @@ void main(){
         Math.round(b.width*w/width),Math.round(b.height*h/height));
       gl.uniform1f(uniform.radius,view.radius);
       gl.uniform1f(uniform.ellipse,Number(view.ellipse));
+      if(view.lastStop)gl.uniform1f(uniform.lastStop,view.lastStop);
       gl.uniform2f(uniform.size,b.width/2,b.height/2);
       const px=pointer?2*(pointer[0]-b.left)/b.width-1:-.3;
       const py=pointer?2*(pointer[1]-b.top)/b.height-1:-.5;
@@ -244,10 +245,11 @@ void main(){
       const view={box,kind,radius,ellipse:rounding==='50%'};
       if(kind==='quality'){
         const rail=el.closest('.levelRail'),dots=rail?.querySelectorAll('.levelStops i');
-        if(dots?.length===5){
-          const first=dots[0].getBoundingClientRect(),last=dots[4].getBoundingClientRect();
+        if(dots?.length>=2){
+          view.lastStop=dots.length-1;
+          const first=dots[0].getBoundingClientRect(),last=dots[view.lastStop].getBoundingClientRect();
           const offset=first.left+first.width/2;
-          const pitch=(last.left-first.left)/4;
+          const pitch=(last.left-first.left)/view.lastStop;
           const fill=rail.querySelector('.levelFill');
           if(pitch>0&&fill)view.rail=[offset-box.left-box.width/2,pitch,
             fill.getBoundingClientRect().height/2,offset-fill.getBoundingClientRect().left];

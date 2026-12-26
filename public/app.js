@@ -169,6 +169,7 @@ async function refresh(initial){
   const changed=owner!==data.owner;
   viewer=data.user;policy=data.policy;owner=data.owner;isAdmin=viewer?.role==='owner';
   if(changed){
+    glassControls.clear();
     resetSources();
     discoveryReset();stopMedia();coverQueue.reset();tintPlayer(null);current=null;queue=[];db.clear();results=[];visible=[];
     historyIds=[];likes=[];lists=[];playNext=[];removedSong=null;random=false;loop=0;query='';$('query').value='';
@@ -406,8 +407,9 @@ function controlButtons(){
   const bar=$('controls');
   if(!bar.firstElementChild)bar.innerHTML=btn('shuffle','随机播放','shuffle',18)+btn('prev','上一首','prev',21)+
     btn('toggle','播放','play',21,'mainPlay')+btn('next','下一首','next',21)+btn('loop','顺序播放','repeat',19);
-  const [shuffle,,toggle,,repeat]=bar.children;
-  for(const button of bar.children)button.disabled=!current;
+  const buttons=bar.querySelectorAll(':scope > button');
+  const [shuffle,,toggle,,repeat]=buttons;
+  for(const button of buttons)button.disabled=!current;
   shuffle.classList.toggle('accent',random);shuffle.setAttribute('aria-pressed',String(random));
   const label=audio.paused?'播放':'暂停';
   if(toggle.title!==label){
@@ -1143,13 +1145,6 @@ document.addEventListener('keydown',e=>{
     else $('query').blur();
   }
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.closest('.glassChoice'))return;
-  const tabs=e.target.closest('.prefTabs,.browseTabs,#browsePicker');
-  if(tabs&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
-    e.preventDefault();
-    const steps=[...tabs.querySelectorAll('button')],i=steps.indexOf(e.target);
-    const step=e.key==='Home'?0:e.key==='End'?steps.length-1:(i+(e.key==='ArrowLeft'?-1:1)+steps.length)%steps.length;
-    steps[step]?.focus({preventScroll:true});return;
-  }
   if(e.key==='/'&&$('stage').hidden){e.preventDefault();$('query').focus()}
   if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
   if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1);

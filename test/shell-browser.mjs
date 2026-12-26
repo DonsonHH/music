@@ -40,7 +40,8 @@ async function check(width){
     assert(initial.body<=width&&initial.player.end<=width,'no horizontal overflow');
     if(width>970){
       assert.equal(initial.rail.x,12);assert.equal(initial.top.y,12);assert.equal(initial.rail.radius,24);
-      assert.equal(initial.top.radius,22);assert.equal(initial.rail.h,height-24);
+      assert.equal(initial.top.radius,initial.top.h/2,'the header and the 48px controls have concentric ends');
+      assert.equal(initial.rail.h,height-24);
       assert.equal(initial.rail.w,width<1080?72:256);assert(initial.player.x>initial.rail.end);
       assert(Math.abs(initial.top.x-initial.player.x)<2);
       await click('#rail [data-do=foldRail]');

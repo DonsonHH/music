@@ -1,0 +1,192 @@
+// Native hosts use the upstream GlassLayer as a replaceable first paint.
+// No runtime, backdrop capture or network is required for the actual actions.
+const glassControls=(()=>{
+  const group='#arrows,#account,#controls,.browseActions,.queueModes,.prefTabs,.browseTabs,#browsePicker,.pager';
+  const field='#search,.insetSearch,.fieldGlass';
+  const panel=group+','+field;
+  const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button';
+  const ignore='#verses,.queueRows,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
+  let wanted,loading=false,failed=false;
+  const allow=()=>effectsAllowed()&&!failed;
+  function host(node){
+    if(!(node instanceof Element))return;
+    const el=node.closest(panel+','+separate);
+    if(!el||el.matches(':disabled,[aria-disabled=true]')||el.closest(ignore))return;
+    const parent=el.closest(panel);
+    return parent||el;
+  }
+  function describe(el){
+    if(!el||el.hasAttribute('data-glass'))return;
+    const passive=el.matches(field+',.prefTabs,.browseTabs,#browsePicker');
+    if(passive)el.setAttribute('data-glass-passive','');
+    el.dataset.glass=el.matches('.primary,.destructive')?'tinted':el.matches(field)?'frosted':'hybrid';
+  }
+  function intent(event){
+    const el=host(event.target);
+    if(!el||!allow())return;
+    describe(el);
+    if(window.dmGlass){window.dmGlass.show(el);return}
+    wanted=el;
+    if(loading)return;
+    loading=true;
+    const script=document.createElement('script');
+    script.async=true;script.fetchPriority='low';
+    script.src=glassAsset.src;script.integrity=glassAsset.integrity;
+    script.onerror=()=>{failed=true;loading=false;wanted=null;script.remove()};
+    script.onload=()=>{
+      loading=false;
+      if(wanted?.isConnected&&allow())window.dmGlass?.show(wanted);
+      wanted=null;
+    };
+    document.head.append(script);
+  }
+  for(const type of ['pointerover','pointerdown','focusin'])document.addEventListener(type,intent,{capture:true,passive:true});
+  function clear(){
+    wanted=null;window.dmGlass?.clear();
+  }
+  window.addEventListener('dm:lens-unavailable',clear);
+  return {clear,host};
+})();
+
+// A native range and a native checkbox keep their keyboard and AT contracts.
+// A drag previews the new side without applying settings on each pointermove.
+let switchPull,swallowSwitch;
+document.addEventListener('pointerdown',event=>{
+  swallowSwitch=null;
+  const input=event.target.closest('.switchGlass')?.querySelector('input[role=switch]:enabled');
+  if(!input||!event.isPrimary||event.button!==0)return;
+  switchPull={input,x:event.clientX,y:event.clientY,id:event.pointerId,from:input.checked?1:0};
+},true);
+document.addEventListener('pointermove',event=>{
+  const state=switchPull;
+  if(!state||state.id!==event.pointerId)return;
+  const {input,x,y,from}=state,dx=event.clientX-x,dy=event.clientY-y;
+  if(!state.dragging){
+    if(Math.abs(dy)>5&&Math.abs(dy)>Math.abs(dx))return endSwitch();
+    if(Math.abs(dx)<4)return;
+    state.dragging=true;
+    if(!input.isConnected)return endSwitch();
+    input.setPointerCapture(state.id);
+  }
+  const travel=Math.max(1,input.clientWidth-input.clientHeight);
+  state.ratio=Math.max(0,Math.min(1,from+dx/travel));
+  const drop=input.nextElementSibling;
+  drop.style.setProperty('--drop-position',state.ratio*travel+'px');
+  input.parentNode.classList.add('sliding');
+},true);
+function endSwitch(event){
+  const state=switchPull;
+  if(!state||event?.pointerId!=null&&state.id!==event.pointerId)return;
+  switchPull=null;
+  const {input,ratio,dragging}=state;
+  if(!dragging)return;
+  input.parentElement?.classList.remove('sliding');
+  input.nextElementSibling?.style.removeProperty('--drop-position');
+  if(!input.isConnected)return;
+  swallowSwitch=input;
+  const commit=event?.type==='pointerup'&&!input.disabled&&Math.abs(event.clientY-state.y)<36;
+  const value=ratio>=.5;
+  if(commit&&input.checked!==value){
+    input.checked=value;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  }else setDrop(input);
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,endSwitch,true);
+window.addEventListener('blur',()=>{endSwitch();swallowSwitch=null});
+document.addEventListener('click',event=>{
+  if(!swallowSwitch||!event.detail||!event.target.closest('.switchGlass')?.contains(swallowSwitch))return;
+  event.preventDefault();event.stopImmediatePropagation();swallowSwitch=null;
+},true);
+
+// Give native segmented controls and transport groups one Tab stop. Only an
+// explicit activation submits a toolbar action. Arrow keys select a segment.
+const segmentRail='.prefTabs,.browseTabs,#browsePicker';
+const nativeBars='#arrows,#account,#controls,.pager,.queueModes';
+const barLabels={arrows:'浏览历史',account:'设置和账号',controls:'播放控制'};
+function barEntries(bar){
+  return [...bar.querySelectorAll(':scope > button')].filter(el=>!el.disabled&&!el.hidden&&el.getClientRects().length);
+}
+function tabStop(bar,target){
+  const entries=barEntries(bar);
+  const next=entries.find(el=>el===target)||entries.find(el=>el.getAttribute('aria-pressed')==='true'&&bar.matches(segmentRail))||
+    entries.find(el=>el.tabIndex===0&&el.hasAttribute('tabindex'))||entries.find(el=>el.matches('.mainPlay'))||entries[0];
+  for(const b of bar.querySelectorAll(':scope > button')){
+    if(b.tabIndex!==(b===next?0:-1))b.tabIndex=b===next?0:-1;
+  }
+  if(!bar.getAttribute('role'))bar.setAttribute('role',bar.matches(segmentRail)?'group':'toolbar');
+  if(!bar.getAttribute('aria-label'))bar.setAttribute('aria-label',barLabels[bar.id]||
+    (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':'队列操作'));
+}
+function updateBars(){
+  for(const bar of document.querySelectorAll(nativeBars+','+segmentRail))tabStop(bar);
+}
+function watchBars(records){
+  const dirty=new Set();
+  for(const record of records){
+    const target=record.target;
+    if(record.type==='attributes'){
+      const parent=target.parentElement;
+      if(parent?.matches(nativeBars+','+segmentRail))dirty.add(parent);
+      continue;
+    }
+    if(target.matches(nativeBars+','+segmentRail))dirty.add(target);
+    if(target.matches('main,#search,.discovery,#queue,#content,#player')){
+      for(const bar of target.querySelectorAll(nativeBars+','+segmentRail))dirty.add(bar);
+    }
+  }
+  for(const bar of dirty)if(bar.isConnected)tabStop(bar);
+}
+new MutationObserver(watchBars).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed','disabled']});
+window.addEventListener('resize',updateBars);
+document.addEventListener('focusin',e=>{
+  const group=e.target.parentElement;
+  if(group?.matches(nativeBars))tabStop(group,e.target);
+});
+document.addEventListener('keydown',e=>{
+  const bar=e.target.parentElement;
+  if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||!bar?.matches(nativeBars+','+segmentRail)||
+     !['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  const list=barEntries(bar),index=list.indexOf(e.target);
+  if(index<0)return;
+  e.preventDefault();e.stopPropagation();
+  const to=e.key==='Home'?0:e.key==='End'?list.length-1:(index+(e.key==='ArrowRight'?1:-1)+list.length)%list.length;
+  const next=list[to];tabStop(bar,next);next.focus({preventScroll:true});
+  if(bar.matches(segmentRail)&&next!==e.target)next.click();
+},true);
+
+// Keep labels, autocomplete and input identity intact. The clear button is
+// outside the label's accessible name and never submits or copies a value.
+function prepareField(input){
+  if(!input.matches('dialog label input:not([type=file],[type=hidden],[type=range],[type=checkbox],[type=radio])'))return;
+  let wrap=input.closest('.fieldGlass');
+  if(!wrap){
+    const label=input.labels?.[0],caption=(label?.firstChild?.textContent||input.placeholder||'内容').trim();
+    wrap=document.createElement('span');wrap.className='fieldGlass';
+    wrap.setAttribute('data-glass-skip','');
+    const clear=document.createElement('button');
+    clear.type='button';clear.className='fieldClear';clear.setAttribute('aria-label','清空'+caption);
+    clear.innerHTML=icon('close',16);clear.tabIndex=-1;
+    clear.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')e.preventDefault()});
+    clear.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();
+      if(input.disabled||input.readOnly)return;
+      input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});
+    });
+    input.before(wrap);wrap.append(input,clear);
+  }
+  const visible=!!input.value&&!input.disabled&&!input.readOnly;
+  wrap.classList.toggle('filled',visible);wrap.querySelector('.fieldClear').inert=!visible;
+}
+new MutationObserver(records=>{
+  if(!modal.open)return;
+  for(const event of records){
+    for(const node of event.addedNodes)if(node.nodeType===1&&!node.matches('dm-skin,.fieldGlass')){
+      if(node.matches('input'))prepareField(node);
+      else for(const input of node.querySelectorAll('input'))prepareField(input);
+    }
+  }
+}).observe(modal,{childList:true,subtree:true});
+for(const type of ['input','change','focusin'])modal.addEventListener(type,e=>{
+  if(e.target instanceof HTMLInputElement&&!e.isComposing)prepareField(e.target);
+});

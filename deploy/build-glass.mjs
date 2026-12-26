@@ -1,0 +1,44 @@
+// Offline release tool. Neither the site nor the desktop launcher runs npm.
+import {createRequire} from 'node:module';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {join,resolve} from 'node:path';
+import {brotliCompressSync,gzipSync} from 'node:zlib';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const deps=resolve(process.env.GLASS_NODE_MODULES||join(root,'node_modules'));
+const require=createRequire(join(deps,'build.cjs'));
+const read=path=>readFileSync(path,'utf8').replace(/\r\n/g,'\n');
+const expected=JSON.parse(read(join(root,'package.json'))).devDependencies;
+const vendor=join(root,'vendor','liquid-glass');
+const origin=JSON.parse(read(join(vendor,'source.json')));
+for(const [file,sha] of Object.entries(origin.files)){
+  if(createHash('sha256').update(read(join(vendor,file))).digest('hex')!==sha)
+    throw Error('Review the pinned Liquid Glass source before replacing '+file);
+}
+for(const name of ['react','react-dom','scheduler','esbuild']){
+  if(require(name+'/package.json').version!==expected[name])throw Error('Unexpected build dependency '+name);
+}
+const licenses=new Set(['Liquid Glass UI · '+origin.upstream+' @ '+origin.ref,read(join(vendor,'LICENSE')),
+  read(join(vendor,'glass-surface.tsx')).split('//   MIT License')[1].split('import {')[0].trim().replace(/^\/\/ ?/gm,'').trim(),
+  ...['react','react-dom','scheduler'].map(n=>read(join(deps,n,'LICENSE')))]);
+const built=require('esbuild').buildSync({
+  absWorkingDir:root,entryPoints:['deploy/optics.jsx'],jsx:'automatic',nodePaths:[deps],bundle:true,platform:'browser',
+  define:{'process.env.NODE_ENV':'"production"'},format:'iife',charset:'utf8',target:['es2022'],minify:true,
+  legalComments:'inline',banner:{js:'/*!\n'+[...licenses].join('\n')+'\n*/'},write:false
+});
+if(built.warnings.length)throw Error('Review compiler warnings');
+// esbuild removes all unused DOM machinery from the preflight entry. The
+// official engine, shader constants and spring parameters remain unedited.
+const warm=require('esbuild').buildSync({
+  stdin:{contents:read(join(vendor,'engine.ts'))+'\n'+read(join(root,'deploy','warm-glass.js')),loader:'ts'},
+  format:'iife',minify:true,platform:'browser',treeShaking:true,write:false,legalComments:'none',target:'es2022'
+});
+if(warm.warnings.length)throw Error('Review shader preflight warnings');
+const result='if(typeof document==="undefined"){'+warm.outputFiles[0].text+'}else{'+built.outputFiles[0].text+'}\n';
+const dest=join(root,'public','optics.js');
+if(/<\/script/i.test(result)||!result.includes('webgl2'))throw Error('Not an embeddable optical layer');
+if(process.argv.includes('--check')){
+  if(read(dest)!==result)throw Error('Rebuild the optical layer before shipping');
+}else writeFileSync(dest,result);
+console.log('Liquid Glass',origin.ref,'bytes',Buffer.byteLength(result),'gzip',gzipSync(result).length,'br',brotliCompressSync(result).length);

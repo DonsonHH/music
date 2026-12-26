@@ -147,6 +147,7 @@ function trackLens(el,kind,active){
 }
 function syncEffects(){
   if(!effectsAllowed()){
+    window.dmGlass?.clear();
     awaitingLens.clear();
     if(lensIdle){
       if(window.cancelIdleCallback)cancelIdleCallback(lensIdle);else clearTimeout(lensIdle);

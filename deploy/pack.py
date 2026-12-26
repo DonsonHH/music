@@ -28,6 +28,7 @@ names+=['public/'+kind+'/'+x+'.webp' for kind in ('compact','dense') for x in ar
 names+=['public/'+kind+'/'+x+'.avif' for kind in ('small','regular','dense') for x in art]
 names+=['public/regular/'+x+'.webp' for x in art]
 names+=['public/'+kind+'/'+x+'.avif' for kind in ('compact','dense') for x in ('sunset','sunsetmobile')]
+names+=['public/glass.css','public/glass.js','public/optics.js']
 files={n:root/n for n in names}
 files.update({'bin/music-dl':binary,'bin/LICENSE':binary.parent/'LICENSE'})
 files.update({'bin/private/music-dl':private_binary,'bin/private/LICENSE':private_binary.parent/'LICENSE'})
@@ -63,8 +64,19 @@ def retain_client(release):
  fields=('input','script','css','lens')
  if not isinstance(record,dict) or set(record)-{'br'}!=set(fields) or not all(isinstance(record[k],str) and record[k].strip() for k in fields):
   raise ValueError('Expected a compiled client with an external optical layer')
+ previous={k:record[k] for k in fields}
+ optics=release/'public/optics.js'
+ if optics.exists():
+  if optics.resolve()!=optics or not optics.is_file() or optics.stat().st_size>1_048_576:
+   raise ValueError('Unexpected previous optics path or size')
+  code=optics.read_bytes()
+  if [s for s in manifest.read_text('utf8').splitlines() if s.endswith('  public/optics.js')]!=[digest(code)+'  public/optics.js']:
+   raise ValueError('Previous optics integrity check failed')
+  if '/v/'+digest(code)+'/optics.js' not in record['script']:
+   raise ValueError('Previous client and optics differ')
+  previous['optics']=code.decode('utf8')
  target=out/'client.previous.json'
- target.write_text(json.dumps({k:record[k] for k in fields},ensure_ascii=False,separators=(',',':')),'utf8')
+ target.write_text(json.dumps(previous,ensure_ascii=False,separators=(',',':')),'utf8')
  return target
 if __name__=='__main__':
  parser=argparse.ArgumentParser()

@@ -1,0 +1,181 @@
+/* Glass lives on controls and small floating surfaces. A player row, rail,
+   song, or menu item remains a native hit area inside its shared surface. */
+:root{--glass-gap:8px;--field-height:48px;--group-inset:3px}
+body{
+  --button-clear:linear-gradient(165deg,#ffffff0b,#ffffff01 58%),#dcd6ff0b;
+  --button-edge:inset 0 1px 0 #fff3,inset 0 0 0 1px #ffffff15,inset 0 -1px 0 #ffffff0d;
+  --button-drop:0 2px 5px #0804181c,0 7px 15px #0804180d
+}
+body.light{
+  --button-clear:linear-gradient(160deg,#fffc,#ffffff42),#d8cff840;
+  --button-edge:inset 0 1px 0 #fff,inset 0 0 0 1px #4133551c,inset 0 -1px 0 #ffffff5e;
+  --button-drop:0 2px 4px #2514430b,0 6px 16px #25144309
+}
+/* A dedicated, non-interactive child keeps the real DOM button intact when
+   its label, account or current track changes. Ready only after first draw. */
+[data-glass-target]{isolation:isolate}
+/* A transparent white wash is not a white page. GlassLayer reads the first
+   painted ancestor to pick dark/light optics, so leave that to the panel. */
+body :is(#account,#arrows,#search,#controls,.glassChoice,.prefLevel,.browseFilter,.qualityBadge,.sourceChip,.browseActions,.prefTabs,.browseTabs)[data-glass-target]{background-color:transparent}
+:is(button,#account,#arrows,#controls,.browseActions,.queueModes,.pager)[data-glass-target]{position:relative}
+dm-skin[data-glass-host]{
+  display:block;position:absolute;inset:0;border-radius:inherit;isolation:isolate;z-index:-1;
+  pointer-events:none;user-select:none;opacity:0;transition:opacity .16s var(--enter)
+}
+[data-glass=tinted]>dm-skin{background-color:var(--accent)}
+.heroActs [data-glass=tinted]>dm-skin{background-color:#f7f4ff}
+[data-glass=hybrid]>dm-skin,[data-glass=frosted]>dm-skin{background:transparent}
+body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
+body [data-glass-mounted]{box-shadow:none!important;background:transparent!important;border-color:transparent!important}
+body #search[data-glass-mounted]:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+body.still dm-skin{display:none}
+@media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
+  dm-skin{display:none}
+}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:disabled,button[aria-disabled=true]{cursor:not-allowed;opacity:.4}
+button:focus-visible,[role=combobox]:focus-visible,summary:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px
+}
+/* One 48px search row, with two groups. The artwork and account letter are
+   content, not extra, individually lens-shaped controls. */
+#rightPane header{gap:clamp(8px,1.3vw,20px);padding-inline:8px;border-radius:calc(24px + (var(--head) - 48px)/2)}
+#arrows,#account{
+  align-items:center;gap:0;height:var(--field-height);border-radius:var(--r-pill);
+  background:var(--button-clear);box-shadow:var(--button-edge),var(--button-drop)
+}
+#arrows{justify-self:start;width:max-content;max-width:100%}
+body:not(.immersive) #controls{justify-self:center;align-self:center;width:max-content;max-width:100%}
+body:not(.immersive) #player .transport{justify-items:center}
+@media(min-width:760px){body:not(.immersive) #player .transport .timeline{width:100%}}
+header #arrows .ic,header #account .ic,header #account .profile{
+  height:var(--field-height);width:var(--field-height);background:none;box-shadow:none;border-radius:inherit;
+  padding:0;gap:8px;flex:none
+}
+header #account .profile{width:auto;padding-inline:2px 15px;max-width:calc(100% - 48px);min-width:46px;flex-shrink:1}
+header #arrows .ic:not(:disabled),header #account>.ic,header #arrows .ic:disabled{background:none;box-shadow:none}
+header #account .profile span{height:34px;width:34px}
+header #arrows .ic svg,header #account .ic svg{width:19px;height:19px}
+#arrows .ic:disabled{opacity:.4}
+header #search{height:var(--field-height);padding-inline:16px 12px;border-radius:var(--r-pill)}
+#search.hasQuery{padding-inline-end:46px}
+#search #clearSearch{height:32px;width:32px;right:7px}
+.railTools{gap:var(--glass-gap)}
+#rail .railTools button,#rail .railTools .quickTheme{height:48px;padding:0 12px;border-radius:var(--r-pill)}
+#rail .sectionLabel .ic{width:32px;height:32px}
+#rail .railTools [data-do=foldRail]{min-width:48px;justify-content:center}
+.compactRail #rail .railTools button{height:48px;width:48px;justify-content:center;padding:0;margin:8px auto}
+/* A choice is 48px high, including its resting outline. The moving lens has
+   room on all sides and the labels remain centred as it changes segment. */
+.prefTabs,.browseTabs,#browsePicker{
+  min-height:48px;height:48px;align-items:center;padding:var(--group-inset);gap:0;border-radius:24px
+}
+:is(.prefTabs,.browseTabs,#browsePicker) button{height:40px;min-height:0;border-radius:20px}
+.tabLens{border-radius:20px}
+.browseTools{gap:var(--glass-gap);align-items:center}
+main .glassChoice,main .prefLevel,main .browseTools .browseFilter,main .browseTools .ic,
+dialog .glassChoice,.prefRow .glassChoice{height:48px;min-height:48px;border-radius:24px}
+main .browseTools .ic{width:48px}
+.prefBox .prefRow:has(.glassChoice,.prefLevel){min-height:68px}
+.prefRow .connect,.serviceButtons .connect,.browseTags button,.removalActions>.pill{height:40px;border-radius:20px}
+.serviceButtons,.browseTags,.stageActions,.subactions,.removalActions,.heroActs,.qualityHead{gap:var(--glass-gap)}
+.insetSearch,dialog form input:not([type=hidden],[type=checkbox],[type=range]),#login input{
+  min-height:48px;height:48px;border-radius:24px;padding-inline:16px
+}
+dialog form input[type=file]{padding-block:10px}
+#modal form .pill.primary,#modal #login button.primary{height:48px;min-height:48px;border-radius:24px}
+.insetSearch input{min-width:0}
+.fieldGlass{display:block;position:relative;isolation:isolate;border-radius:24px;min-width:0}
+#modal form .fieldGlass input:not([type=hidden]){padding-inline-end:46px}
+.fieldGlass .fieldClear{position:absolute;top:8px;right:8px;width:32px;height:32px;
+  border-radius:50%;background:var(--button-clear);box-shadow:var(--button-edge);color:var(--muted);
+  opacity:0;visibility:hidden;transform:translateX(-8px) scale(.66);pointer-events:none;
+  transition:opacity .13s var(--enter),transform .25s var(--spring),visibility 0s linear .24s}
+.fieldGlass.filled .fieldClear{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition-delay:0s}
+.switchGlass input{touch-action:pan-y pinch-zoom}
+.switchGlass.sliding .switchDrop{
+  transform:translate3d(var(--drop-position),0,0) scale(1.18,1.06)!important;
+  background:linear-gradient(145deg,#fffe,#e8e7ff83);transition:none
+}
+body.still .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-position),0,0)!important}
+:is(.browseRows,.browseChecks,.filterTray) input[type=checkbox]:enabled{
+  transition:box-shadow .16s var(--enter),background-color .16s var(--enter),scale .22s var(--spring)
+}
+:is(.browseRows,.browseChecks,.filterTray) input[type=checkbox]:enabled:active{scale:1.08}
+.browseRows.choosing input[data-track-select]:checked:after{animation:checkReveal .21s var(--enter)}
+@keyframes checkReveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@media(prefers-reduced-motion:reduce){
+  .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-position),0,0)!important}
+  .fieldGlass .fieldClear{transition:none}
+}
+/* Transport and actions are single toolbar surfaces, not nested buttons. */
+#content .heroActs .glyphAction,#content .heroActs .round,#content .browseCopy .heroActs .glyphAction{
+  flex:none;width:48px;height:48px;min-height:48px;min-width:48px;border-radius:50%
+}
+#content .heroActs button svg{width:20px;height:20px}
+#content .heroActs{gap:8px}
+#content .browseActions[role=toolbar],#player #controls{
+  align-items:center;flex-wrap:nowrap;border-radius:var(--r-pill)
+}
+#content .browseActions[role=toolbar]{gap:0;padding:4px;min-height:48px}
+#content .browseBatch .browseActions .glyphAction,#content .subactions .glyphAction{
+  height:40px;min-height:40px;min-width:40px;width:40px;padding:0
+}
+#content .browseActions .glyphAction:not(.primary):not(:disabled):hover,
+#content .browseActions .glyphAction:not(.primary){background:none;box-shadow:none}
+#content .browseActions .glyphAction:focus-visible,#player #controls .ic:focus-visible,
+#arrows .ic:focus-visible,#account button:focus-visible{outline-offset:-3px}
+#content :is(.browseActions,.subactions) .glyphAction svg{width:18px;height:18px}
+#player #controls .ic,#player #controls .mainPlay,#player #tools .qualityBadge,#player #tools>.ic{
+  height:40px;min-height:40px
+}
+#player #controls .ic,#player #controls .mainPlay,#player #tools>.ic{width:40px}
+#player #tools .qualityBadge{border-radius:20px}
+#player #controls{padding:0;gap:clamp(6px,.8vw,14px)}
+#player #controls .ic:not(.mainPlay){background:none;box-shadow:none}
+body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min-height:48px}
+#stage .stageTop>.ic,#stage .stageActions .ic,#stage .stageMeta .ic{width:40px;height:40px}
+#stage #lyricSource{height:40px}
+#stage .stageMeta{column-gap:8px}
+.track .ic,#content .track .ic,#queue .track .ic{width:32px;height:32px;min-width:32px}
+#content .track .sourceChip{height:32px;min-height:32px}
+@media(max-width:970px){
+  body{--head:64px}
+  #rightPane header{padding:0 7px;gap:8px}
+  #account .profile b{max-width:min(13vw,90px)}
+}
+@media(max-width:759px){
+  body:not(.immersive) #player #controls{gap:0}
+  body:not(.immersive) #player #tools{gap:4px}
+  #content .track .sourceChip{height:40px}
+}
+@media(max-width:560px){
+  body{--head:60px}
+  #rightPane header{padding:0 5px}
+  header #account .profile{min-width:0;width:44px;padding:0 5px 0 3px;max-width:none}
+  header #account .ic,header #arrows .ic{width:44px}
+  header #account .profile span{width:32px;height:32px}
+  header #search{padding-inline:11px 8px;gap:6px}
+  header #search #browsePicker{
+    left:50%;translate:-50% 0;min-width:min(230px,calc(100vw - 84px));max-width:calc(100vw - 84px)
+  }
+  #search.hasQuery{padding-inline-end:40px}
+  #search #clearSearch{right:4px}
+  #player #controls .ic,#player #controls .mainPlay{width:38px}
+  body:not(.immersive) #player #tools>.ic{width:36px}
+  #content .browseTools{row-gap:8px}
+  #content .prefTabs button{padding-inline:6px}
+  body.immersive #player #controls{gap:7px;padding-inline:6px}
+}
+@media(max-width:379px){
+  header #arrows .ic,header #arrows [data-do=back]:not(:disabled),header #account .ic,header #account .profile{width:38px}
+  header #account .profile{padding:0 4px 0 0}
+  #player #controls .ic,#player #controls .mainPlay,body:not(.immersive) #player #tools>.ic{width:34px;height:40px}
+  body:not(.immersive) #player #controls .mainPlay{width:40px}
+  body:not(.immersive) #player #tools{gap:1px}
+  #content .prefTabs button{padding-inline:3px}
+}
+@media(forced-colors:active){
+  #account,#arrows,#search,[role=toolbar]{box-shadow:none;outline:1px solid ButtonText}
+  button:focus-visible{outline-color:Highlight}
+}

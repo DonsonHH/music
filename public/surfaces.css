@@ -53,7 +53,7 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
   background:color-mix(in srgb,var(--bg) 72%,transparent)
 }
 #rail .navrow.selected,.prefTabs button[aria-pressed=true],.browseTabs button[aria-pressed=true],
-#browsePicker button[aria-pressed=true],.choiceOption.cursor,.sourceOption[aria-pressed=true],.tiers [aria-pressed=true]{
+#browsePicker button[aria-pressed=true],.choiceOption.cursor,.sourceOption[aria-pressed=true]{
   background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow);color:var(--ink)
 }
 #rail .navrow.selected>svg{color:var(--accent)}
@@ -85,10 +85,8 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 }
 #qualityMenu .levelTrack{box-shadow:var(--wellEdge);background:linear-gradient(120deg,#76779656,#b6b4d344)}
 .levelTrack .levelFill{background:linear-gradient(115deg,#7f60cd,#ab8eef,#c6b8ff)}
-#qualityMenu .tiers{padding:3px;border-radius:15px;background:var(--wash);box-shadow:var(--wellEdge)}
-#qualityMenu .tiers button[aria-pressed=true]{color:var(--ink)}
-#qualityMenu .sourceActions{border:0;margin-top:6px;gap:7px}
-#qualityMenu .sourceActions button{height:39px;border-radius:14px}
+#qualityMenu .sourceActions{border:0;margin-top:8px;gap:8px}
+#qualityMenu .sourceActions button{height:40px;border-radius:var(--r-pill)}
 #qualityMenu .qualityHead small{opacity:1;color:var(--muted)}
 #notice{font-size:14px;line-height:1.4}
 /* Quiet, unified sheets for forms, remote and local records. */
@@ -392,7 +390,6 @@ body:not(.colorMarks) .markFill,.colorMarks .markLine{display:none}
 #qualityMenu.shortPicker .levelTrack{inset-block:9px}
 #qualityMenu.shortPicker .levelThumb{top:7px}
 #qualityMenu.shortPicker .sourceActions{margin:3px 0 0}
-#qualityMenu.shortPicker .tiers button{min-width:0}
 @media(max-height:415px) and (max-width:519px){
   body.immersive{--stageBottom:114px}
   .immersive #player{grid-template-rows:52px 54px;padding-bottom:4px}
