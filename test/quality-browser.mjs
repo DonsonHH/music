@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildServer} from '../server.mjs';
@@ -13,7 +13,10 @@ const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwri
 const engine=process.env.ENGINE||'chromium';
 const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
 const folder=await mkdtemp(join(tmpdir(),'music-quality-'));
-const app=buildServer({folder,username:'demo',password:randomUUID(),ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
+const password=randomUUID();
+const sample={id:'s-demo',source:'qq',remoteId:'example',title:'演示录音',artist:'演示歌手',duration:120,extra:{},public:false};
+await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{'s-demo':sample},likes:[],lists:[]}));
+const app=buildServer({folder,username:'demo',password,ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
 app.listen(0,'127.0.0.1');await once(app,'listening');
 try{
   const page=await browser.newPage({viewport:{width:1100,height:820},colorScheme:'dark',reducedMotion:'no-preference'});
@@ -34,12 +37,30 @@ try{
     await wait(()=>getComputedStyle(document.querySelector('#qualityMenu')).scale==='none');
   };
   await page.goto('http://127.0.0.1:'+app.address().port,{waitUntil:'domcontentloaded',timeout:60000});
-  await badge.click();await slider.waitFor();
+  await badge.click();await panel.waitFor();
+  const speed=panel.locator('[data-do=speed]'),automatic=panel.locator('[data-do=autoTier]');
+  assert.equal(await panel.locator('.tiers,[data-do^="tier:"]').count(),0,'no duplicate tier row');
+  assert.equal(await slider.count(),0,'original files retain their original encoding');
+  assert.equal((await panel.innerText()).split('原文件').length,2,'do not repeat the local-file status');
+  assert(await automatic.isDisabled());assert.match(await panel.locator('#qualityTitle').innerText(),/原文件/);
+  assert((await speed.boundingBox()).x<(await automatic.boundingBox()).x);
+  await speed.click();await slider.waitFor();
+  assert.equal(await slider.getAttribute('aria-label'),'播放倍速');
+  await slider.press('ArrowRight');await slider.press('Enter');
+  assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
+  assert.equal(await page.locator('audio').getAttribute('src'),null,'changing speed cannot start playback');
+  await shot('speed');
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  await page.locator('#account [data-do=preferences]').click();
+  const preference=page.locator('[data-pref=quality]');
+  await preference.click();await slider.waitFor();
   await settlePanel();
   const points=await panel.locator('.levelStops i').evaluateAll(stops=>stops.map(el=>{
     const r=el.getBoundingClientRect();return r.x+r.width/2;
   }));
-  assert.equal(points.length,5);
+  assert.equal(points.length,4,'global targets are separate from the auto action');
+  assert.equal(await slider.getAttribute('max'),'300');
+  const selected=()=>preference.getAttribute('value');
   const step=await panel.evaluate(async el=>{
     const thumb=el.querySelector('.levelThumb'),fill=el.querySelector('.levelFill');
     const frames=[];
@@ -47,27 +68,28 @@ try{
       const r=thumb.getBoundingClientRect();
       frames.push({x:r.x+r.width/2,end:fill.getBoundingClientRect().right,width:r.width,at:performance.now(),open:!el.hidden&&!el.inert});
     }
-    read();el.querySelector('[data-do="tier:hires"]').click();read();
+    const input=el.querySelector('#qualityLevel');
+    read();input.value=input.max;input.dispatchEvent(new Event('change'));read();
     const start=performance.now();
     do{await new Promise(requestAnimationFrame);read()}
     while(performance.now()-start<15000&&(performance.now()-start<760||frames.length<14));
     return frames;
   });
-  const moving=step.filter(f=>f.x>points[2]+1&&f.x<points[4]-1);
+  const moving=step.filter(f=>f.x>points[1]+1&&f.x<points[3]-1);
   if(moving.length<2)console.log('transit sample',points,step.slice(0,15));
   console.log(engine,'tier change',{initial:step[0].x,immediate:step[1].x,settled:step.at(-1).x,frames:step.length,intermediate:moving.length,open:step.at(-1).open});
   assert(step.every(f=>f.open),'selecting a tier keeps the picker open');
-  assert(Math.abs(step[1].x-points[2])<1&&moving.length>=2,'travel to the chosen tier without jumping');
-  assert(Math.abs(step.at(-1).x-points[4])<1,'settle on the selected stop');
+  assert(Math.abs(step[1].x-points[1])<1&&moving.length>=2,'travel to the chosen tier without jumping');
+  assert(Math.abs(step.at(-1).x-points[3])<1,'settle on the selected stop');
   assert(step.every(f=>Math.abs(f.x-f.end)<1),'highlight tracks the lens continuously');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
+  assert.equal(await selected(),'hires');
   assert.equal(await slider.getAttribute('aria-valuetext'),'Hi-Res');
   await shot('rest');
   const thumb=panel.locator('.levelThumb'),rail=panel.locator('.levelTrack');
   const rest=await thumb.boundingBox(),track=await rail.boundingBox();
-  const middle=rest.y+rest.height/2,span=points[4]-points[0];
+  const middle=rest.y+rest.height/2,span=points[3]-points[0];
   const center=async()=>{const box=await thumb.boundingBox();return box.x+box.width/2};
-  await page.mouse.move(points[4],middle);await page.mouse.down();
+  await page.mouse.move(points[3],middle);await page.mouse.down();
   await wait(()=>{
     const r=document.querySelector('.levelThumb').getBoundingClientRect();
     return r.width>48&&r.height>30;
@@ -81,8 +103,8 @@ try{
   }
   assert.equal(new Set(drag.map(r=>r.value)).size,drag.length,'the pointer can stop between tiers');
   assert(drag.every(r=>Math.abs(r.actual-r.x)<2),'lens follows the pointer continuously');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
-  assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
+  assert.equal(await selected(),'hires');
+  assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
   // Reversing quickly must not inject fresh velocity into the width spring
   // every frame. An extended grip must stay within 8 px of its held width.
   await thumb.evaluate(el=>{
@@ -91,7 +113,7 @@ try{
       window.dragWidths.push(el.getBoundingClientRect().width);requestAnimationFrame(measure)};
     measure();
   });
-  for(const index of [4,0,3,1,4])await page.mouse.move(points[index],middle,{steps:24});
+  for(const index of [3,0,2,1,3])await page.mouse.move(points[index],middle,{steps:24});
   await wait(()=>Math.abs(document.querySelector('.levelThumb').getBoundingClientRect().width-52)<.5);
   const peak=await page.evaluate(()=>{window.endWidthStudy=true;return Math.max(...window.dragWidths)});
   console.log(engine,'120 rapid pointer moves, widest lens',peak);
@@ -101,49 +123,49 @@ try{
   await page.mouse.move(points[0]-32,middle);
   const left=(await rail.boundingBox()).x-track.x;
   assert(left<-2&&left>=-6.1,'left edge resists overtravel');
-  await page.mouse.move(points[4]+32,middle);
+  await page.mouse.move(points[3]+32,middle);
   const right=(await rail.boundingBox()).x-track.x;
   assert(right>2&&right<=6.1,'right edge resists overtravel');
-  await page.mouse.move(points[0]+.32*span,middle);
+  await page.mouse.move(points[0]+.1*span,middle);
   await shot('hold');
   await page.mouse.up();
   await page.waitForFunction(x=>{
     const t=document.querySelector('.levelThumb').getBoundingClientRect();
     return Math.abs(t.width-28)<.5&&Math.abs(t.x+t.width/2-x)<.5;
-  },points[1]);
+  },points[0]);
   assert(await panel.isVisible());
-  assert.equal(await slider.inputValue(),'100');
+  assert.equal(await slider.inputValue(),'0');
   await shot('settled');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'标准');
+  assert.equal(await selected(),'standard');
   console.log(engine,'continuous drag, lens and release',{samples:drag.length,rest:rest.width,held:held.width,left,right});
   await slider.press('End');
   assert.equal(await slider.getAttribute('aria-valuetext'),'Hi-Res');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'标准');
-  await slider.press('Home');await slider.press('ArrowRight');await slider.press('ArrowUp');
+  assert.equal(await selected(),'standard');
+  await slider.press('Home');await slider.press('ArrowUp');
   assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
   await slider.press('Enter');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质');
+  assert.equal(await selected(),'high');
   const adjust=direction=>slider.evaluate((el,direction)=>{
     if(direction>0)el.stepUp();else el.stepDown();
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
   },direction);
   await adjust(1);
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'无损','native increment adjusts one tier');
+  assert.equal(await selected(),'lossless','native increment adjusts one tier');
   await adjust(-1);
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质','native decrement adjusts one tier');
+  assert.equal(await selected(),'high','native decrement adjusts one tier');
   await slider.press('ArrowLeft');await slider.press('Escape');
   await panel.waitFor({state:'hidden'});
-  assert(await badge.evaluate(el=>el===document.activeElement));
-  await badge.click();await slider.waitFor();
-  assert.equal(await slider.inputValue(),'200','Escape discards the unconfirmed choice');
+  assert(await preference.evaluate(el=>el===document.activeElement));
+  await preference.click();await slider.waitFor();
+  assert.equal(await slider.inputValue(),'100','Escape discards the unconfirmed choice');
   await settlePanel();
-  await page.mouse.move(points[2],middle);await page.mouse.down();await page.mouse.move(points[0],middle);
+  await page.mouse.move(points[1],middle);await page.mouse.down();await page.mouse.move(points[0],middle);
   await page.keyboard.press('Enter');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'高品质','a second input method must not commit a pointer preview');
+  assert.equal(await selected(),'high','a second input method must not commit a pointer preview');
   await page.keyboard.press('Escape');await page.mouse.up();await panel.waitFor({state:'hidden'});
-  await badge.click();await slider.waitFor();
-  assert.equal(await slider.inputValue(),'200','aborted pointer work must not commit after dismissal');
+  await preference.click();await slider.waitFor();
+  assert.equal(await slider.inputValue(),'100','aborted pointer work must not commit after dismissal');
   await settlePanel();
   const gap=await slider.evaluate(input=>{
     const x=()=>{const r=document.querySelector('.levelThumb').getBoundingClientRect();return r.x+r.width/2};
@@ -154,26 +176,32 @@ try{
   });
   await page.mouse.click(gap.x,gap.y);
   assert(Math.abs((await page.evaluate(()=>window.dialContact))-gap.before)<1,'tap-to-jump starts from the current lens position');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'自动');
-  await panel.locator('[data-do="tier:lossless"]').focus();
-  await page.keyboard.press('ArrowRight');
-  assert(await slider.evaluate(el=>el===document.activeElement),'arrows on tier buttons move focus to the slider');
+  assert.equal(await selected(),'standard');
+  await automatic.click();assert.equal(await selected(),'auto');
+  assert.equal(await automatic.getAttribute('aria-pressed'),'true');
+  await slider.focus();await slider.press('End');
+  assert(await slider.evaluate(el=>el===document.activeElement),'the native slider keeps keyboard focus');
   assert.equal(await slider.getAttribute('aria-valuetext'),'Hi-Res');
   await page.keyboard.press('Enter');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'Hi-Res');
-  await badge.click();await panel.waitFor({state:'hidden'});
+  assert.equal(await selected(),'hires');
+  // A locator click can scroll the pane before dispatching pointerdown.
+  // That gesture already dismisses an anchored popover. Hit its actual
+  // onscreen control here to exercise a single toggle without that scroll.
+  const anchor=await preference.boundingBox();
+  await page.mouse.click(anchor.x+anchor.width/2,anchor.y+anchor.height/2);
+  await panel.waitFor({state:'hidden'});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await badge.click();await slider.waitFor();
+  await page.mouse.click(anchor.x+anchor.width/2,anchor.y+anchor.height/2);await slider.waitFor();
   await slider.press('Home');assert(Math.abs(await center()-points[0])<1);
   await slider.press('Space');
-  assert.equal(await panel.locator('[aria-pressed=true]').textContent(),'自动');
+  assert.equal(await selected(),'standard');
   await page.locator('#query').click();assert(await panel.isHidden());
   console.log(engine,'keyboard, competing input, cancellation and reduced motion passed');
   // Simulate a slow compositor for this menu only. A struggling browser
   // should spend its budget on the thumb while the track stays interactive.
   if(engine==='chromium'){
     await page.emulateMedia({reducedMotion:'no-preference'});
-    await badge.click();await settlePanel();
+    await preference.click();await settlePanel();
     await page.evaluate(()=>{
       const native=requestAnimationFrame;
       window.requestAnimationFrame=fn=>native(t=>setTimeout(()=>fn(performance.now()),31));
@@ -182,7 +210,7 @@ try{
     await page.mouse.move(p.x+p.width/2,p.y+p.height/2);await page.mouse.down();
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('#qualityMenu')).backdropFilter==='none',
       null,{timeout:2700});
-    await page.mouse.move(points[2],middle,{steps:15});await page.mouse.up();
+    await page.mouse.move(points[1],middle,{steps:15});await page.mouse.up();
     assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
     assert(await panel.isVisible());
     await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
@@ -190,6 +218,56 @@ try{
     console.log(engine,'slow-frame fallback keeps drag active and restores the dock');
   }
   assert.equal(await page.locator('audio').getAttribute('src'),null);
+  const base='http://127.0.0.1:'+app.address().port;
+  const login=await page.request.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'demo',password}});
+  assert(login.ok());
+  const started=Promise.withResolvers(),finish=Promise.withResolvers(),seen=[];
+  const capability=async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    seen.push([params.get('scope'),params.has('refresh')]);
+    if(seen.length===1){started.resolve();await finish.promise}
+    const modes=[['standard','lossless'],['high'],[],['standard','high','lossless']];
+    const tiers=modes[seen.length-1];
+    await route.fulfill({json:{source:'qq',tiers,state:tiers.length?'ready':'unknown'}});
+  };
+  await page.route('**/api/explore?*',r=>r.fulfill({json:{items:[],tracks:[]}}));
+  await page.route('**/api/quality/*',capability);
+  await page.goto(base,{waitUntil:'commit'});await page.locator('#browseHome').waitFor();
+  assert.equal(seen.length,0,'no checks until the picker is actually opened');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await badge.click();await started.promise;
+  try{
+    await speed.click();await slider.press('ArrowRight');
+    assert.equal(await slider.getAttribute('aria-valuetext'),'1.25×','guest speed is not reused after login');
+    await slider.press('Enter');
+  }finally{finish.resolve()}
+  await page.waitForTimeout(120);
+  assert.equal(await slider.getAttribute('aria-label'),'播放倍速','a late provider must not replace the active speed picker');
+  await speed.click();await panel.locator('.levelStops i').nth(1).waitFor();
+  assert.equal(await slider.getAttribute('max'),'100');
+  assert.equal(await panel.locator('.levelStops i').count(),2);
+  assert.equal(await panel.locator('#qualityTitle').textContent(),'选择音质','an absent default must not be shown as a selected rendition');
+  assert.match(await slider.getAttribute('aria-valuetext'),/标准.*确认/);
+  await slider.press('End');await slider.press('Enter');
+  assert.match(await badge.innerText(),/无损/);
+  await automatic.click();assert.match(await badge.innerText(),/自动/);
+  assert.equal(await automatic.getAttribute('aria-pressed'),'true');
+  assert.equal(await panel.locator('#qualityTitle').textContent(),'自动');
+  assert.match(await slider.getAttribute('aria-valuetext'),/标准.*确认/,'automatic is a separate action, never a selectable position');
+  assert.equal(await page.locator('audio').getAttribute('src'),null,'neither the inspection nor selecting a tier starts an idle song');
+  await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();
+  assert.equal(await slider.count(),0,'a single available tier is an action, not a fake range');
+  assert.equal(await panel.locator('[data-do=onlyTier]').getAttribute('aria-pressed'),'false');
+  await panel.locator('[data-do=onlyTier]').click();assert.match(await badge.innerText(),/高品质/);
+  assert.equal(await panel.locator('[data-do=onlyTier]').getAttribute('aria-pressed'),'true');
+  await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
+  assert.equal(await slider.count(),0,'unknown capability does not invent manual tiers');
+  await panel.locator('[data-do=retryTiers]').click();await slider.waitFor();
+  assert.deepEqual(seen,[['owner',false],['owner',false],['owner',false],['owner',true]]);
+  assert.equal(await panel.locator('.levelStops i').count(),3);
+  assert.equal(await slider.getAttribute('max'),'200');
+  assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
+  console.log(engine,'per-recording choices, independent speed, automatic reset and unavailable tiers passed');
   assert.deepEqual(errors,[]);
 }finally{
   await browser.close();app.closeAllConnections();app.close();

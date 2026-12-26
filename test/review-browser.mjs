@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel} from './quality-fixture.mjs';
 // Deterministic, offline playback and account lifecycle regression tests.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
@@ -52,9 +53,9 @@ const errors=[];page.on('pageerror',e=>errors.push(e.name));page.setDefaultTimeo
 const click=q=>page.locator(q).first().click();
 const change=async q=>{
   if(await page.locator('#qualityMenu').isHidden())await click('[data-pref=quality]');
- await click('[data-do="tier:'+q+'"]');
+ await chooseLevel(page,{standard:'标准',lossless:'无损',high:'高品质'}[q]);
   assert(await page.locator('#qualityMenu').isVisible());
-  assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').getAttribute('data-do'),'tier:'+q);
+  assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),q);
 };
 const state=()=>page.locator('audio').evaluate(a=>({paused:a.paused,time:a.currentTime,tier:new URL(a.src).searchParams.get('quality')}));
 try{
@@ -164,12 +165,17 @@ try{
  await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
  await click('.qualityBadge');
  assert.equal(await page.locator('dialog[open]').count(),0);
- assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').textContent(),'无损');
- await click('[data-do="tier:high"]');
+ assert.equal(await page.locator('#qualityLevel').count(),0,'no speculative provider checks for a public recording');
+ await click('[data-do=autoTier]');
+ await page.waitForFunction(()=>document.querySelector('audio').src.includes('quality=auto'));
+ assert.equal(await page.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'true');
+ await page.keyboard.press('Escape');
+ await change('high');
  assert.match(await page.locator('.qualityBadge').textContent(),/高品质/);
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>41&&a.src.includes('quality=high')&&!a.seeking});
- assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'lossless');
- console.log(engine,'rapid paused changes and temporary playback switch passed');
+ assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
+ await change('lossless');await page.keyboard.press('Escape');
+ console.log(engine,'rapid paused changes and guest default playback switch passed');
  await page.goto(origin+'/#settings/accounts',{waitUntil:'domcontentloaded'});
  await page.waitForSelector('#login');await page.fill('[name=username]','listener');await page.fill('[name=password]',password);
  await click('#login button');await page.waitForSelector('[data-do="connect:qq"]');

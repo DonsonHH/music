@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel} from './quality-fixture.mjs';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {mkdtemp,rm,mkdir,readFile} from 'node:fs/promises';
@@ -55,7 +56,7 @@ async function run(width,height){
   assert.equal((await ctx.request.post(url+'/api/platform',{headers:{Origin:url,'X-Donson':'1'},data:{action:'bindings'}})).status(),401);
   // Check the visible control directly. Adopting an element handle can stall
   // in WebKit even after the browser has reported the slider as visible.
-  await prefs('quality').click();await p.locator('#qualityLevel').waitFor({state:'visible',timeout:2000});await button('tier:lossless');
+  await prefs('quality').click();await p.locator('#qualityLevel').waitFor({state:'visible',timeout:2000});await chooseLevel(p,'无损');
   assert(await p.locator('#qualityMenu').isVisible());await p.keyboard.press('Escape');
   await prefs('priority').click();await p.getByRole('option',{name:'QQ 音乐',exact:true}).click();
   await prefs('fallback').uncheck();await prefs('sleep').click();await p.getByRole('option',{name:'本曲结束',exact:true}).click();

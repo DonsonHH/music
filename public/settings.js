@@ -1,12 +1,14 @@
-const qualityLabels={auto:'自动',standard:'标准',high:'高品质',lossless:'无损',hires:'Hi-Res'};
+const qualityLabels={auto:'自动',...audioLevels};
+const defaultLevels=['standard','high','lossless','hires'];
+const playbackSpeeds=[.5,.75,1,1.25,1.5,1.75,2];
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
+const prefsDefault={quality:'high',speed:1,fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
 let qqCheck,qqHint;
 const standardRate=rate=>rate>0&&rate<180;
-const highTier=tier=>['high','lossless','hires'].includes(tier);
+const highTier=tier=>!['auto','low','standard'].includes(tier);
 function clearQQCheck(){
   qqCheck?.controller.abort();qqCheck=null;clearQQHelp();
 }
@@ -63,7 +65,7 @@ function mediaQuery(track,exact=lockedRecording===track?.id){
 function hydratePreferences(){
   const stored=read(prefName(),{});
   prefs={...prefsDefault};
-  for(const [k,choices] of Object.entries({quality:Object.keys(qualityLabels),priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system']})){
+  for(const [k,choices] of Object.entries({quality:['auto',...defaultLevels],speed:playbackSpeeds,priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system']})){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
@@ -71,7 +73,7 @@ function hydratePreferences(){
   for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
     if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
   }
-  temporaryQuality='';applyAppearance();
+  temporaryQuality='';applySpeed(audio);applyAppearance();
 }
 function applyAppearance(){
   document.body.classList.toggle('light',prefs.theme==='light'||prefs.theme==='system'&&systemTheme.matches);
@@ -153,7 +155,9 @@ function updateStream(){
   const info=streamInfo(),sourceKey=playingDetails?.source||current?.source;
   const label=sources[sourceKey];
   for(const el of document.querySelectorAll('[data-stream-info]')){
-    if(el.closest('#qualityMenu')&&label&&info.startsWith(label+' · ')){
+    if(el.closest('#qualityMenu')&&qualitySheet?.kind==='original'&&!playingDetails){
+      el.textContent=label;
+    }else if(el.closest('#qualityMenu')&&platformNames[sourceKey]&&info.startsWith(label+' · ')){
       el.innerHTML=platformBadge(sourceKey,label)+esc(info.slice(label.length+3));
     }else el.textContent=info;
   }
@@ -176,6 +180,8 @@ function updateStream(){
       el.innerHTML=`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${online?'实 ':''}${esc(delivered)}</small>`:''}`;
     }
   }
+  if(qualitySheet?.kind==='track'&&playingDetails?.source&&qualitySheet.source!==playingDetails.source)
+    inspectQuality(qualitySheet);
   const artist=$('now').querySelector('.meta small');
   if(artist&&current){
     artist.textContent=current.artist;
@@ -186,15 +192,35 @@ function updateStream(){
     }
   }
 }
-let qualityAnchor=null,qualityControl,qualityTop;
-const tiers=Object.keys(qualityLabels);
+let qualityAnchor=null,qualityControl,qualityTop,qualitySheet;
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
 const selectedTier=()=>trackQuality()?qualityFor():prefs.quality;
+function applySpeed(media){
+  if(!media)return;
+  if(media.defaultPlaybackRate!==prefs.speed)media.defaultPlaybackRate=prefs.speed;
+  if(media.playbackRate!==prefs.speed)media.playbackRate=prefs.speed;
+}
+function setSpeed(value){
+  if(!playbackSpeeds.includes(value))return;
+  prefs.speed=value;applySpeed(audio);applySpeed(handover?.candidate);
+  save(prefName(),prefs);
+}
+function currentLevel(){
+  return qualitySheet?.speed?prefs.speed:selectedTier();
+}
 function syncOpenQuality(velocity){
-  if(isShown($('qualityMenu')))qualityControl?.commit(selectedTier(),velocity);
+  const panel=$('qualityMenu');
+  if(!qualitySheet||!isShown(panel))return;
+  const auto=panel.querySelector('[data-do=autoTier]');
+  auto.setAttribute('aria-pressed',String(!auto.disabled&&selectedTier()==='auto'));
+  if(qualitySheet.kind==='guest'&&!qualitySheet.speed)$('qualityTitle').textContent=selectedTier()==='auto'?'自动':'当前音源';
+  const single=panel.querySelector('[data-do=onlyTier]');
+  if(single)single.setAttribute('aria-pressed',String(selectedTier()===qualitySheet.tiers[0]));
+  qualityControl?.commit(currentLevel(),velocity);
 }
 function hideQuality(focus=false,immediate=false){
   const panel=$('qualityMenu');
+  qualitySheet?.request?.abort();qualitySheet=null;
   if(panel.hidden)return;
   qualityControl?.dispose();qualityControl=null;
   setSurface(panel,false,null,immediate);
@@ -202,9 +228,14 @@ function hideQuality(focus=false,immediate=false){
   if(focus&&qualityAnchor?.isConnected)qualityAnchor.focus({preventScroll:true});
 }
 function selectQuality(id,velocity){
-  if(!qualityControl||qualityControl.dragging||!isShown($('qualityMenu'))||!tiers.includes(id))return;
-  const changed=qualityFor()!==id,track=trackQuality();
-  if(!track){
+  const sheet=qualitySheet;
+  if(!sheet||qualityControl?.dragging||!isShown($('qualityMenu')))return;
+  if(sheet.speed){
+    setSpeed(id);syncOpenQuality(velocity);return;
+  }
+  if(!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview'||id!=='auto'&&!sheet.tiers.includes(id))return;
+  const changed=qualityFor()!==id;
+  if(sheet.kind==='default'){
     temporaryQuality='';prefs.quality=id;save(prefName(),prefs);
     const pref=document.querySelector('[data-pref=quality]');
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
@@ -213,39 +244,50 @@ function selectQuality(id,velocity){
   if(changed)changeStream();
   updateStream();
 }
+function autoQuality(){
+  if(!qualitySheet||qualityControl?.dragging)return;
+  if(qualitySheet.speed)toggleSpeed();
+  selectQuality('auto');
+}
+function toggleSpeed(){
+  if(!qualitySheet||qualityControl?.dragging)return;
+  qualitySheet.speed=!qualitySheet.speed;
+  showDial(qualitySheet,true);
+}
 function qualityKey(e){
   if(e.key==='Escape'){e.preventDefault();hideQuality(true);return true}
   if(qualityControl?.dragging){e.preventDefault();return true}
+  const panel=$('qualityMenu');
   if(e.key==='Tab'){
-    const buttons=$('qualityMenu').querySelectorAll('button');
-    if(e.target===(e.shiftKey?buttons[0]:buttons[buttons.length-1]))hideQuality(true);
+    const controls=panel.querySelectorAll('button:enabled,input:enabled');
+    if(e.target===(e.shiftKey?controls[0]:controls[controls.length-1]))hideQuality(true);
     return true;
   }
-  if(e.target.matches?.('#qualityLevel,.tiers button')&&['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
-    e.preventDefault();
-    const input=$('qualityLevel');
-    const index=input===e.target?Math.round(input.value/100):tiers.indexOf(e.target.dataset.do.split(':')[1]);
-    if(input!==e.target)input.focus({preventScroll:true});
-    input.value=e.key==='Home'?input.min:e.key==='End'?input.max:
-      100*(index+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-1:1));
-    input.dispatchEvent(new Event('input'));
-    return true;
+  if(e.target.id==='qualityLevel'){
+    const input=e.target;
+    if(['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End','PageUp','PageDown'].includes(e.key)){
+      e.preventDefault();
+      input.value=e.key==='Home'?input.min:e.key==='End'?input.max:
+        Number(input.value)+(['ArrowLeft','ArrowDown','PageDown'].includes(e.key)?-100:100);
+      input.dispatchEvent(new Event('input'));return true;
+    }
+    if(e.key==='Enter'||e.key===' '){
+      e.preventDefault();qualityControl?.confirm();return true;
+    }
   }
-  if(e.target.id==='qualityLevel'&&['Enter',' '].includes(e.key)){
-    e.preventDefault();selectQuality(tiers[Math.round(e.target.value/100)]);return true;
-  }
-  return $('qualityMenu').contains(e.target);
+  return panel.contains(e.target);
 }
 function positionQuality(){
   const panel=$('qualityMenu');
   if(panel.hidden||!qualityAnchor?.isConnected)return hideQuality();
   qualityTop=placeListeningMenu(panel,qualityAnchor);
 }
-function qualityDial(panel,selection){
+function qualityDial(panel,tiers,selection){
   const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
-  const lane=panel.querySelector('.levelLane'),buttons=[...panel.querySelectorAll('.tiers button')];
-  const state={position:tiers.indexOf(selection)/4,width:0,height:0},springs={},moving=new Set();
-  let width=slider.clientWidth,pointer,tracking=false,highlight=-1,lightweight=false;
+  const lane=panel.querySelector('.levelLane'),last=tiers.length-1,speed=qualitySheet.speed;
+  const indexOf=id=>Math.max(0,tiers.indexOf(id));
+  const state={position:indexOf(selection)/last,width:0,height:0},springs={},moving=new Set();
+  let width=slider.clientWidth,pointer,tracking=false,highlight='',lightweight=false;
   const unit=x=>Math.max(0,Math.min(1,x));
   function paint(){
     const span=width-44,x=unit(state.position),center=22+span*x;
@@ -283,26 +325,27 @@ function qualityDial(panel,selection){
       done:()=>{moving.delete(axis);syncLens()}
     });
   }
-  function preview(index){
-    if(highlight===index)return;
-    const label=qualityLabels[tiers[index]];
-    highlight=index;
-    $('qualityTitle').textContent=(trackQuality()?'':'在线默认 · ')+label;
-    slider.setAttribute('aria-valuetext',label);
-    buttons.forEach((b,i)=>b.classList.toggle('preview',index===i));
+  function preview(index,selected){
+    const id=tiers[index],manual=speed||selected===undefined||selected===id;
+    const label=speed?id+'×':manual?qualityLabels[id]:selected==='auto'?'自动':'选择音质';
+    if(highlight===label)return;
+    highlight=label;
+    $('qualityTitle').textContent=(!speed&&qualitySheet.kind==='default'?'在线默认 · ':'')+label;
+    slider.setAttribute('aria-valuetext',manual?label:qualityLabels[id]+'，按回车确认');
+    lane.classList.toggle('unselected',!manual);
   }
   function commit(id,velocity){
-    const index=tiers.indexOf(id);
-    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(tiers[i]===id)));
-    if(pointer)return; // A response may arrive during the next preview.
+    const index=indexOf(id);
+    if(pointer)return; // A late recovery must not move a live pointer.
     slider.value=index*100;
-    preview(index);animate('position',index/4,velocity);
+    preview(index,id);animate('position',index/last,velocity);
   }
+  function confirm(){selectQuality(tiers[Math.round(slider.value/100)])}
   function move(e){
     if(pointer?.id!==e.pointerId)return;
     const {start,span,offset}=pointer;
     const raw=(e.clientX-start-offset)/span;
-    slider.value=Math.round(unit(raw)*400);
+    slider.value=Math.round(unit(raw)*last*100);
     preview(Math.round(slider.value/100));
     if(pointer.tap!==undefined){
       if(Math.abs(e.clientX-pointer.tap)<3){
@@ -337,7 +380,7 @@ function qualityDial(panel,selection){
     clearTimeout(pointer.rest);
     pointer=null;slider.step=100;
     animate('width',0);animate('height',0);
-    if(cancel)commit(selectedTier(),0);
+    if(cancel)commit(currentLevel(),0);
     else selectQuality(tier,velocity);
   }
   slider.onpointerdown=e=>{
@@ -362,16 +405,16 @@ function qualityDial(panel,selection){
   // only previews, and a release commits exactly one discrete rendition.
   slider.oninput=()=>{
     if(pointer)return;
-    preview(Math.round(slider.value/100));animate('position',slider.value/400);
+    preview(Math.round(slider.value/100));animate('position',slider.value/slider.max);
   };
-  slider.onchange=()=>{if(!pointer)selectQuality(tiers[Math.round(slider.value/100)])};
+  slider.onchange=()=>{if(!pointer)confirm()};
   const resize=new ResizeObserver(()=>{
     if(!isShown(panel)||!slider.isConnected)return;
     width=slider.clientWidth;paint();positionQuality();
   });
   resize.observe(panel);resize.observe(qualityAnchor);
   commit(selection);
-  return {commit,get dragging(){return !!pointer},dispose(){
+  return {commit,confirm,get dragging(){return !!pointer},dispose(){
     resize.disconnect();
     const active=pointer;pointer=null;
     clearTimeout(active?.rest);
@@ -381,23 +424,84 @@ function qualityDial(panel,selection){
     moving.clear();syncLens();
   }};
 }
+function showDial(sheet,focus=false){
+  if(qualitySheet!==sheet)return;
+  const panel=$('qualityMenu'),slot=$('levelSlot'),speed=sheet.speed;
+  const left=panel.querySelector('[data-do=speed]'),automatic=panel.querySelector('[data-do=autoTier]');
+  const title=$('qualityTitle'),actual=$('qualityReadout');
+  const previouslyFocused=slot.contains(document.activeElement);
+  qualityControl?.dispose();qualityControl=null;
+  left.textContent=speed?'':prefs.speed+'×';
+  if(speed)left.innerHTML=icon('wave',18);
+  left.title=speed?'返回音质':'播放倍速 · '+prefs.speed+'×';
+  left.setAttribute('aria-label',left.title);left.setAttribute('aria-pressed',String(speed));
+  automatic.disabled=!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview';
+  const tiers=speed?playbackSpeeds:sheet.tiers;
+  const name=speed?'播放倍速':sheet.kind==='default'?'在线默认音质':'本曲音质';
+  actual.hidden=!speed&&!current;
+  panel.setAttribute('aria-label',speed?'播放倍速':'音质与倍速');
+  slot.setAttribute('aria-busy',String(!speed&&sheet.state==='checking'));
+  if(tiers.length>1){
+    slot.innerHTML='<div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">'+
+      tiers.map(()=>'<i></i>').join('')+'</div><i class="levelThumb"></i></div>'+
+      '<input id="qualityLevel" type="range" min="0" max="'+(tiers.length-1)*100+'" step="100" aria-label="'+name+'"></div>';
+    qualityControl=qualityDial(panel,tiers,currentLevel());
+  }else{
+    slot.replaceChildren();
+    const single=tiers[0];
+    if(single){
+      title.innerHTML='<button type="button" class="onlyLevel" data-do="onlyTier" aria-label="使用'+qualityLabels[single]+'">'+qualityLabels[single]+'</button>';
+    }else{
+      title.textContent=({idle:'尚未播放',original:'原文件',preview:'试听',checking:'检查音质…',guest:'当前音源',unknown:'音质待确认'})[sheet.state];
+      if(sheet.state==='unknown')slot.innerHTML='<button class="link retryLevels" data-do="retryTiers">'+icon('restore',16)+' 重新检查'+(sheet.ref?' · '+esc(sheet.ref):'')+'</button>';
+    }
+  }
+  syncOpenQuality();
+  positionQuality();
+  if(focus||previouslyFocused)($('qualityLevel')||panel.querySelector('[data-do=onlyTier]')||left).focus({preventScroll:true});
+}
+async function inspectQuality(sheet){
+  sheet.request?.abort();
+  const controller=sheet.request=new AbortController();
+  const params=new URLSearchParams(playParams||mediaQuery(current));
+  if(sheet.state==='unknown')params.set('refresh','1');
+  sheet.tiers=[];sheet.state='checking';sheet.ref='';
+  sheet.source=playingDetails?.source||current.source;
+  if(!sheet.speed)showDial(sheet);
+  try{
+    const result=await request('quality/'+sheet.id+'?'+params,undefined,false,controller.signal);
+    if(controller.signal.aborted||leaving||!owner||sheet!==qualitySheet||current?.id!==sheet.id)return;
+    if(!Object.hasOwn(platformNames,result.source)||playingDetails?.source&&playingDetails.source!==result.source)throw Error();
+    sheet.source=result.source;
+    sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
+    sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
+  }catch(e){
+    if(controller.signal.aborted||sheet!==qualitySheet||leaving)return;
+    sheet.state='unknown';sheet.ref=e.ref;
+  }
+  if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
+}
 function qualityPopup(){
-  if(isShown($('qualityMenu')))return hideQuality();
-  setSurface($('notice'),false);
-  hideQueue();
-  const panel=$('qualityMenu'),track=trackQuality(),mode=track?'本曲音质':'在线默认音质';
-  const selection=selectedTier(),index=tiers.indexOf(selection);
-  panel.innerHTML=`<div class="qualityHead">${btn('autoTier','自动选择音质','flash',19)}
-    <div><strong id="qualityTitle"></strong><small aria-live="polite">${current?.id.startsWith('s-')?'实际 · ':playingDetails?'原文件 · ':''}<span data-stream-info></span></small></div>
-    ${btn('restoreTier',track?'使用默认音质 · '+qualityLabels[prefs.quality]:'恢复默认高品质','restore',19)}</div>
-    <div class="levelRail"><div class="levelLane" aria-hidden="true"><div class="levelTrack"><div class="levelFill"></div></div><div class="levelStops">${tiers.map(()=>'<i></i>').join('')}</div><i class="levelThumb"></i></div>
-    <input id="qualityLevel" type="range" min="0" max="400" step="100" value="${index*100}" aria-label="${mode}"></div>
-    <div class="tiers">${tiers.map(k=>`<button data-do="tier:${k}" aria-pressed="${k===selection}">${qualityLabels[k]}</button>`).join('')}</div>`+
-      (qualityAnchor?.dataset.pref==='quality'?'':sourceButtons(current)+qqHelp(current?.id));
+  const panel=$('qualityMenu');
+  if(isShown(panel))return hideQuality();
+  setSurface($('notice'),false);hideQueue();
+  const kind=qualityAnchor?.dataset.pref==='quality'?'default':!current?'idle':!trackQuality()?'original':
+    (playingDetails?.preview||current.preview)?'preview':owner?'track':'guest';
+  const sheet=qualitySheet={id:current?.id,kind,state:kind,tiers:kind==='default'?defaultLevels:[],speed:false};
+  panel.innerHTML='<div class="qualityHead"><button type="button" class="ic rateButton" data-do="speed"></button>'+
+    '<div><strong id="qualityTitle" aria-live="polite"></strong><small id="qualityReadout"><span data-stream-info></span></small></div>'+
+    '<button type="button" class="ic automaticTier" data-do="autoTier" title="自动选择音质" aria-label="自动选择音质">'+
+    '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+
+    '<path d="M8.5 16.5 12 7.7l3.5 8.8M10 13.3h4M19.5 6.2A9.5 9.5 0 1 0 21.4 13M19.5 2.8v3.8h-3.8"/></svg></button></div>'+
+    '<div id="levelSlot"></div>'+(kind==='default'?'':sourceButtons(current)+qqHelp(current?.id));
   setSurface(panel,true);
-  qualityControl=qualityDial(panel,selection);
+  if(kind==='track'){
+    // The source and speed controls are live immediately, even if an
+    // inspection needs several seconds. A reply cannot dismiss speed mode.
+    sheet.loadingFocus=panel;panel.tabIndex=-1;panel.focus({preventScroll:true});
+    inspectQuality(sheet);
+  }else showDial(sheet,true);
   updateStream();positionQuality();
-  $('qualityLevel').focus({preventScroll:true});
 }
 $('qualityMenu').addEventListener('focusout',e=>{
   if(e.relatedTarget&&!$('qualityMenu').contains(e.relatedTarget)&&e.relatedTarget!==qualityAnchor)hideQuality();
@@ -485,7 +589,8 @@ function resetPreferences(){
     for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
-    for(const k of ['priority','quality','fallback','clean','short','merge'])prefs[k]=prefsDefault[k];
+    for(const k of ['priority','quality','speed','fallback','clean','short','merge'])prefs[k]=prefsDefault[k];
+    applySpeed(audio);
     setSleep('off');temporaryQuality='';changeStream();
   }
   save(prefName(),prefs);applyAppearance();shell();render();

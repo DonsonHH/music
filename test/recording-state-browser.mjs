@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel,inspected} from './quality-fixture.mjs';
 // Deliberately vary the resolver response between two searches in one signed session.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -34,6 +35,7 @@ const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end(JSON.stringify(qqFailure?{qq:qqFailure}:{}));
  if(u.pathname.endsWith('/inspect')){
+   if(u.searchParams.get('duration')!=='270')return res.end(inspected(u.searchParams,['standard','high']));
    probeCalls++;
    return res.end(JSON.stringify({valid:false,reason:'resolution_failed',url:'not-for-the-page'}));
  }
@@ -125,8 +127,13 @@ const scenarios={
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
      await click('.qualityBadge');await page.waitForSelector('#qualityMenu .qqHelp');
      qqFailure=false;
-     await click('#qualityMenu [data-do="tier:standard"]');
-     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
+     await chooseLevel(page,'标准');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').src.includes('quality=standard')&&document.querySelector('audio').currentTime>.1);
+     assert.equal(await page.locator('#qualityMenu .levelStops i').count(),2,'only the verified substitute tiers');
+     await click('#qualityMenu [data-source-mode=audio]');
+     await click('#sourcePicker [data-audio-source=qq]');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').src.includes('fallback=0')&&document.querySelector('audio').currentTime>.1);
+     await click('.qualityBadge');await page.locator('#qualityLevel').waitFor();
      assert.equal(await page.locator('#qualityMenu .qqHelp').count(),0);
      assert(await page.locator('#qualityMenu').isVisible());
      assert(!await audio.evaluate(a=>a.paused||!!a.error));

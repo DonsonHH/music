@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel,inspected} from './quality-fixture.mjs';
 // End-to-end account checks with an isolated library, no personal credentials.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
@@ -29,6 +30,7 @@ let link=true,failAll=false,holdLossless;
 const denied=new Set(['lossless','hires']);
 const source=await listen(createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/music/inspect')return res.end(inspected(new URL(req.url,'http://localhost').searchParams));
   if(path==='/music/cookies'){
     if(req.method==='POST'){link=false;return res.end('{}')}
     return res.end(JSON.stringify(link?{netease:'unit-test'}:{}));
@@ -67,12 +69,12 @@ try{
   await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
   await page.locator('audio').evaluate(a=>a.currentTime=27.3);
   await wait(()=>document.querySelector('#now .dockLine').textContent==='Second');
-  await click('.qualityBadge');await click('[data-do="tier:standard"]');
+  await click('.qualityBadge');await chooseLevel(page,'标准');
   await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.currentTime>26&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('kbps')});
   await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent==='Second',null,{timeout:3000});
   assert(await paused());assert(await page.locator('#now .dockLine').isVisible());
   assert(await page.locator('#qualityMenu').isVisible());
-  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'0');
   await page.keyboard.press('Escape');
   await page.locator('[data-pref=offset]').fill('5');assert.equal(await line(),'Third');
   await page.locator('[data-pref=offset]').fill('0');assert.equal(await line(),'Second');
@@ -86,7 +88,7 @@ try{
       if(tier!==window.tierChanges.at(-1))window.tierChanges.push(tier);
     }).observe(a,{attributes:true,attributeFilter:['src']});
   });
-  const switchTier=async tier=>{await click('.qualityBadge');await click('[data-do="tier:'+tier+'"]')};
+  const switchTier=async tier=>{await click('.qualityBadge');await chooseLevel(page,{lossless:'无损',hires:'Hi-Res'}[tier])};
   const restored=()=>wait(()=>{
     const a=document.querySelector('audio');
     return window.tierChanges.at(-1)==='standard'&&a.readyState>=2&&!a.seeking&&!a.error&&
@@ -108,11 +110,11 @@ try{
   release();holdLossless=null;
   await restored();
   assert(await page.locator('#qualityMenu').isVisible(),'the reopened picker follows the recovery in place');
-  assert.equal(await page.locator('#qualityMenu [aria-pressed=true]').textContent(),'标准');
+  assert.equal(await page.locator('.qualityBadge b').innerText(),'标准');
   assert.equal(await dial.getAttribute('aria-valuetext'),'Hi-Res','recovery does not override the live pointer');
-  await page.mouse.move(box.x+box.width*.25,box.y+box.height/2);await page.mouse.up();
+  await page.mouse.move(box.x+box.width*.05,box.y+box.height/2);await page.mouse.up();
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
-  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'0');
   await page.keyboard.press('Escape');await click('.qualityBadge');
   assert.equal(await page.locator('#qualityLevel').getAttribute('aria-valuetext'),'标准');
   await page.keyboard.press('Escape');
@@ -123,7 +125,7 @@ try{
   await switchTier('hires');
   await wait(()=>window.tierChanges.length>=4);await restored();
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
-  assert.equal(await page.locator('#qualityLevel').inputValue(),'100');
+  assert.equal(await page.locator('#qualityLevel').inputValue(),'0');
   assert(!await paused());assert(await page.locator('audio').evaluate(a=>a.currentTime>=26.7));
   assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard','hires','standard']);
   await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);

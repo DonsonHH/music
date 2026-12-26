@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel} from './quality-fixture.mjs';
 // Verify the real animation lifecycle, including mid-close reopen and no-motion users.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
@@ -73,7 +74,8 @@ async function scenario(width){
      'a finishing stage exit must not dismiss a newly opened picker');
    const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('#player').boundingBox();
    assert(popup.y+popup.height<=dock.y+1,'the surviving picker is anchored to the compact bar');
-   await click('[data-do="tier:standard"]');
+   await click('[data-do=speed]');await chooseLevel(page,'1.25×');
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
    assert(await page.locator('#qualityMenu').isVisible());
    await page.keyboard.press('Escape');
    await page.waitForSelector('#qualityMenu',{state:'hidden'});
