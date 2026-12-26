@@ -3,6 +3,30 @@
 const lyricFollow=(()=>{
   const pane=$('verses'),back=$('lyricFollow'),moving=new Map();
   let timer,cueTimer,held=false,nextCue;
+  // Only exceptional multi-line cues get a local size cap. Keep the cap
+  // while adjacent lines move, and discard it as soon as the layout changes.
+  const fitted=new Set(),layered=new Set();
+  let geometry='';
+  function clearFit(){
+    for(const row of fitted)row.style.removeProperty('font-size');
+    fitted.clear();geometry='';pane.classList.remove('extended');
+  }
+  function fit(row,height){
+    const key=[pane.clientWidth,height,prefs.font,stageUI.classList.contains('alternate')].join(':');
+    if(key!==geometry){clearFit();geometry=key}
+    if(!fitted.has(row)&&row.offsetHeight>height*.9){
+      const size=parseFloat(getComputedStyle(row).fontSize);
+      const minimum=Math.min(size,15);
+      let cap=Math.max(minimum,size*Math.sqrt(height*.82/row.offsetHeight));
+      row.style.fontSize=cap+'px';
+      if(row.offsetHeight>height*.94&&cap>minimum){
+        cap=Math.max(minimum,cap*height*.88/row.offsetHeight);
+        row.style.fontSize=cap+'px';
+      }
+      fitted.add(row);
+    }
+    pane.classList.toggle('extended',row.offsetHeight>height*.44);
+  }
   function schedule(){
     const next=verses[activeLine+1];
     if(!next||audio.paused||audio.seeking||document.hidden||!isShown($('stage'))||audio.readyState<2){
@@ -25,7 +49,12 @@ const lyricFollow=(()=>{
   }
   function reset(){
     clearTimeout(timer);clearTimeout(cueTimer);nextCue=null;cancel();scrollUntil=0;held=false;
-    pane.classList.remove('browsing');back.hidden=true;
+    pane.classList.remove('browsing');back.hidden=true;clearFit();
+    clearLayers();
+  }
+  function clearLayers(){
+    for(const row of layered)delete row.dataset.distance;
+    layered.clear();
   }
   function keyboardLine(index){
     const row=pane.children[Math.max(0,index)];
@@ -37,8 +66,11 @@ const lyricFollow=(()=>{
   }
   function center(index,animate){
     const row=pane.children[index];
-    if(!row||!pane.clientHeight)return;
-    const from=pane.scrollTop,to=row.offsetTop+(row.offsetHeight-pane.clientHeight)/2;
+    const height=pane.clientHeight;
+    if(!row||!height)return;
+    fit(row,height);
+    // Don't crop the start of an unusually long cue at the minimum size.
+    const from=pane.scrollTop,to=row.offsetTop+Math.min(0,(row.offsetHeight-height)/2);
     const distance=to-from;
     if(!animate||!canAnimate()||Math.abs(distance)<1||Math.abs(distance)>pane.clientHeight){
       cancel();pane.scrollTop=to;return;
@@ -69,9 +101,11 @@ const lyricFollow=(()=>{
     if(instant)nextCue=null;
     schedule();
     if(index!==previous||instant){
-      for(const el of pane.querySelectorAll('[data-distance]'))delete el.dataset.distance;
-      for(let i=Math.max(0,index-4);i<=Math.min(verses.length-1,index+4);i++)
-        pane.children[i].dataset.distance=Math.abs(index-i);
+      clearLayers();
+      for(let i=Math.max(0,index-8);i<=Math.min(verses.length-1,index+8);i++){
+        const row=pane.children[i];
+        row.dataset.distance=Math.min(4,Math.abs(index-i));layered.add(row);
+      }
     }
     if(!scrollUntil){
       const line=keyboardLine(index);
@@ -115,6 +149,12 @@ const lyricFollow=(()=>{
     browse();center(index,false);keyboardLine(index).focus({preventScroll:true});
   });
   back.addEventListener('click',follow);
+  // A handoff can replace the audio element. Observe only the player that
+  // still owns the timeline, never an unattached preloading candidate.
+  document.addEventListener('ratechange',event=>{
+    if(event.target!==audio)return;
+    nextCue=null;schedule();
+  },true);
   reduced.addEventListener('change',()=>{if(reduced.matches)cancel()});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)reset();

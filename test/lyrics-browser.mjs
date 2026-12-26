@@ -1,0 +1,226 @@
+import './quiet.cjs';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {buildServer} from '../server.mjs';
+
+// Portrait, landscape and wide columns use the same recording and cue times.
+// All text is a local fixture. No provider, personal account or real playlist.
+const engine=process.env.ENGINE||'chromium',out=process.env.UI_SHOTS;
+const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
+const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
+const folder=await mkdtemp(join(tmpdir(),'music-typography-'));
+const password=randomUUID(),whiteTrack={id:'s-bright',source:'qq',remoteId:'42',title:'日光',
+  image:'https://y.gtimg.cn/fixture/square.png',artist:'示例',duration:75,public:false,extra:{}};
+await writeFile(join(folder,'library.json'),JSON.stringify({likes:[],lists:[],tracks:{[whiteTrack.id]:whiteTrack}}));
+const app=buildServer({folder,password,username:'test',ownerSocket:'',
+  upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
+app.listen(0,'127.0.0.1');await once(app,'listening');
+const base='http://127.0.0.1:'+app.address().port;
+const words=['穿过长长的蓝色隧道','天台的钟走慢了几分钟','远处风车转了半圈','A violet ribbon in the sky','波の上の淡いオレンジ','乐手在给吉他调音','收好地图和今天的票根','如果云朵懂得换乘','所有灯光慢慢熄灭'];
+const timed=lines=>lines.map((text,i)=>'['+Math.floor(i/20)+':'+String(i*3%60).padStart(2,'0')+']'+text).join('\n');
+const errors=[],media=[];
+async function open(width,height,{font=100,motion=85,reduce=false,dpr=1,lrc=timed(words),bright=false}={}){
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr,colorScheme:'dark',
+    reducedMotion:reduce?'reduce':'no-preference',hasTouch:width<=900});
+  page.setDefaultTimeout(engine==='webkit'?36000:13000);
+  page.on('pageerror',e=>errors.push(e.message));
+  if(bright){
+    const res=await page.request.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'test',password}});
+    assert(res.ok());await res.dispose();
+  }
+  const white=bright&&await page.evaluate(()=>{
+    const square=document.createElement('canvas');square.width=square.height=60;
+    const ctx=square.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,60,60);
+    return square.toDataURL().split(',')[1];
+  });
+  await page.route('**/*',r=>{
+    const u=new URL(r.request().url());
+    if(u.origin!==base)return r.abort();
+    if(u.pathname==='/api/cover/s-bright')return r.fulfill({contentType:'image/png',body:Buffer.from(white,'base64')});
+    if(u.pathname==='/api/explore')return r.fulfill({json:{items:[],tracks:[],warnings:[]}});
+    if(u.pathname.startsWith('/api/lyrics/'))return r.fulfill({json:{lrc}});
+    if(u.pathname.startsWith('/api/audio/'))media.push('audio');
+    return r.continue();
+  });
+  await page.addInitScript(({key,font,motion})=>localStorage.setItem(key,JSON.stringify({font,motion})),
+    {font,motion,key:bright?'dm.owner.preferences':'dm.visitor.preferences'});
+  await page.goto(base,{waitUntil:'commit'});
+  await page.locator('#now .open').click();
+  await page.locator('#verses .active,#verses p').first().waitFor({state:'attached'});
+  assert(await page.locator('audio').evaluate(a=>{a.volume=1;return a.volume===0}));
+  return page;
+}
+async function contrast(page){
+  const clip=await page.locator('#verses').evaluate(el=>{
+    const b=el.getBoundingClientRect();
+    return {x:Math.floor(b.right-14),y:Math.floor(b.top+b.height/2),width:3,height:3};
+  });
+  const tile=await page.screenshot({clip,scale:'css'});
+  // Read a rendered pixel alongside the actual line; CSS declarations alone
+  // cannot predict the result of the layered cover blur and translucent wash.
+  return page.evaluate(async bytes=>{
+    const blob=new Blob([Uint8Array.from(atob(bytes),x=>x.charCodeAt(0))],{type:'image/png'});
+    const src=URL.createObjectURL(blob),image=new Image();image.src=src;
+    await image.decode();URL.revokeObjectURL(src);
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    ctx.drawImage(image,0,0);
+    const rgb=[...ctx.getImageData(1,1,1,1).data].slice(0,3);
+    const [r,g,b]=rgb.map(n=>n/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+    return {rgb,ratio:1.05/(.2126*r+.7152*g+.0722*b+.05)};
+  },tile.toString('base64'));
+}
+async function sample(page,name){
+  const m=await page.locator('#verses').evaluate(async pane=>{
+    await document.fonts.ready;
+    // Wait for resize observers and orientation media queries to run, even
+    // when reduced motion means there is no animation promise to await.
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    await Promise.allSettled(pane.closest('#stage').getAnimations({subtree:true})
+      .filter(a=>Number.isFinite(a.effect.getComputedTiming().endTime)).map(a=>a.finished));
+    const b=pane.getBoundingClientRect(),line=pane.querySelector('.active'),r=line.getBoundingClientRect();
+    const stat=el=>Math.round(parseFloat(getComputedStyle(el).fontSize)*100)/100;
+    return {width:pane.clientWidth,height:pane.clientHeight,font:stat(line),anchor:(r.y+r.height/2-b.y)/b.height,
+      visible:getComputedStyle(pane).visibility==='visible'&&getComputedStyle(pane).opacity!=='0',
+      lineHeight:r.height,overflow:pane.scrollWidth>pane.clientWidth+1,extraAudio:!!document.querySelector('audio').getAttribute('src')};
+  });
+  console.log(engine,name,JSON.stringify(m));
+  if(out)await page.screenshot({path:join(out,engine+'-'+name+'.png')});
+  return m;
+}
+try{
+  if(out)await mkdir(out,{recursive:true});
+  const page=await open(1780,1040);
+  const tall=await sample(page,'desktop');
+  await page.setViewportSize({width:1780,height:580});
+  const short=await sample(page,'wide');
+  assert.equal(tall.width,short.width,'compare the same column before any opening transforms');
+  assert(short.font<=34&&short.font<tall.font-4,'height must constrain the type in a short, wide window');
+  assert(tall.width/tall.font>=15,'a lyric column fits at least 15 full-width characters at default size');
+  assert(!short.overflow&&!tall.overflow);
+  await page.setViewportSize({width:1440,height:900});
+  const blur=async()=>page.locator('#verses').evaluate(pane=>[...pane.children].slice(0,5).map(b=>{
+    const filter=getComputedStyle(b).filter;
+    return parseFloat(filter.match(/blur\(([\d.]+)px\)/)?.[1]||0);
+  }));
+  await sample(page,'depth');
+  const layers=await blur();
+  console.log(engine,'depth',layers);
+  assert(layers[0]===0&&layers[1]>0&&layers[1]<layers[2]&&layers[2]<layers[3]&&layers[3]>=2,
+    'the current line is sharp, more distant lines grow progressively softer');
+  await page.locator('#verses').evaluate(el=>el.dispatchEvent(new WheelEvent('wheel',{deltaY:120})));
+  await page.locator('#lyricFollow').waitFor();
+  await sample(page,'browsing');
+  assert((await blur()).every(v=>v===0),'manual browsing reveals clear lines');
+  await page.locator('#lyricFollow').click();
+  await page.locator('#lyricFollow').waitFor({state:'hidden'});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert((await blur()).every(v=>v===0),'motion opt-out also removes animated blur');
+  await page.close();
+  const bright=await open(1440,900,{bright:true,reduce:true});
+  await bright.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth===60);
+  await sample(bright,'bright');
+  const ink=await contrast(bright);
+  console.log(engine,'white artwork',ink);
+  assert(ink.ratio>=4.5,'lyrics need contrast even if the cover is completely white');
+  await bright.close();
+  const mixed=timed(['请检查第二十四号站台旁临时调度中心发布的雨天行车计划和换乘指引',
+    '作曲：合成示例','A test for wrapped text at large accessibility sizes',
+    'InternationalAirportExpressService'.repeat(3),'そのまま歩いてください','رحلة قصيرة في المدينة']);
+  const compact=await open(320,568,{font:140,dpr:2,reduce:true,lrc:mixed});
+  const small=await sample(compact,'narrow-wrap');
+  assert(!small.overflow&&small.lineHeight<=small.height,
+    'a multi-line cue should fit in a short portrait pane at the largest preference');
+  await compact.locator('[data-do=lyricView]').click();
+  const expanded=await sample(compact,'portrait-expanded');
+  assert(expanded.font>small.font&&expanded.lineHeight<expanded.height&&!expanded.overflow);
+  await compact.setViewportSize({width:844,height:390});
+  const landscape=await sample(compact,'landscape');
+  assert(landscape.visible&&!landscape.overflow&&landscape.font>=19&&landscape.font<=32);
+  assert(Math.abs(landscape.anchor-.5)<.04,'rotation must centre the new line geometry');
+  await compact.close();
+  const bilingual=await open(390,844,{dpr:2,reduce:true,
+    lrc:'[00:00.00]双语示例主行\n[00:00]Second language\n[00:00.000]Second language\n[00:10]في البداية\n[00:20]作曲：示例'});
+  await bilingual.locator('[data-do=lyricView]').click();
+  const dual=await sample(bilingual,'bilingual');
+  const lines=bilingual.locator('#verses button');
+  assert.equal(await lines.count(),3,'one time point is one target, even with a repeated translation');
+  assert.deepEqual(await lines.first().evaluate(b=>[b.firstChild.textContent,
+    ...[...b.querySelectorAll('small')].filter(el=>el.getBoundingClientRect().height>0).map(el=>el.textContent)]),
+    ['双语示例主行','Second language']);
+  assert(await lines.first().evaluate(b=>parseFloat(getComputedStyle(b.querySelector('small')).fontSize)<parseFloat(getComputedStyle(b).fontSize)),
+    'subtitles stay visually secondary and share focus with the original line');
+  assert.equal(await lines.nth(1).evaluate(b=>getComputedStyle(b).direction),'rtl');
+  await lines.first().press('ArrowDown');assert(await lines.nth(1).evaluate(b=>document.activeElement===b));
+  assert(Math.abs(dual.anchor-.5)<.04&&!dual.overflow);
+  await bilingual.close();
+  const plain=await open(390,844,{reduce:true,font:125,lrc:Array.from({length:45},(_,i)=>'无时间轴的示例文本 '+i).join('\n')});
+  const staticText=await plain.locator('#verses').evaluate(pane=>{
+    const p=pane.querySelector('p'),style=getComputedStyle(pane),top=p.getBoundingClientRect().top-pane.getBoundingClientRect().top;
+    pane.scrollTop=pane.scrollHeight;
+    return {top,bottom:pane.getBoundingClientRect().bottom-p.getBoundingClientRect().bottom,
+      mask:style.maskImage||style.webkitMaskImage,size:parseFloat(getComputedStyle(p).fontSize),
+      focusable:pane.tabIndex===0,scrollable:pane.scrollHeight>pane.clientHeight};
+  });
+  console.log(engine,'static',staticText);
+  assert(staticText.top>=0&&staticText.bottom>=0&&staticText.scrollable&&staticText.focusable);
+  assert.equal(staticText.mask,'none','the first and last lines of untimed text must be fully readable');
+  assert(staticText.size>=20);
+  await plain.close();
+  const long=await open(1024,768,{lrc:timed(Array.from({length:1200},(_,i)=>'示例第 '+i+' 行'))});
+  const workload=await long.locator('#verses').evaluate(async pane=>{
+    await Promise.allSettled(pane.getAnimations({subtree:true}).map(a=>a.finished));
+    pane.dispatchEvent(new WheelEvent('wheel',{deltaY:190,bubbles:true}));
+    const animations=pane.getAnimations({subtree:true});
+    return {lines:pane.children.length,animated:new Set(animations.map(a=>a.effect.target)).size};
+  });
+  console.log(engine,'browse workload',workload);
+  assert.equal(workload.lines,1200);
+  assert(workload.animated<24,'browsing a long timeline must not start animations on distant rows');
+  await long.close();
+  const still=await open(1780,1040,{font:80,motion:0});
+  const scaled=await sample(still,'small-type');
+  assert(Math.abs(scaled.font/tall.font-.8)<.02,'the user setting scales the layout font once');
+  assert(await still.locator('#verses').evaluate(pane=>
+    [...pane.children].every(b=>getComputedStyle(b).filter==='none')&&getComputedStyle(document.querySelector('#artWash')).filter==='none'));
+  await still.setViewportSize({width:320,height:350});
+  const tiny=await sample(still,'smallest');
+  assert(tiny.visible&&tiny.font>=15&&tiny.lineHeight<tiny.height&&!tiny.overflow&&Math.abs(tiny.anchor-.5)<.04);
+  await still.close();
+  assert.deepEqual(media,[]);assert.deepEqual(errors,[]);
+  if(engine==='chromium'){
+    const speed=await open(1440,900,{reduce:true});
+    // Simulate an engine that emits sparse timeupdate events. Keep a live,
+    // muted local playback clock and change its speed halfway to the cue.
+    await speed.locator('#controls .mainPlay').click();
+    const at=await speed.evaluate(async()=>{
+      const audio=document.querySelector('audio'),line=document.querySelector('#verses button:nth-child(2)');
+      if(audio.paused||audio.readyState<2)await new Promise(done=>audio.addEventListener('playing',done,{once:true}));
+      await new Promise(done=>setTimeout(done,280));
+      const skip=e=>e.stopImmediatePropagation();
+      document.addEventListener('timeupdate',skip,true);
+      return new Promise(resolve=>{
+        const timer=setTimeout(()=>finish(false),4800);
+        function finish(changed){
+          clearTimeout(timer);observer.disconnect();document.removeEventListener('timeupdate',skip,true);
+          const position=audio.currentTime;
+          audio.pause();resolve({changed,position,muted:audio.volume===0});
+        }
+        const observer=new MutationObserver(()=>{if(line.getAttribute('aria-current')==='true')finish(true)});
+        observer.observe(line,{attributes:true,attributeFilter:['aria-current']});
+        audio.playbackRate=2;
+      });
+    });
+    console.log(engine,'rate update',at);
+    assert(at.muted&&at.changed&&Math.abs(at.position-3)<.25,'speed changes must retarget the next cue');
+    await speed.close();
+  }
+  assert.deepEqual(errors,[]);
+  console.log(engine,'immersive lyric geometry passed');
+}finally{
+  await browser.close();app.closeAllConnections();app.close();await rm(folder,{recursive:true,force:true});
+}

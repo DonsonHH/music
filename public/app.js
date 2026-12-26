@@ -745,14 +745,31 @@ $('tools').oninput=e=>{
 // a colon and titles without a role stay on the sung timeline.
 const creditLine=/^(?:作词|作曲|作词作曲|词曲|词|曲|填词|编曲|制作人|制作|编制|监制|出品人?|发行|策划|人声(?:录音|编辑)?|录音(?:师|室|棚)?|母带(?:处理|工程师)?|混音(?:师|工程师)?|混录|演唱|原唱|演奏|和声(?:编写|编配)?|鼓|弦乐(?:编写|编配)?|贝斯|钢琴|键盘|吉他|电吉他|木吉他|音乐总监|统筹|OP|SP|作詞|編曲|lyrics?(?: by)?|music by|arranged by|produced by|mixed by|mastered by|vocals?|guitar|bass|piano|drums)\s*[:：]\s*\S/iu;
 function parseLrc(lrc){
-  const lines=[],offset=Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
+  const groups=new Map(),offset=Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
   for(const row of lrc.split(/\r?\n/)){
     const text=row.replace(/\[\d+:\d+(?:[.:]\d+)?\]/g,'').replace(/<\d+:\d+(\.\d+)?>/g,'').trim();
     if(!text)continue;
-    for(const m of row.matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g))
-      lines.push({time:Math.max(0,Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||'0'))-offset),text});
+    for(const m of row.matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g)){
+      const at=Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||'0'));
+      if(!Number.isFinite(at))continue;
+      if(!groups.has(at))groups.set(at,new Set());
+      groups.get(at).add(text);
+    }
+  }
+  // Bilingual LRC often puts translations on another row at the exact
+  // same time. Keep one seek target and the first non-credit as its lead.
+  const lines=[];
+  for(const [at,group] of groups){
+    const text=[...group].find(s=>!creditLine.test(s))||group.values().next().value;
+    group.delete(text);
+    lines.push({time:Math.max(0,at-offset),text,secondary:[...group]});
   }
   return lines.sort((a,b)=>a.time-b.time);
+}
+function lyricRow({text,secondary},i){
+  const detail=secondary.map(value=>'<small dir="auto">'+esc(value)+'</small>').join('');
+  const role=creditLine.test(text)?' class="credit"':'';
+  return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+esc(text)+detail+'</button>';
 }
 let lyricSource='',lyricAbort;
 function clearLyrics(){
@@ -798,8 +815,9 @@ async function loadLyrics(force=false){
   lyricFollow.reset();
   verses=found?.lines||[];activeLine=-1;
   $('verses').tabIndex=verses.length?-1:0;
-  $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button tabindex="${i?-1:0}" data-do="line:${i}"${creditLine.test(text)?' class="credit"':''}>${esc(text)}</button>`).join(''):
+  $('verses').innerHTML=verses.length?verses.map(lyricRow).join(''):
     `<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
+  if(!verses.length)$('verses').scrollTop=0;
   paintLyricSource();paintDockLine();syncLyrics(true);
 }
 function syncLyrics(force=false){
