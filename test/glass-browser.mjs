@@ -98,7 +98,8 @@ async function review(width,height,storageState,extra=false){
   let step='load';
   try{
     const response=await page.goto(url,{waitUntil:'commit'});assert(response.ok());
-    await page.waitForFunction(()=>document.readyState!=='loading'&&document.querySelectorAll('.browseCompact .card').length>=6);
+    await page.locator('.browseCompact .card').nth(5).waitFor({state:'attached'});
+    assert.notEqual(await page.evaluate(()=>document.readyState),'loading');
     const audio=page.locator('audio');
     assert(await audio.evaluate(a=>{a.volume=1;return a.volume===0}));
     if(run('palette')&&!shotsOnly){
@@ -592,6 +593,36 @@ async function review(width,height,storageState,extra=false){
       assert.deepEqual(await selected(),expected,'preserve the selected recording even when the primary changes');
       assert.equal(await list.count(),56);
       await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',retry);
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+      step='retained selection moves to page two';
+      let recovered=false,unresolved=false;
+      const calls=[];
+      const ranked=async route=>{
+        const p=new URL(route.request().url()).searchParams;
+        if(p.get('op')!=='search')return route.fallback();
+        const pageNumber=Number(p.get('page'));calls.push(pageNumber);
+        if(p.get('retry')==='1')recovered=true;
+        const data=explore(p);
+        const rows=tracks.slice(0,60).map((track,i)=>({...track,id:'s-rank'+i}));
+        if(recovered){rows.unshift({...tracks[1],id:'s-inserted'});data.warnings=['另一个来源仍在维护。']}
+        data.tracks=rows.slice((pageNumber-1)*60,pageNumber*60);data.more=rows.length>pageNumber*60;
+        if(unresolved){
+          data.tracks=[{...tracks[1],id:'s-other'+pageNumber}];data.more=true;
+        }
+        await route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',ranked);
+      await page.fill('#query','云起时');await page.press('#query','Enter');await list.nth(59).waitFor();
+      await click('[data-do="browse:select"]');await checks.nth(59).check();
+      await click('[data-do="browse:retry"]');await list.nth(60).waitFor();
+      assert.deepEqual(await selected(),['s-rank59'],'a new first result must not displace a selected song');
+      assert.deepEqual(calls,[1,1,2]);
+      unresolved=true;
+      await click('[data-do="browse:retry"]');await page.getByText(/已保留原列表/).first().waitFor();
+      assert.deepEqual(calls.slice(3),[1,2,3,4],'only two extra pages for a displaced selection');
+      assert.deepEqual(await selected(),['s-rank59']);
+      assert.equal(await list.count(),61);
+      await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',ranked);
       await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
     if(run('scope')&&!shotsOnly){

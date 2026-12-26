@@ -130,6 +130,16 @@ const discovery=(()=>{
       if(e===active||view==='home'&&Object.values(home||{}).includes(e))render();
     }).catch(()=>{});
   }
+  function missingChoices(e,tracks){
+    if(!aggregate(e)||(!e.choices.size&&!e.selected.size))return false;
+    const wanted=new Set([...e.choices.values(),...e.selected]);
+    for(const row of tracks){
+      wanted.delete(row.id);
+      for(const v of row.variants||[])wanted.delete(v.id);
+    }
+    // Local-library matches do not necessarily have an online equivalent.
+    return e.result.tracks.some(t=>wanted.has(t.id)||t.variants?.some(v=>wanted.has(v.id)));
+  }
   function reconcileChoices(e){
     const chosen=new Set(e.choices.values());
     e.choices.clear();
@@ -145,6 +155,7 @@ const discovery=(()=>{
       if(!e.selected.has(track.id))return;
       selected.add(track.id);e.limit=Math.max(e.limit,index+1);
     });
+    if(selected.size<e.selected.size)toast('部分已选歌曲已不在结果中，请核对选择');
     e.selected=selected;
     if(!available.length)e.selecting=false;
   }
@@ -177,12 +188,15 @@ const discovery=(()=>{
       const remotePage=['detail','chart','category','link'].includes(e.params.op);
       if(refresh){
         params.delete('retry');
-        while(page<e.page&&data.more){
+        // A recovered provider may push a checked recording onto the next
+        // page. Follow at most two extra pages, never an unbounded search.
+        while(data.more&&(page<e.page||page<e.page+2&&missingChoices(e,data.tracks))){
           params.set('page',++page);
           const next=await read();
           if(controller.signal.aborted||!owner||leaving)return false;
           data=merge(data,next,remotePage);
         }
+        if(data.more&&missingChoices(e,data.tracks))throw Error('部分已选版本已移到更后面，已保留原列表');
       }
       processing=true;
       remember(data);e.result=merge(refresh?null:e.result,data,remotePage);e.page=page;
