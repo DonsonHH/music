@@ -14,7 +14,7 @@ ExecStart=/usr/bin/docker run --rm --pull never --name donson-music-owner \
   --network bridge --cap-drop ALL --security-opt no-new-privileges --log-driver none \
   --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --pids-limit 90 --memory 320m --cpus 1 \
   --user ${RESOLVER_USER} --workdir /state --env HOME=/state --env GOMAXPROCS=2 --env GOMEMLIMIT=150MiB \
-  --volume /opt/donson-music/current/bin/music-dl:/usr/local/bin/music-dl:ro \
+  --volume /opt/donson-music/current/bin/private/music-dl:/usr/local/bin/music-dl:ro \
   --volume /opt/donson-music/current/deploy/private_bridge.py:/app/bridge.py:ro \
   --volume /var/lib/donson-music-owner:/state:rw --volume /run/donson-music-owner:/bridge:rw \
   ${RESOLVER_IMAGE} python3 -IB /app/bridge.py

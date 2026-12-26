@@ -19,7 +19,7 @@ Node 进程默认只在本机监听。首次启动前可设置以下环境变量
 
 ## 音源隔离
 
-可从 [go-music-dl 的发布页](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.11) 取得 CLI。个人开发机可以用两个独立进程，各使用独立工作目录。请勿用同一个进程的两个地址，或两个进程共享同一份配置。只在受信任的开发环境使用桌面模式的本机 TCP 接口。
+从 go-music-dl 发布页取得[访客版 v1.1.11](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.11) 和[私人版 v1.1.12](https://github.com/guohuiyuan/go-music-dl/releases/tag/v1.1.12)。个人开发机可以用两个独立进程，各使用独立工作目录。请勿用同一个进程的两个地址，或两个进程共享同一份配置。只在受信任的开发环境使用桌面模式的本机 TCP 接口。
 
 ```sh
 mkdir -p private/visitor/data/downloads private/owner/data/downloads
@@ -34,7 +34,7 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 参考 `deploy/` 的四个 systemd 单元。生产建议将站主解析器放到单独的网络命名空间。示例用已有的 Docker Python 3.12 slim 镜像在容器内运行私有解析器。容器不发布端口。Python 只在容器内将 Unix 套接字转发给其内部回环地址，挂载独立状态目录，无权访问访客数据目录。
 
 1. 准备互不共用的系统用户 `dmusic`、`dmusic-src`、`dmusic-owner`，分别拥有 `/var/lib/donson-music`、`/var/lib/donson-music-source` 和 `/var/lib/donson-music-owner`，目录权限 0700。两个音源目录都要预建 `data/downloads`。
-2. 将 Linux ARM64 的 v1.1.11 二进制和上游 LICENSE 放在 `.cache/release/1.1.11/`，或设置 `MUSIC_DL_BIN` 指向包含对应 LICENSE 的目录下的二进制。发布机安装开发依赖后运行 `node test/packed-client.mjs` 和 `python deploy/pack.py --minify`。打包工具仅在构建时使用固定版本的 esbuild，服务端无需安装编译器。无开发工具时可运行 `python deploy/pack.py` 打包未精简源码。请使用全新发布目录，避免旧的编译文件残留。运行时核对输入指纹和预压缩字节。校验清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
+2. 将 Linux ARM64 的 `music-dl` 和上游 LICENSE 按版本分别放在 `.cache/release/1.1.11/` 和 `.cache/release/1.1.12/`。也可用 `MUSIC_DL_BIN` 与 `MUSIC_PRIVATE_DL_BIN` 分别指定访客与私人二进制，各自目录应包含对应的 LICENSE。发布机安装开发依赖后运行 `node test/packed-client.mjs` 和 `python deploy/pack.py --minify`。打包工具仅在构建时使用固定版本的 esbuild，服务端无需安装编译器。无开发工具时可运行 `python deploy/pack.py` 打包未精简源码。请使用全新发布目录，避免旧的编译文件残留。运行时核对输入指纹和预压缩字节。校验清单后将应用目录链接为 `/opt/donson-music/current`。其他架构需要替换为对应的官方文件和校验值。
 3. 在 root 专属的 `/etc/donson-music-owner.env` 设置 `RESOLVER_USER` 为站主解析器 UID 和网站 GID 组成的数字对，形如 `1003:1001`。将 `RESOLVER_IMAGE` 设为经过核验的本机 Python 镜像 ID。确保镜像有 CA 根证书。启动后检查套接字属于该用户和组，权限为 0660。
 4. 成员音源单独使用无登录权限的 `dmusic-member` 系统用户和同名主组。管理进程使用宿主机 Docker 启动固定镜像，每个实例仅挂载自己的目录和套接字。禁止把 Docker 套接字授予网站进程或其他网站。请按[桌面配对指南](desktop.md)建立独立的 `dmusic-control` 用户和组，再启动网站。
 5. 站点的 `/etc/donson-music.env` 设置独立站主账号和随机密码。修改示例域名，加载单元并启用主服务。访客服务不配置任何平台账号。只把网站本身接到 HTTPS 入口。不要共享、同步或发布任一实例的授权状态目录。
@@ -42,6 +42,8 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 扫码密钥留在服务端并绑定本次网站账号会话。浏览器只能取得二维码、短期请求编号和过滤后的状态。断开平台会清除该平台在服务器上的授权，平台本身的设备授权仍以官方 App 为准。可用音质由上游报告，未报告不等于完全不可播放。对涉及账号的故障，请勿将请求原文、响应、日志或二维码贴到公开 issue。
 
 ### 容量与恢复
+
+私人解析器使用 `bin/private/music-dl`，访客使用 `bin/music-dl`。从旧的单版本布局迁移前，备份站主服务单元、发布目录和私有数据，先在隔离目录验证新旧解析器均能读取测试库。等播放和扫码结束且成员实例均已退出，再同步切换发布链接与站主单元，执行 `systemctl daemon-reload` 并仅重启站主、成员管理和网页服务。回退时一同恢复发布链接和对应的站主单元，重新加载并重启同一组服务。保留当前账号数据，核对两个私人套接字、绑定状态及访客进程。
 
 成员实例首次请求时启动，同一时间最多运行 4 个，每个限制 240 MiB、0.65 个 CPU，空闲约 4 分钟自动退出。达到上限时可以提前回收空闲超过 15 秒的实例，仍然繁忙时会返回不可用提示。站主和访客实例分别常驻。正式开放注册前要根据服务器内存、上游负载和磁盘空间重新评估并发容量。成员补录单文件上限 200 MiB，每人合计 512 MiB，保留 4 GiB 文件系统空间。网络入口可能另有限制。
 

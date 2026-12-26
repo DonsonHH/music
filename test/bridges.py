@@ -399,7 +399,7 @@ class Bridges(unittest.IsolatedAsyncioTestCase):
             return 0, ''
         broker.docker = launch
         await runtime.start(self.key, self.work)
-        self.assertIn(f'{release}/bin/music-dl:/usr/local/bin/music-dl:ro', mounts)
+        self.assertIn(f'{release}/bin/private/music-dl:/usr/local/bin/music-dl:ro', mounts)
         self.assertIn(f'{release}/deploy/private_bridge.py:/app/bridge.py:ro', mounts)
 
     async def test_web_restart_is_independent_and_stale_owner_names_are_reclaimed(self):
@@ -409,6 +409,14 @@ class Bridges(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('PartOf=donson-music.service', text)
         owner = (deploy / 'donson-music-owner.service').read_text()
         self.assertIn('ExecStartPre=-/usr/bin/docker rm donson-music-owner', owner)
+
+    def test_private_resolver_does_not_replace_the_shared_guest_program(self):
+        deploy = Path(members.__file__).parent
+        owner = (deploy / 'donson-music-owner.service').read_text()
+        guest = (deploy / 'donson-music-source.service').read_text()
+        self.assertIn('/current/bin/private/music-dl:/usr/local/bin/music-dl:ro', owner)
+        self.assertIn('/current/bin/music-dl web', guest)
+        self.assertNotIn('/bin/private/', guest)
 
 
 if __name__ == '__main__':

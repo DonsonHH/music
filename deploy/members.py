@@ -153,7 +153,7 @@ class Runtime:
             '--pids-limit', '72', '--memory', '240m', '--cpus', '0.65',
             '--user', f'{self.uid}:{self.gid}', '--workdir', '/state',
             '--env', 'HOME=/state', '--env', 'GOMAXPROCS=2', '--env', 'GOMEMLIMIT=110MiB',
-            '--volume', f'{release}/bin/music-dl:/usr/local/bin/music-dl:ro',
+            '--volume', f'{release}/bin/private/music-dl:/usr/local/bin/music-dl:ro',
             '--volume', f'{release}/deploy/private_bridge.py:/app/bridge.py:ro',
             '--volume', f'{state}:/state:rw', '--volume', f'{bridge}:/bridge:rw',
             self.image, 'python3', '-IB', '/app/bridge.py')

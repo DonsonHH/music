@@ -5,9 +5,12 @@ root=Path(__file__).resolve().parents[1]
 out=root/'.cache'/'build'
 out.mkdir(parents=True,exist_ok=True)
 binary=Path(os.environ.get('MUSIC_DL_BIN',root/'.cache'/'release'/'1.1.11'/'music-dl'))
+private_binary=Path(os.environ.get('MUSIC_PRIVATE_DL_BIN',root/'.cache'/'release'/'1.1.12'/'music-dl'))
 digest=lambda b:hashlib.sha256(b).hexdigest()
 if digest(binary.read_bytes())!='bb1fe96199712350699e0acf4f65a2bb48c22ce1b8901c70b03efd8c1aa3343b':
  raise ValueError('Unexpected go-music-dl Linux ARM64 binary')
+if digest(private_binary.read_bytes())!='56f86f4dedbafa95b40da84a604f207c412c67a9d919b6f56cf754064745caa1':
+ raise ValueError('Unexpected private go-music-dl Linux ARM64 binary')
 art='coast evening morning radio summit tide'.split()
 names=['server.mjs','src/upstream.mjs','src/files.mjs','src/media.mjs','src/selections.mjs','src/page.mjs','src/artwork.mjs',
        'src/sources.mjs','src/platforms.mjs','src/vendor/qrcode.cjs','src/vendor/LICENSE.qrcode','public/settings.js',
@@ -27,17 +30,19 @@ names+=['public/regular/'+x+'.webp' for x in art]
 names+=['public/'+kind+'/'+x+'.avif' for kind in ('compact','dense') for x in ('sunset','sunsetmobile')]
 files={n:root/n for n in names}
 files.update({'bin/music-dl':binary,'bin/LICENSE':binary.parent/'LICENSE'})
+files.update({'bin/private/music-dl':private_binary,'bin/private/LICENSE':private_binary.parent/'LICENSE'})
 def pack(path,files):
  with tarfile.open(out/path,'w:gz',compresslevel=5) as tf:
   lines=[]
   for name,p in files.items():
    if not p.is_file() or p.is_symlink():raise ValueError(name)
-   external=name in ('bin/music-dl','bin/LICENSE') and p.resolve().parent==binary.resolve().parent
+   external=(name in ('bin/music-dl','bin/LICENSE') and p.resolve().parent==binary.resolve().parent or
+             name in ('bin/private/music-dl','bin/private/LICENSE') and p.resolve().parent==private_binary.resolve().parent)
    if not (external or p.resolve().is_relative_to(root)):raise ValueError(name)
    b=p.read_bytes()
    if name.endswith(('.mjs','.service','.html','.js','.css','.svg','.py')):b=b.replace(b'\r\n',b'\n')
    lines.append(digest(b)+'  '+name)
-   ti=tarfile.TarInfo(name);ti.mode=0o755 if name=='bin/music-dl' else 0o644;ti.size=len(b);tf.addfile(ti,io.BytesIO(b))
+   ti=tarfile.TarInfo(name);ti.mode=0o755 if name in ('bin/music-dl','bin/private/music-dl') else 0o644;ti.size=len(b);tf.addfile(ti,io.BytesIO(b))
   manifest=('\n'.join(lines)+'\n').encode()
   ti=tarfile.TarInfo('SHA256SUMS');ti.mode=0o644;ti.size=len(manifest);tf.addfile(ti,io.BytesIO(manifest))
  return digest(manifest)
