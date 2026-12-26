@@ -110,6 +110,17 @@ async function check(width,mode){
       expect(await selector.evaluate(el=>el===document.activeElement),'dismiss restores focus');
       expect(!!await page.locator('#controls').evaluate(el=>el.getAttribute('role')==='toolbar'&&[...el.querySelectorAll('button')].filter(b=>b.tabIndex===0&&b.offsetWidth).length===1),'transport is one keyboard unit');
       expect(!await page.locator('#controls .mainPlay').evaluate(el=>el.disabled),'fallback stays usable');
+      await act('#tools [data-do=queue]');await act('#queue [data-do=findQueue]');
+      await page.locator('#queueFind').waitFor();
+      await page.setViewportSize({width:height,height:width});
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      await page.keyboard.press('Escape');
+      const modes=page.locator('#queue .queueModes');
+      await modes.waitFor();
+      expect(await modes.evaluate(el=>[...el.querySelectorAll('button:enabled')].filter(b=>b.offsetWidth&&b.tabIndex===0).length===1),
+        'leaving queue search after a rotation restores exactly one reachable mode');
+      await page.keyboard.press('Shift+Tab');
+      expect(await modes.evaluate(el=>el.contains(document.activeElement)),'backwards Tab reaches queue modes after dismissing search');
     }
     if(mode==='motion'){
       const settle=()=>page.waitForFunction(()=>!document.querySelector('main').getAnimations().some(a=>a.playState==='running'));

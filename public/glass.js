@@ -1,9 +1,14 @@
 // Native hosts use the upstream GlassLayer as a replaceable first paint.
 // No runtime, backdrop capture or network is required for the actual actions.
+const segmentRail='.prefTabs,.browseTabs,#browsePicker';
+const nativeBars='#arrows,#account,#controls,.pager,.queueModes';
+// Batch actions have their own selection-aware keyboard handler.
+const actionBars=nativeBars+',.browseActions';
+const focusBars=nativeBars+','+segmentRail;
+const glassFields='#search,.insetSearch,.fieldGlass';
+const passiveGlass=glassFields+','+segmentRail;
 const glassControls=(()=>{
-  const group='#arrows,#account,#controls,.browseActions,.queueModes,.prefTabs,.browseTabs,#browsePicker,.pager';
-  const field='#search,.insetSearch,.fieldGlass';
-  const panel=group+','+field;
+  const panel=actionBars+','+passiveGlass;
   const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
   const ignore='#verses,.queueRows,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
   let wanted,loading=false,failed=false;
@@ -17,9 +22,9 @@ const glassControls=(()=>{
   }
   function describe(el){
     if(!el||el.hasAttribute('data-glass'))return;
-    const passive=el.matches(field+',.prefTabs,.browseTabs,#browsePicker');
+    const passive=el.matches(passiveGlass);
     if(passive)el.setAttribute('data-glass-passive','');
-    el.dataset.glass=el.matches('.primary,.destructive')?'tinted':el.matches(field)?'frosted':'hybrid';
+    el.dataset.glass=el.matches('.primary,.destructive')?'tinted':el.matches(glassFields)?'frosted':'hybrid';
   }
   function intent(event){
     const el=host(event.target);
@@ -122,11 +127,10 @@ document.addEventListener('click',event=>{
 
 // Give native segmented controls and transport groups one Tab stop. Only an
 // explicit activation submits a toolbar action. Arrow keys select a segment.
-const segmentRail='.prefTabs,.browseTabs,#browsePicker';
-const nativeBars='#arrows,#account,#controls,.pager,.queueModes';
 const barLabels={arrows:'浏览历史',account:'设置和账号',controls:'播放控制'};
 function barEntries(bar){
-  return [...bar.querySelectorAll(':scope > button')].filter(el=>!el.disabled&&!el.hidden&&el.getClientRects().length);
+  return [...bar.querySelectorAll(':scope > button')].filter(el=>
+    !el.matches(':disabled,[aria-disabled=true],[hidden],[inert]')&&el.getClientRects().length);
 }
 function tabStop(bar,target){
   const entries=barEntries(bar);
@@ -140,7 +144,7 @@ function tabStop(bar,target){
     (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':'队列操作'));
 }
 function updateBars(){
-  for(const bar of document.querySelectorAll(nativeBars+','+segmentRail))tabStop(bar);
+  for(const bar of document.querySelectorAll(focusBars))tabStop(bar);
 }
 function watchBars(records){
   const dirty=new Set();
@@ -148,17 +152,19 @@ function watchBars(records){
     const target=record.target;
     if(record.type==='attributes'){
       const parent=target.parentElement;
-      if(parent?.matches(nativeBars+','+segmentRail))dirty.add(parent);
+      if(parent?.matches(focusBars))dirty.add(parent);
+      if(target.matches(focusBars))dirty.add(target);
       continue;
     }
-    if(target.matches(nativeBars+','+segmentRail))dirty.add(target);
+    if(target.matches(focusBars))dirty.add(target);
     if(target.matches('main,#search,.discovery,#queue,#content,#player')){
-      for(const bar of target.querySelectorAll(nativeBars+','+segmentRail))dirty.add(bar);
+      for(const bar of target.querySelectorAll(focusBars))dirty.add(bar);
     }
   }
   for(const bar of dirty)if(bar.isConnected)tabStop(bar);
 }
-new MutationObserver(watchBars).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-checked','disabled']});
+new MutationObserver(watchBars).observe(document.body,{childList:true,subtree:true,attributes:true,
+  attributeFilter:['aria-checked','disabled','aria-disabled','hidden','inert']});
 window.addEventListener('resize',updateBars);
 document.addEventListener('focusin',e=>{
   const group=e.target.parentElement;
@@ -167,7 +173,7 @@ document.addEventListener('focusin',e=>{
 document.addEventListener('keydown',e=>{
   const bar=e.target.parentElement;
   const vertical=bar?.matches(segmentRail)&&['ArrowUp','ArrowDown'].includes(e.key);
-  if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||!bar?.matches(nativeBars+','+segmentRail)||
+  if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||!bar?.matches(focusBars)||
      !vertical&&!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
   const list=barEntries(bar),index=list.indexOf(e.target);
   if(index<0)return;
