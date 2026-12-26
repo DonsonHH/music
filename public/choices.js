@@ -24,6 +24,10 @@ function closeChoice(focus=false,immediate=false){
   const {anchor,panel,watch}=openChoice;openChoice=null;watch.disconnect();
   anchor.setAttribute('aria-expanded','false');
   delete anchor.dataset.opens;
+  if(!immediate&&canAnimate()&&anchor.isConnected&&anchor.animate){
+    anchor.animate([{scale:'1'},{scale:'1.026 1.04',offset:.45},{scale:'1'}],
+      {duration:225,easing:'cubic-bezier(.23,1,.32,1)'});
+  }
   anchor.removeAttribute('aria-activedescendant');anchor.removeAttribute('aria-controls');
   panel.removeAttribute('id');
   setSurface(panel,false,()=>panel.remove(),immediate);

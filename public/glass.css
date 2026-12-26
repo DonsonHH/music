@@ -38,6 +38,30 @@ body.still dm-skin{display:none}
   dm-skin{display:none}
 }
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* Small actions have a real target even when the visible glyph is tiny. */
+button.link{min-height:32px;border-radius:16px}
+button.link:is([data-do=resetPrefs],.switchAuth,.retryLevels,[data-do=rematch]){
+  background:var(--button-clear);box-shadow:var(--button-edge);padding-inline:14px
+}
+#search>input,.insetSearch>input{height:100%;min-height:32px}
+button.link:focus-visible{outline-offset:1px}
+.hero .dots{gap:0;align-items:center}
+.hero .dots button,.hero .dots button.on{width:24px;height:32px;border-radius:var(--r-pill)}
+.hero .dots button:before{width:6px;height:6px;transition:width .22s var(--spring),background-color .16s}
+.hero .dots button.on:before{width:20px}
+.hero .dots button:focus-visible{outline-offset:-1px}
+.hero .pager,.queueModes,.browseActions{isolation:isolate}
+/* One shared mode switch and a separate set of view controls. */
+#queue .queueCap{gap:var(--glass-gap)}
+#queue .queueModes{gap:0;min-height:40px;box-shadow:var(--button-edge);background:var(--button-clear);border-radius:var(--r-pill)}
+#queue .queueModes button{min-height:40px;height:40px;box-shadow:none}
+#queue .queueModes button:not([aria-pressed=true],[data-mode="1"],[data-mode="2"]){background:transparent}
+#queue .queueModes button:focus-visible{outline-offset:-3px}
+#queue .queueModes [data-do=locateCurrent]{min-width:40px}
+/* Keep the text of dense rows quiet and draw one common response on demand. */
+@media(hover:hover) and (pointer:fine){
+  .track .ic:hover,.queueCap .ic:hover,.stageMeta button:hover,button.link:hover{background:var(--button-clear);box-shadow:var(--button-edge)}
+}
 button:disabled,button[aria-disabled=true]{cursor:not-allowed;opacity:.4}
 button:focus-visible,[role=combobox]:focus-visible,summary:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px
@@ -168,6 +192,7 @@ body.still .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-pos
 body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min-height:48px}
 #stage .stageTop>.ic,#stage .stageActions .ic,#stage .stageMeta .ic{width:40px;height:40px}
 #stage #lyricSource{height:40px}
+#stage .stageActions{gap:8px}
 #stage .stageMeta{column-gap:8px}
 .track .ic,#content .track .ic,#queue .track .ic{width:32px;height:32px;min-width:32px}
 #content .track .sourceChip{height:32px;min-height:32px}
@@ -176,6 +201,10 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
   #rightPane header{padding:0 7px;gap:8px}
   #account .profile b{max-width:min(13vw,90px)}
 }
+@media(max-width:560px){
+  .hero .dots{bottom:7px;right:10px}
+}
+@media(prefers-reduced-motion:reduce){.hero .dots button:before{transition:none}}
 @media(max-width:759px){
   body:not(.immersive) #player #controls{gap:0}
   body:not(.immersive) #player #tools{gap:4px}

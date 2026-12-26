@@ -46,6 +46,7 @@ function placeListeningMenu(el,target){
   return rect.top;
 }
 let keyboardSurface=false,keyRelease;
+let surfaceAnchor;
 document.addEventListener('keydown',e=>{
   clearTimeout(keyRelease);
   keyboardSurface=e.key==='Escape'?modal.open||isShown($('queue')):
@@ -56,7 +57,11 @@ document.addEventListener('keyup',()=>{
   // this activation so that subsequent unrelated panels still animate.
   if(keyboardSurface)keyRelease=setTimeout(()=>{keyboardSurface=false},0);
 },true);
-document.addEventListener('pointerdown',()=>{keyboardSurface=false},true);
+document.addEventListener('pointerdown',e=>{
+  keyboardSurface=false;
+  const button=e.target.closest?.('button');
+  surfaceAnchor=button&&!button.closest('dialog')&&canAnimate()?{box:button.getBoundingClientRect(),at:performance.now()}:null;
+},true);
 window.addEventListener('blur',()=>{keyboardSurface=false});
 
 function completeExits(){
@@ -92,6 +97,15 @@ function setSurface(el,open,onClosed,immediate=false){
     if(el===modal){
       if(!el.open){
         el.showModal();
+        const anchor=surfaceAnchor;surfaceAnchor=null;
+        // The origin follows the initiating control, while native focus,
+        // dialog centring and the phone sheet's swipe gesture remain intact.
+        if(!fast&&!immediate&&canAnimate()&&anchor&&performance.now()-anchor.at<520){
+          const a=anchor.box,b=el.getBoundingClientRect();
+          const x=Math.max(16,Math.min(b.width-16,a.x+a.width/2-b.left));
+          const y=Math.max(16,Math.min(b.height-16,a.y+a.height/2-b.top));
+          el.style.transformOrigin=x+'px '+y+'px';
+        }else el.style.removeProperty('transform-origin');
         // Some engines auto-focus the close button before the form field.
         // The entry animation must not leave an unsolicited tooltip over it.
         closeHint();

@@ -59,12 +59,15 @@ async function check(width,mode){
       await heights('header #search,header .ic,header .profile',48);
       await heights('main .heroActs button',48);
       await heights('#controls button',40);
+      expect(await page.locator('.dots button').evaluateAll(items=>items.every(el=>el.offsetWidth>=24&&el.offsetHeight>=24)),
+        'carousel positions have individual hit areas');
       await fits('home');
       await click('#account [data-do=preferences]');
       await page.locator('.prefTabs').waitFor();
       await shot('settings');
       await heights('.prefTabs',48);
       await heights('main .glassChoice,main .prefLevel',48);
+      expect(await page.locator('[data-do=resetPrefs]').evaluate(el=>el.offsetHeight>=32),'reset is a compact control');
       await fits('settings');
       await click('#account .profile');
       await page.locator('dialog[open]').waitFor();

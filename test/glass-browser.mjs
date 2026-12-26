@@ -228,6 +228,8 @@ async function review(width,height,storageState,extra=false){
       if(width<=970)await click('#arrows [data-do=menu]');
       await click('#nav [data-view=home]');await page.waitForSelector('#browseHome .browseCompact .platformMark');
       await shot('color-home');
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+        'screen-reader names in horizontally scrolling cards stay inside the carousel');
       await click('#account [data-do=preferences]');await click('.prefTabs [data-do="tab:appearance"]');
       await click('[data-do=resetPrefs]');assert(!await colors.isChecked());assert.deepEqual(await palette(),outline);
       await page.locator('[data-pref=dockLyrics]').check();
