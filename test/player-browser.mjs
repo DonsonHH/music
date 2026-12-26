@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel} from './quality-fixture.mjs';
 // Real browser, local player and synthetic provider. No real account or external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -49,12 +50,16 @@ async function scenario(width){
     await page.waitForSelector('#now .open');await page.waitForSelector('main .track');
     assert.equal(requests.length,0);
     await click('.qualityBadge');
-    assert.equal(await page.locator('#qualityMenu input[type=range]').count(),1,'A continuous quality control must be accessible from the dock');
+    assert.equal(await page.locator('#qualityMenu input[type=range]').count(),0,'The bundled local sample has only one original encoding');
     assert.match(await page.locator('#qualityMenu').innerText(),/原文件/);
-    await click('[data-do="tier:standard"]');
+    await click('[data-do=speed]');await chooseLevel(page,'1.25×');
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
+    await page.keyboard.press('Escape');
+    await click('#account [data-do=preferences]');await click('[data-pref=quality]');await chooseLevel(page,'标准');
     assert(await page.locator('#qualityMenu').isVisible());
     await page.keyboard.press('Escape');
     assert.equal(requests.length,0);
+    await click('#arrows [data-do=back]');
     await click('.track[data-track="s-dusk"] .rowPlay');
     await wait(()=>document.querySelector('audio').currentTime>.1);
     await click('.mainPlay');
@@ -65,8 +70,11 @@ async function scenario(width){
     });
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5});
     await wait(()=>document.querySelector('.qualityBadge').title.includes('kbps'));
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
     assert.equal(await page.locator('audio').evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard');
-    await click('.qualityBadge');
+    await click('.qualityBadge');assert.equal(await page.locator('#qualityLevel').count(),0);
+    await page.keyboard.press('Escape');
+    await click('#account [data-do=preferences]');await click('[data-pref=quality]');
     await shot('quality');
     const input=page.locator('#qualityMenu input[type=range]'),box=await input.boundingBox();
     const pausedAt=await page.locator('audio').evaluate(a=>a.currentTime);
@@ -77,17 +85,18 @@ async function scenario(width){
       new MutationObserver(rows=>{window.switches+=rows.length}).observe(a,{attributes:true,attributeFilter:['src']});
     });
     await page.mouse.move(box.x+box.width*.25,box.y+box.height/2);
-    await page.mouse.down();await page.mouse.move(box.x+box.width*.76,box.y+box.height/2,{steps:8});
+    await page.mouse.down();await page.mouse.move(box.x+box.width*.66,box.y+box.height/2,{steps:8});
     assert.equal(await input.getAttribute('aria-valuetext'),'无损');
     assert.equal(requests.length,start);
     assert.equal(await page.evaluate(()=>window.switches),0);
     await page.mouse.up();
     await page.waitForFunction(pos=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&Math.abs(a.currentTime-pos)<.5},pausedAt);
     await wait(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
     assert(requests.slice(start).every(q=>q==='lossless'));
     assert.equal(await page.evaluate(()=>window.switches),1,'one rendition for one release, regardless of range requests');
     assert(await page.locator('#qualityMenu').isVisible(),'drag release keeps the live quality readout in view');
-    assert.equal(await input.inputValue(),'300');
+    assert.equal(await input.inputValue(),'200');
     assert.match(await page.locator('#qualityMenu [data-stream-info]').textContent(),/MP3.*kbps/);
     assert.equal(await input.getAttribute('aria-valuetext'),'无损');
     await shot('actual');
@@ -98,8 +107,8 @@ async function scenario(width){
     await page.keyboard.press('Escape');
     assert(await page.locator('#qualityMenu').isHidden());
     assert.equal(await quality(),'lossless');
-    await click('.qualityBadge');
-    await page.locator('#qualityMenu [data-do="tier:hires"]').focus();
+    await click('[data-pref=quality]');
+    await input.focus();
     await page.keyboard.press('Tab');
     assert(await page.locator('#qualityMenu').isHidden(),'tab leaves the quality menu');
     assert((await page.locator('#player').boundingBox()).x>=6,'mini player floats within safe viewport');
@@ -134,16 +143,27 @@ async function scenario(width){
     await fits();
     await shot('alternate');
     if(width>=760||width>height)await click('[data-do="lyricView"]');
-    await page.locator('audio').evaluate(a=>a.addEventListener('seeked',()=>{window.cueTime=a.currentTime},{once:true}));
+    // WebKit/WMF can first emit a seeked at 0, then repair that seek.
+    // Check the actual decoder position, not just the first event.
+    await page.locator('audio').evaluate(a=>{
+      const record=()=>{
+        if(a.seeking||Math.abs(a.currentTime-16)>=.5)return;
+        window.cueTime=a.currentTime;
+        for(const e of events)a.removeEventListener(e,record);
+      };
+      const events=['seeked','playing','timeupdate'];
+      for(const e of events)a.addEventListener(e,record);
+    });
     await click('#verses button:nth-child(3)');
-    await wait(()=>!document.querySelector('audio').paused&&Math.abs(window.cueTime-16)<.5);
+    await page.waitForFunction(()=>!document.querySelector('audio').paused&&Math.abs(window.cueTime-16)<.5,null,{timeout:10000});
     await click('.mainPlay');
     await click('[data-do="queue"]');await page.waitForSelector('#queue .track');
     await page.keyboard.press('Escape');
     await click('.qualityBadge');await shot('stage-level');
-    await click('[data-do="restoreTier"]');
-    await wait(()=>{const a=document.querySelector('audio');return a.src.includes('quality=standard')&&a.paused&&a.currentTime>=15.9&&!a.seeking});
-    await click('[data-do="collapse"]');
+    await click('[data-do=speed]');await chooseLevel(page,'1×');
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1);
+    await wait(()=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&a.currentTime>=15.9&&!a.seeking});
+    await click('[data-do="collapse"]');await click('#arrows [data-do=back]');
     await click('.card[data-play="morning"]');
     await wait(()=>document.querySelector('audio').currentTime>.05);
     await click('.open');await page.waitForSelector('#verses .active');
@@ -197,15 +217,16 @@ async function scenario(width){
       await page.tap('#now .mini img');await page.waitForSelector('.bigCover');
       await drag('.bigCover',78);
       await wait(()=>document.querySelector('audio').src.endsWith('/morning')&&!document.querySelector('audio').paused);
-      await page.tap('.qualityBadge');await page.waitForSelector('#qualityLevel');
+      await page.tap('.qualityBadge');await page.tap('[data-do=speed]');await page.waitForSelector('#qualityLevel');
       const original=await page.locator('#qualityLevel').inputValue();
       await drag('#qualityLevel',112,true);
       assert.equal(await page.locator('#qualityLevel').inputValue(),original,'cancelled touch restores the prior tier');
       await drag('#qualityLevel',112);
       assert(await page.locator('#qualityMenu').isVisible(),'touch release keeps the selected tier in view');
-      assert.equal(await page.locator('#qualityLevel').inputValue(),'400');
+      assert.equal(await page.locator('#qualityLevel').inputValue(),'600');
       await page.tap('.qualityBadge');await wait(()=>document.querySelector('#qualityMenu').hidden);
-      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('dm.visitor.preferences')).quality),'hires');
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('dm.visitor.preferences')).speed),2);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('dm.visitor.preferences')).quality),'lossless');
       assert((await page.locator('audio').evaluate(a=>a.src)).endsWith('/morning'));
     }
     assert.deepEqual(errors,[]);

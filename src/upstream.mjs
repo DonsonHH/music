@@ -3,7 +3,7 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {matchQuery,sameCredits} from './variants.mjs';
-import {allowedTrack,sourceNames,previewSource} from './music-rules.mjs';
+import {allowedTrack,sourceNames,previewSource,audioLevels} from './music-rules.mjs';
 import {mp3FrameDuration} from './files.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
@@ -11,6 +11,9 @@ const platforms = ['netease','qq','kuwo','kugou'];
 export {allowedTrack,sourceNames};
 function qualityFor(source,requested){
   if(previewSource(source))return 'preview';
+  if(['master','ultra','atmos','atmos_51'].includes(requested)&&source!=='qq')requested='lossless';
+  if(requested==='higher'&&!['netease','joox','jamendo','soda','fivesing'].includes(source))requested='high';
+  if(requested==='low'&&!['jamendo','joox','qianqian','migu','bilibili'].includes(source))requested='standard';
   if(requested==='hires'&&['qq','qianqian','jamendo','joox'].includes(source))return 'lossless';
   if(requested==='lossless'&&source==='bilibili'||source==='fivesing'&&['lossless','hires'].includes(requested))return 'high';
   return requested;
@@ -161,6 +164,34 @@ export async function smallText(response,limit){
 }
 function metadata(t){
   return {source:t.source,id:t.remoteId,name:t.title,artist:t.artist,album:t.album,duration:String(t.duration),extra:JSON.stringify(t.extra)};
+}
+
+// v1.1.12 inspect can return a lower rendition with valid=true. Only retain
+// positive, recording-specific evidence, never a provider URL or credentials.
+const qqMedia={M500:'standard',M800:'high',O801:'ultra',F000:'lossless',Q000:'atmos',Q001:'atmos_51',AI00:'master'};
+const bitrates={low:64,standard:128,higher:192,high:320};
+const rateOverrides={soda:{standard:64,higher:128},bilibili:{standard:132,high:192},
+  jamendo:{low:96,standard:112},joox:{low:96}};
+function inspectedFile(data,source,tier){
+  if(data?.valid!==true||data.preview_only!==false)return;
+  let filename='';
+  try{filename=new URL(data.url).pathname.split('/').pop()}catch{}
+  const rate=Number(String(data.bitrate).match(/^(\d{2,5})(?:\s*(?:kbps|kb\/s))?$/i)?.[1])||0;
+  const prefix=source==='qq'&&filename.match(/^(M500|M800|O801|F000|Q000|Q001|AI00)[\w-]+\.(mp3|ogg|flac)$/i);
+  if(prefix){
+    const id=qqMedia[prefix[1].toUpperCase()];
+    const type=prefix[2].toLowerCase();
+    if(type!==(id==='ultra'?'ogg':bitrates[id]?'mp3':'flac'))return;
+    if(rate&&bitrates[id]&&Math.abs(rate-bitrates[id])>bitrates[id]*.22)return;
+    return {id,rate};
+  }
+  if(/\.(?:flac|ape|alac|wav)$/i.test(filename)){
+    if(tier==='lossless')return {id:'lossless',rate};
+    if(tier==='hires')return {id:'hires',rate,needsComparison:source!=='bilibili'};
+    return;
+  }
+  const expected=rateOverrides[source]?.[tier]||bitrates[tier];
+  if(expected&&rate&&Math.abs(rate-expected)<=expected*.15)return {id:tier,rate};
 }
 
 // A catalog's duration may describe the full recording even when the selected
@@ -392,8 +423,13 @@ export class MusicDL {
       this.observed.set(t.originalId,observation);
     }
   }
+  // Only the same profile's take may carry a replacement to another tier.
+  // Offset, file identity and failures remain separate for each encoding.
+  resolutions(t){
+    return t.originalId&&this.options.fallback!==false&&this.options.renditions||this.resolved;
+  }
   active(t){
-    const hit=this.resolved.get(t.id);
+    const hit=this.resolutions(t).get(t.id);
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
@@ -406,6 +442,46 @@ export class MusicDL {
     const active=this.active(t);
     const r=await this.request('lyric',{...metadata(active),format:'line'},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
     return smallText(r,512000);
+  }
+  async inspectLevels(t,signal,trace={}){
+    const {source}=t,verified=new Map();
+    if(t.preview||previewSource(source))return {source,state:'preview',tiers:[]};
+    if(!validResourceId(source,t.remoteId))return {source,state:'unknown',tiers:[]};
+    const candidates=['standard','high','lossless','hires','higher','low'].filter(id=>qualityFor(source,id)===id);
+    if(source==='qq')candidates.push('master');
+    const limited=AbortSignal.any([signal,AbortSignal.timeout(7500)]);
+    let next=0,preview=false,stop=false;
+    const worker=async()=>{
+      while(next<candidates.length&&!limited.aborted&&!stop){
+        const tier=candidates[next++];
+        if(verified.has(tier))continue;
+        try{
+          const response=await this.request('inspect',{...metadata(t),quality:tier},limited,{},6000);
+          if(response.status===429)stop=true;
+          const data=JSON.parse(await smallText(response,65536));
+          if(data?.reason==='rate_limited')stop=true;
+          if(data?.valid===true&&data.preview_only===true)preview=true;
+          const match=inspectedFile(data,source,tier);
+          if(!match)continue;
+          verified.set(match.id,match);
+          // The QQ resolver falls down its own ordered ladder. Only probe
+          // additional premium encodings after a premium file was confirmed.
+          if(source==='qq'&&(tier==='master'||tier==='lossless')){
+            const premium=['ultra','lossless','atmos','atmos_51','master'];
+            const top=premium.indexOf(match.id);
+            if(top>0)candidates.push(...premium.slice(0,top).filter(id=>!candidates.includes(id)));
+          }
+        }catch{signal.throwIfAborted()}
+      }
+    };
+    await Promise.all([worker(),worker()]);
+    signal.throwIfAborted();
+    if(stop)trace.reason='limited';
+    else if(limited.aborted)trace.reason='timeout';
+    const hi=verified.get('hires'),lossless=verified.get('lossless');
+    if(hi?.needsComparison&&!(lossless?.rate&&hi.rate>lossless.rate))verified.delete('hires');
+    const tiers=Object.keys(audioLevels).filter(id=>verified.has(id));
+    return {source,tiers,state:tiers.length?'ready':preview?'preview':'unknown'};
   }
   async cover(t,signal){
     let url=safeCover(t.image);
@@ -470,7 +546,7 @@ export class MusicDL {
           if(this.replayed.size>=500)this.replayed.delete(this.replayed.values().next().value);
           this.replayed.add(key);
         }
-        this.resolved.delete(t.id);this.observed.delete(t.id);
+        this.resolutions(t).delete(t.id);this.observed.delete(t.id);
       }
     }
     const offset=!!range&&!/^bytes=0+-/.test(range);
@@ -615,12 +691,13 @@ export class MusicDL {
     return this.chooseReplacement(t,choice);
   }
   chooseReplacement(t,{track,response,tried}){
-    if(this.resolved.size>=500)this.resolved.delete(this.resolved.keys().next().value);
-    this.resolved.set(t.id,{track,expires:Date.now()+3600_000,tried});
+    const resolved=this.resolutions(t);
+    if(resolved.size>=500)resolved.delete(resolved.keys().next().value);
+    resolved.set(t.id,{track,expires:Date.now()+3600_000,tried});
     return response;
   }
   async findReplacement(t,current,attempt,signal,retry){
-    const previous=this.resolved.get(t.id);
+    const previous=this.resolutions(t).get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
     const priority=this.options.priority;

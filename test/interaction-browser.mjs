@@ -102,7 +102,7 @@ async function check(width,mode){
     await page.locator('[data-pref=offset]').fill('-3.5');
     await wait(()=>document.querySelector('[data-value=offset]').textContent.includes('-3.5'));
     await shot('preferences');
-    await click('.qualityBadge');
+    await click('.qualityBadge');await click('[data-do=speed]');
     const slider=page.locator('#qualityLevel');await slider.waitFor();
     await page.locator('#qualityMenu').evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
     const b=await slider.boundingBox(),mx=b.x+b.width/2,my=b.y+b.height/2;
@@ -123,7 +123,7 @@ async function check(width,mode){
     await page.waitForSelector('#qualityMenu',{state:'hidden'});
     if(mode==='full'){
       await click('.qualityBadge');
-      await page.locator('[data-do=autoTier]').hover();
+      await page.locator('[data-do=speed]').hover();
       await page.waitForSelector('.control-light');
       await page.keyboard.press('Escape');
       await page.waitForSelector('#qualityMenu',{state:'hidden'});
@@ -142,9 +142,11 @@ async function check(width,mode){
       await page.emulateMedia({reducedMotion:'reduce'});
       await wait(()=>!document.querySelector('#lensLayer'));
     }else assert.equal(await page.locator('#lensLayer:visible').count(),0);
-    await click('.qualityBadge');await click('[data-do="tier:standard"]');
+    await click('.qualityBadge');await click('[data-do=speed]');
+    await slider.press('Home');await slider.press('Enter');
     assert(await page.locator('#qualityMenu').isVisible());
-    assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
+    assert.equal(await slider.getAttribute('aria-valuetext'),'0.5×');
+    assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),.5);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await click('.profile');await page.waitForSelector('#login');

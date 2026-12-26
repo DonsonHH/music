@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel,inspected} from './quality-fixture.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -41,6 +42,7 @@ function provider(){
       }
       return res.end(JSON.stringify(bindings));
     }
+    if(action==='inspect')return res.end(inspected(p));
     if(action==='settings')return res.end('{}');
     if(action==='qr_login/soda')return res.end(JSON.stringify(req.method==='POST'?
       {key:'mock-soda',url:'https://bff-pc.qishui.com/light/invoke/scan_login?token=mock'}:
@@ -159,7 +161,7 @@ async function exercise(width,height){
     await click('.mainPlay');
     await click('.qualityBadge');await fits();await shot('quality');
     assert.equal(await p.locator('dialog[open]').count(),0);
-    await action('tier:lossless');
+    await chooseLevel(p,'无损');
     await p.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&a.currentTime>=26});
     await p.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
     assert.match(await p.locator('.qualityBadge').textContent(),/无损/);

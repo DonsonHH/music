@@ -471,7 +471,7 @@ function finishSeek(){
 function pauseAudio(){wantPlayback=false;audio.pause()}
 function loadRendition(src){
   if(src.includes('/api/audio/s-'))coverQueue.pause();
-  audio.src=src;
+  applySpeed(audio);audio.src=src;
   if(wantPlayback)startAudio();
   else{audio.preload='metadata';audio.load()}
 }
@@ -616,6 +616,7 @@ function shortMedia(track=current,media=audio){
     (!track.duration||track.duration>=60||track.preview);
 }
 audio.onloadedmetadata=()=>{
+  applySpeed(audio);
   if(owner&&prefs.short&&shortMedia()){skipSample();return}
   if(resumePosition!==null)requestSeek(resumePosition);
   updateStream();
@@ -1035,8 +1036,10 @@ async function action(code){
   case 'quality':qualityPopup();break;
   case 'dismissSources':closeSource(true);break;
   case 'rematch':if(sourceSheet)await matchSources(sourceSheet,true);break;
-  case 'autoTier':selectQuality('auto');break;
-  case 'restoreTier':selectQuality(trackQuality()?prefs.quality:prefsDefault.quality);break;
+  case 'autoTier':autoQuality();break;
+  case 'speed':toggleSpeed();break;
+  case 'onlyTier':if(qualitySheet?.tiers.length===1)selectQuality(qualitySheet.tiers[0]);break;
+  case 'retryTiers':if(qualitySheet?.kind==='track')inspectQuality(qualitySheet);break;
   case 'change':editProfile(id);break;
   case 'register':register();break;
   case 'download':await musicBatch('download',[id],get(id).title);break;
@@ -1059,7 +1062,6 @@ async function action(code){
     if(isShown(modal)&&modal.contains(panel))hideDialog();
     if(view==='history')render();break;
   }
-  case 'tier':if(Object.hasOwn(qualityLabels,id)){selectQuality(id)}break;
   case 'refreshAccounts':if(!checking)await refreshAccounts(true);break;
   case 'checkQQ':if(owner)showPreferences('accounts');break;
   case 'connect':connectSource(id);break;

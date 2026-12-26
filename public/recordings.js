@@ -294,11 +294,11 @@ function prepareRecording(from,id){
     play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,sameQueue:true,prepared:{audio:candidate,query:params}});
   }
   function start(url){
-    candidate.src=url;
+    applySpeed(candidate);candidate.src=url;
     candidate.play().catch(e=>{if(valid()&&e.name==='NotAllowedError')fail()});
   }
   const timeout=setTimeout(fail,14500);
-  handover={cancel};
+  handover={cancel,candidate};
   candidate.crossOrigin='use-credentials';candidate.muted=true;
   candidate.onloadedmetadata=candidate.onseeked=align;
   candidate.onplaying=()=>{started=true;align()};
@@ -326,7 +326,7 @@ function adoptRendition(next){
     next[key]=last[key];last[key]=null;
   }
   last.pause();
-  next.id='audio';next.volume=last.volume;next.muted=last.muted;
+  next.id='audio';next.volume=last.volume;next.muted=last.muted;applySpeed(next);
   last.replaceWith(next);audio=next;
   last.removeAttribute('src');last.load();
   lastPosition=next.currentTime;

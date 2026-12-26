@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {sourceNames} from './music-rules.mjs';
 
 const browse=new Set(['mine','detail','search','charts','chart','recommend','category','categories','link','match']);
-const operations=new Set([...browse,'audio','lyrics','status','bindings','playback','download','platform','qrStart','qrPoll']);
+const operations=new Set([...browse,'audio','lyrics','status','bindings','playback','quality','download','platform','qrStart','qrPoll']);
 const clientKinds=new Set(['network','gateway','invalid','render','challenge','offline','interrupted']);
 const kinds=new Set([...clientKinds,'timeout','rejected','response','missing','unavailable','slow','partial','fallback','recovered','range','preview','unconfirmed','unknown','expired','checked','lists','cancelled','cooldown','busy','stale']);
 const stages=new Set(['browser','site','resolver','media']);

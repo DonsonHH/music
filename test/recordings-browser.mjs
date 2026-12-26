@@ -1,4 +1,5 @@
 import './quiet.cjs';
+import {chooseLevel,inspected} from './quality-fixture.mjs';
 // Private-profile integration using the real server, an isolated resolver and bundled original audio.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -37,6 +38,7 @@ const issued=[],media=[],lyrics=[];
 let hold,started,waitingAudio;
 const upstream=await serve(createServer(async(req,res)=>{
   const u=new URL(req.url,'http://localhost'),p=u.searchParams,src=p.get('source');
+  if(u.pathname==='/music/inspect')return res.end(inspected(p));
   if(u.pathname==='/music/cookies')return res.end(JSON.stringify({qq:'fixture'}));
   if(u.pathname==='/music/search'){
     const s=p.get('sources');issued.push(s);
@@ -173,6 +175,10 @@ async function scenario(width){
     console.log(engine,width,'timed lyric fallback and independent selection passed');
     step='source';
     await click('.qualityBadge');await shot('quality');
+    await click('#qualityMenu [data-do=speed]');await chooseLevel(page,'1.25×');
+    assert(await audio.evaluate(a=>a.paused&&a.playbackRate===1.25&&Math.abs(a.currentTime-27)<.5));
+    assert.equal(await audio.getAttribute('src'),src,'changing speed leaves the media source alone');
+    await click('#qualityMenu [data-do=speed]');
     assert(await page.locator('#qualityMenu').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('#seek').getBoundingClientRect().top));
     await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=netease]');
@@ -180,10 +186,11 @@ async function scenario(width){
     assert.equal(media.at(-1),'netease');
     const switched=await audio.getAttribute('src');assert.notEqual(src,switched);
     assert.equal(await page.locator('#verses .active').textContent(),'星光落入车窗');
-    await click('.qualityBadge');await click('[data-do="tier:standard"]');
+    await click('.qualityBadge');await chooseLevel(page,'标准');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5&&a.src.includes('quality=standard')&&a.readyState>=2});
     await wait(()=>document.querySelector('#verses .active')?.textContent==='星光落入车窗');
     assert(await page.locator('#qualityMenu').isVisible());
+    assert.equal(await audio.evaluate(a=>a.playbackRate),1.25,'retuning a paused file preserves the speed');
     await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=kuwo]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.error&&!a.seeking&&a.readyState>=2&&a.src.includes('quality=standard')&&Math.abs(a.currentTime-27)<.5&&document.querySelector('.qualityBadge').title.includes('网易云')});
@@ -227,6 +234,7 @@ async function scenario(width){
     }finally{waitingAudio.gate.resolve();waitingAudio=null}
     await wait(()=>{const a=document.querySelector('audio');return a.currentTime>=26.5&&!a.paused&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('QQ')});
     assert.equal(await page.locator('audio').count(),1);
+    assert.equal(await audio.evaluate(a=>a.playbackRate),1.25,'the prewarmed decoder inherits playback speed');
     assert(await audio.evaluate((a,v)=>!a.muted&&a.volume===v,before.volume),'preserve the prior player volume, including zero');
     assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
     await click('.mainPlay');

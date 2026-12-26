@@ -1,10 +1,11 @@
 import {connect} from 'node:net';
 import {MusicDL,smallText,sourceNames,CoverSignatures} from './upstream.mjs';
+import {audioLevels} from './music-rules.mjs';
 import {request as httpRequest} from 'node:http';
 import {Readable} from 'node:stream';
 
 const platforms=Object.keys(sourceNames);
-export const qualities=['auto','standard','high','lossless','hires'];
+export const qualities=['auto',...Object.keys(audioLevels)];
 export function preferences(params){
   const quality=params.get('quality')||'high',priority=params.get('priority')||'auto';
   return {
@@ -42,21 +43,70 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
   if(!ownerSocket&&new URL(upstream).port===new URL(ownerUpstream).port)throw Error('站主与访客必须使用独立音源');
   function pool(base,cookie,socket,retryTransient=true){
     const clients=new Map();
+    const levels=new Map(),checking=new Map();
+    let renditions=new Map();
+    let checks=[];
     let coverSignatures=new CoverSignatures();
     function reset(){
+      for(const job of checking.values())job.controller.abort();
+      checking.clear();levels.clear();
+      renditions=new Map();
       clients.clear();coverSignatures.retire();
       // In-flight calls from the previous login must not refill this cache.
       coverSignatures=new CoverSignatures();
     }
     return {
       audio:0,covers:0,lyrics:0,
+      async trackLevels(client,track,signal,trace,refresh,revision){
+        signal.throwIfAborted();
+        const key=JSON.stringify([track.source,track.remoteId,track.duration,track.extra,revision]);
+        const now=Date.now(),cached=levels.get(key);
+        if(cached?.until>now&&(!refresh||cached.value.state!=='unknown'||cached.meta.reason==='limited')){
+          Object.assign(trace,cached.meta,{cached:true});
+          return cached.value;
+        }
+        let job=checking.get(key);
+        if(!job){
+          checks=checks.filter(t=>now-t<60000);
+          if(checking.size||checks.length>=12){
+            trace.kind='busy';
+            throw Object.assign(Error('音质检查繁忙，请稍后重试'),{status:429});
+          }
+          checks.push(now);
+          const controller=new AbortController(),meta={};
+          job={controller,users:0,meta,result:client.inspectLevels(track,controller.signal,meta)};
+          checking.set(key,job);
+          job.result.then(value=>{
+            if(controller.signal.aborted||checking.get(key)!==job)return;
+            if(levels.size>=48)levels.delete(levels.keys().next().value);
+            levels.set(key,{value,meta,until:Date.now()+(value.state==='ready'&&!meta.reason?90000:12000)});
+          },()=>{});
+        }else trace.shared=true;
+        job.users++;
+        let cancel;
+        try{
+          const aborted=new Promise((_,reject)=>{
+            cancel=()=>reject(signal.reason);
+            signal.addEventListener('abort',cancel,{once:true});
+          });
+          const value=await Promise.race([job.result,aborted]);
+          Object.assign(trace,job.meta);
+          return value;
+        }finally{
+          signal.removeEventListener('abort',cancel);
+          if(--job.users===0){
+            if(checking.get(key)===job)checking.delete(key);
+            if(signal.aborted)job.controller.abort();
+          }
+        }
+      },
       get(params){
         const config=preferences(params);
         const key=JSON.stringify(config);
         const existing=clients.get(key);
         clients.delete(key);
         if(clients.size>=8)clients.delete(clients.keys().next().value);
-        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures,retryTransient});
+        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures,retryTransient,renditions});
         clients.set(key,client);
         return client;
       },
