@@ -4,26 +4,36 @@
 <title>Donson Music 管理中心</title><!-- style -->
 </head><body>
 <header><div class="brand"><!-- mark --><b>Donson <span>Music</span></b></div>
-<div class="right"><button id="refresh">刷新</button><button id="close">退出管理</button></div></header>
+<div class="group" role="toolbar" aria-label="管理中心" data-glass="hybrid">
+  <button type="button" id="refresh" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button>
+  <button type="button" id="close" aria-label="退出管理" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m5-13 5 5-5 5m4-5H9"/></svg></button>
+</div></header>
 <main><div class="title"><div><p class="kicker">管理中心</p><h1>站点与账号</h1></div>
 <span role="status" id="connection">连接中…</span></div>
-<div id="notice" role="alert" hidden></div>
+<div id="notice" role="alert" data-glass="frosted" data-glass-passive hidden></div>
 <div id="desk" hidden>
 <section class="switches">
-<label><span><strong>开放注册</strong><small>允许访客自行创建账号，暂不验证邮箱</small></span><input id="open" type="checkbox" role="switch"></label>
-<label><span><strong>允许下载</strong><small>仅限自己的文件和已获授权的整曲</small></span><input id="allow" type="checkbox" role="switch"></label>
+<label data-glass="frosted" data-glass-passive><span><strong id="registrationName">开放注册</strong><small id="registrationHint">允许访客自行创建账号，暂不验证邮箱</small></span><input id="open" type="checkbox" role="switch" aria-labelledby="registrationName" aria-describedby="registrationHint"></label>
+<label data-glass="frosted" data-glass-passive><span><strong id="downloadsName">允许下载</strong><small id="downloadsHint">仅限自己的文件和已获授权的整曲</small></span><input id="allow" type="checkbox" role="switch" aria-labelledby="downloadsName" aria-describedby="downloadsHint"></label>
 </section>
-<div class="usersHead"><h2>账号 <span id="count"></span></h2><div class="right"><input id="search" type="search" aria-label="搜索账号" placeholder="搜索昵称或邮箱"><button class="primary" id="add">创建账号</button></div></div>
+<div class="usersHead"><h2>账号 <span id="count"></span></h2><div class="right">
+  <div class="entry" data-glass="hybrid" data-glass-passive><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input id="search" type="search" aria-label="搜索账号" placeholder="搜索昵称或邮箱" autocomplete="off"></div>
+  <button type="button" class="primary" id="add" data-glass="tinted"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>创建账号</button>
+</div></div>
 <div class="table"><table><thead><tr><th>用户</th><th>状态</th><th>上次登录</th><th>登录会话</th><th>管理</th></tr></thead><tbody id="rows"></tbody></table><p id="empty" hidden>没有匹配的账号</p></div>
-<details id="diagnostics">
+<details id="diagnostics" data-glass="frosted" data-glass-passive>
   <summary>故障记录</summary>
   <div class="usersHead">
     <small id="eventCount" role="status">正在读取…</small>
-    <div class="right"><input id="filterEvents" type="search" aria-label="筛选故障记录" placeholder="查编号、平台或错误"><button id="refreshEvents">刷新记录</button></div>
+    <div class="right">
+      <div class="entry" data-glass="hybrid" data-glass-passive><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input id="filterEvents" type="search" aria-label="筛选故障记录" placeholder="查编号、平台或错误" autocomplete="off"></div>
+      <button type="button" id="refreshEvents" data-glass="hybrid" aria-label="刷新记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button>
+    </div>
   </div>
   <div class="table"><table><thead><tr><th>时间</th><th>环节</th><th>操作</th><th>结果</th><th>耗时</th><th>编号</th></tr></thead><tbody id="events"></tbody></table><p id="noEvents" hidden>没有匹配的记录</p></div>
 </details>
 </div></main>
-<dialog id="modal" aria-labelledby="prompt"><form id="form" autocomplete="off"><h2 id="prompt"></h2><div id="fields"></div>
-<p id="error" hidden role="alert"></p><div class="right"><button type="button" id="cancel">取消</button><button class="primary" id="confirm">确认</button></div></form></dialog>
+<dialog id="modal" aria-labelledby="prompt" data-glass="frosted" data-glass-passive><form id="form" autocomplete="off"><h2 id="prompt"></h2><div id="fields"></div>
+<p id="error" hidden role="alert"></p><div class="right"><button type="button" id="cancel" data-glass="hybrid">取消</button><button class="primary" id="confirm" data-glass="tinted">确认</button></div></form></dialog>
+<div id="hint" role="tooltip" hidden></div>
 <!-- script --></body></html>
