@@ -59,7 +59,7 @@ async function qrImage(data,source,signal){
 
 export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}){
   const pending=new Map(),busy=new Set(),lastStart=new Map();
-  const revisions=new Map();
+  const revisions=new Map(),reads=new Map();
   function revision(name,value){
     const fingerprint=createHash('sha256').update(value||'').digest('hex');
     if(revisions.get(name)?.fingerprint!==fingerprint){
@@ -84,25 +84,36 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       // The reference FLAC has 269.747 s of samples. inspect needs whole
       // seconds to estimate bitrate. Report what arrived, never the tier we asked for.
       const result=await api('inspect',signal,{ms:8500,query:{source:'qq',id:'0039MnYb0qxYhV',duration:'270',quality:'high'}});
-      if(result.valid===false)return {playback:'unconfirmed'};
+      if(result.valid===false){
+        const reasons=new Map([['rate_limited','limited'],['upstream_timeout','timeout'],['upstream_unavailable','upstream'],
+          ['temporary_failure','upstream'],['resolution_failed','resolve'],['not_found','missing'],['access_denied','denied']]);
+        const reason=reasons.get(result.reason);
+        const playback=['limited','timeout','upstream','missing'].includes(reason)?'unknown':'unconfirmed';
+        return {playback,...(reason?{reason}:{})};
+      }
       if(result.valid===true&&result.preview_only===true)return {playback:'preview'};
       if(result.valid===true&&result.preview_only===false){
         const kbps=Number(String(result.bitrate).match(/^(\d{2,4})(?:\s*(?:kbps|kb\/s))?$/i)?.[1]);
         return {playback:'available',...(kbps?{probeKbps:kbps}:{})};
       }
-    }catch{signal.throwIfAborted()}
+    }catch(e){
+      signal.throwIfAborted();
+      return {playback:'unknown',reason:['AbortError','TimeoutError'].includes(e.name)?'timeout':'upstream'};
+    }
     return {playback:'unknown'};
   }
   // Bounded to one scrubbed result per profile. A fresh scan, explicit
   // settings check or change of binding must supersede this immediately.
-  async function diagnoseQQ(signal){
+  async function diagnoseQQ(signal,trace){
     const current=checkRevision;
     const before=(await credentials(signal)).qq;
     if(checkRevision!==current)error(409,'平台检查已更新');
     if(!before?.trim())return {bound:false};
     const token=revision('qq',before);
     if(revisions.get('qq').expired)return {bound:true,expired:true,revision:token};
-    if(recentQQ?.info.revision===token&&recentQQ.until>Date.now())return recentQQ.info;
+    if(recentQQ?.info.revision===token&&recentQQ.until>Date.now()){
+      trace.cached=true;return recentQQ.info;
+    }
     const result=await checkQQ(signal);
     if((await credentials(signal)).qq!==before||checkRevision!==current||revisions.get('qq')?.id!==token||busy.has('qq'))
       error(409,'平台连接已变化');
@@ -130,7 +141,11 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       const bound=!!bindings[name]?.trim();
       const warning=String(settings?.audioQualityWarnings?.[name]||'');
       const token=revision(name,bindings[name]),grant=revisions.get(name);
-      if(bound&&/expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning)){
+      // A failed membership query can suggest signing in again without
+      // claiming that the credential has expired. Keep the two distinct.
+      const expiredWarning=name==='qq'?/expired|未登录|失效|过期|invalid (cookie|token)/i.test(warning):
+        /expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
+      if(bound&&expiredWarning){
         if(!grant.expired)onExpired(name);
         grant.expired=true;
       }else if(name!=='qq'&&!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
@@ -158,15 +173,49 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     if(last)resetCheck();
     lastStart.delete(sid);
   }
-  async function handle(data,sid,signal,valid){
+  async function readStatus(action,signal,trace){
+    signal.throwIfAborted();
+    if(action==='playback'&&busy.has('qq'))error(429,'平台授权正在更新');
+    // All these objects are local to one profile. Share read-only work,
+    // never a login, QR poll or mutation. A manual check supersedes an
+    // earlier background probe, not the reverse.
+    const reusable=key=>{
+      const entry=reads.get(key);
+      return entry?.revision===checkRevision&&!entry.controller.signal.aborted?entry:null;
+    };
+    let job=action==='playback'&&reusable('status')||reusable(action);
+    if(!job){
+      const controller=new AbortController(),meta={};
+      const result=action==='playback'?diagnoseQQ(controller.signal,meta):describe(controller.signal,action==='status');
+      job={action,controller,result,meta,users:0,revision:checkRevision};
+      reads.set(action,job);
+    }else trace.shared=true;
+    job.users++;
+    let cancel;
+    try{
+      const stopped=new Promise((_,reject)=>{
+        cancel=()=>reject(signal.reason);
+        signal.addEventListener('abort',cancel,{once:true});
+      });
+      const response=await Promise.race([job.result,stopped]);
+      if(job.revision!==checkRevision)error(409,'平台检查已更新');
+      if(job.meta.cached)trace.cached=true;
+      if(action!=='playback'||job.action==='playback')return response;
+      const {bound,expired,revision,playback,probeKbps,reason}=response.platforms.qq;
+      return {bound,expired,revision,playback,probeKbps,reason};
+    }finally{
+      signal.removeEventListener('abort',cancel);
+      if(--job.users===0){
+        if(reads.get(job.action)===job)reads.delete(job.action);
+        if(signal.aborted)job.controller.abort();
+      }
+    }
+  }
+  async function handle(data,sid,signal,valid,trace={}){
     const {action,source,id}=data;
     if(!valid())error(401,'请先登录');
     if(action==='status'||action==='bindings'||action==='playback'&&source==='qq'){
-      if(busy.has(action)||action==='playback'&&(busy.has('qq')||busy.has('status')))error(429,'正在检查连接');
-      busy.add(action);
-      try{
-        return action==='playback'?await diagnoseQQ(signal):await describe(signal,action==='status');
-      }finally{busy.delete(action)}
+      return readStatus(action,signal,trace);
     }
     const supported=action==='disconnect'?providers.includes(source):action==='authorize'?manualProviders.includes(source):
       methods.includes(source)&&['start','poll','cancel'].includes(action);
@@ -176,7 +225,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       if(item?.sid===sid&&item.id===id)pending.delete(name);
       return {status:'cancelled'};
     }
-    if(busy.has(name))error(429,'请稍后再试');
+    if(busy.has(name))error(429,'上一次授权操作还在处理中，请稍后重试');
     busy.add(name);
     try{
       if(action==='authorize'){
@@ -276,5 +325,5 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     }
     return authorized;
   }
-  return {handle,forget,boundSources,isBusy:()=>busy.size>0};
+  return {handle,forget,boundSources,isBusy:()=>busy.size>0||reads.size>0};
 }

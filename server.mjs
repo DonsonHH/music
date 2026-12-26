@@ -67,7 +67,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
   },files.invalidate);
   const peer=req=>origin&&isIP(req.headers['cf-connecting-ip']||'')?req.headers['cf-connecting-ip']:req.socket.remoteAddress;
   let searches=0;
-  const events=diagnostics(writeDiagnostic);
+  const events=diagnostics(writeDiagnostic,folder);
   const server=createServer(async(req,res)=>{
     const controller=new AbortController(),signal=controller.signal;
     const cleanup=[];
@@ -178,13 +178,24 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         requireUser();
         if(!write)fail(405,'请使用音乐平台设置');
         const data=await readChange(18000);
-        const op=['status','bindings','playback'].includes(data?.action)?data.action:'platform';
-        const check=events.begin(res,op,data?.source);
-        const result=await accounts.handle(data,sid,signal,sessionValid);
+        const op=['status','bindings','playback'].includes(data.action)?data.action:
+          data.action==='start'?'qrStart':data.action==='poll'?'qrPoll':'platform';
+        const check=events.begin(res,op,data.source==='qq_wx'?'qq':data.source);
+        let result;
+        try{result=await accounts.handle(data,sid,signal,sessionValid,check.info)}
+        catch(e){
+          if(e.status===429){
+            check.info.kind='busy';res.setHeader('Retry-After','3');
+          }else if(e.status===502||!e.status){
+            check.info.stage='resolver';
+            if(e.name==='TimeoutError'||e.name==='AbortError'||e.cause?.name==='TimeoutError')check.info.kind='timeout';
+          }
+          throw e;
+        }
         requireUser();
         const qq=op==='status'?result.platforms?.qq:op==='playback'?result:null;
         if(qq?.bound){
-          Object.assign(check.info,{source:'qq',stage:'resolver'});
+          Object.assign(check.info,{source:'qq',stage:'resolver',reason:qq.reason});
           check.finish(200,qq.expired?'expired':qq.playback==='available'?'checked':qq.playback||'unknown');
         }
         return json(res,result);
@@ -208,7 +219,12 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         searches++;profile.searches++;followPrivate();
         try{
           if(path==='/api/explore'){
-            const result=await catalog.explore(params,signal,trace.info);requireUser();
+            let result;
+            try{result=await catalog.explore(params,signal,trace.info);requireUser()}
+            catch(e){
+              if(e.status===404&&['detail','match','chart','category'].includes(op))trace.info.kind='stale';
+              throw e;
+            }
             if(result.sources?.length===1)trace.info.source=result.sources[0];
             if(op==='mine'&&result.connected&&!trace.info.kind)trace.info.kind='lists';
             return json(res,result);
@@ -236,6 +252,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       }
       if(write&&path==='/api/download'){
         const data=await readChange(8192);
+        const first=Array.isArray(data.ids)&&data.ids.length===1?lookup(data.ids[0]):null;
+        events.begin(res,'download',first?.source);
         followPrivate();
         const result=await files.prepare(data,{library,accounts,sid,userId,client:pool.get(params)},signal);
         requireUser();return json(res,result);
@@ -244,6 +262,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       if(ticket&&req.method==='GET'){
         if(!personal)fail(404,'下载已过期');
         if(ticket[1]==='download-status')return json(res,files.progress(ticket[2],sid));
+        events.begin(res,'download');
         followPrivate();
         return await files.send(ticket[2],{library,sid,accounts},controller,res);
       }
@@ -288,11 +307,14 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
     return {...result,users:result.users.map(user=>({...user,sessions:sessions.count(user.id)})),
       ...(data.action==='overview'&&data.diagnostics===true?{diagnostics:events.read()}:{})};
   };
-  server.on('close',()=>{sessions.revoke();files.close();people.close()});
+  server.on('close',()=>{events.close();sessions.revoke();files.close();people.close()});
+  server.flushDiagnostics=events.close;
   return server;
 }
 if(process.argv[1]&&existsSync(process.argv[1])&&pathToFileURL(realpathSync(process.argv[1])).href===import.meta.url){
   const s=buildServer({writeDiagnostic:line=>process.stderr.write(line+'\n')});
+  process.once('exit',s.flushDiagnostics);
+  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{s.flushDiagnostics();process.exit(0)});
   if(process.env.MUSIC_CONTROL_SOCKET)await serveControl(process.env.MUSIC_CONTROL_SOCKET,s.manage);
   s.listen(Number(process.env.PORT||37820),'127.0.0.1',()=>console.log('Donson Music http://127.0.0.1:'+s.address().port));
 }

@@ -131,7 +131,7 @@ function drawSourceSheet(message='',busy=false){
     (actual&&!selected?'<div class="matchNote">正在播放 · '+esc(sources[actual])+'</div>':'')+
     '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
     (audioMode?qqHelp(id):'')+
-    (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">重试</button>')+'</div>':'');
+    (message?'<div class="matchNote" role="status"><span>'+esc(message)+'</span>'+(busy?'':'<button class="link" data-do="rematch">'+(sourceSheet.expired?'重新搜索':'重试')+'</button>')+'</div>':'');
   placeSource();
   if(focus){
     const previous=[...sourcePicker.querySelectorAll('button')].find(b=>
@@ -140,6 +140,13 @@ function drawSourceSheet(message='',busy=false){
   }
 }
 async function matchSources(state,retry=false){
+  if(state.expired){
+    const t=get(state.id);
+    closeSource(false,true);
+    if(isShown(stageUI))stage(false,false,true);
+    if(t)discovery.findAgain(t);
+    return;
+  }
   state.request?.abort();const task=state.request=new AbortController();
   const args=new URLSearchParams({op:'match',id:state.id,priority:prefs.priority,clean:prefs.clean?'1':'0',short:prefs.short?'1':'0'});
   if(retry)args.set('retry','1');
@@ -154,7 +161,10 @@ async function matchSources(state,retry=false){
     drawSourceSheet(data.tracks.length?'':data.warnings?.[0]||'未找到其他匹配版本');
     if(data.tracks.length)confirmAction(sourcePicker.querySelector('.pickerHead'),'已找到其他匹配版本');
   }catch(error){
-    if(state===sourceSheet&&!task.signal.aborted)drawSourceSheet(error.message||'暂时无法匹配');
+    if(state===sourceSheet&&!task.signal.aborted){
+      state.expired=error.status===404;
+      drawSourceSheet((error.message||'暂时无法匹配')+(error.ref?' · '+error.ref:''));
+    }
   }
 }
 function showSources(button){

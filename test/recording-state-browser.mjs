@@ -287,6 +287,21 @@ const scenarios={
    assert.equal(await page.locator('input[data-track-select]').first().getAttribute('data-track-select'),'s-b');
  },
  async rebind({page,click,search}){
+   let stale=0;
+   const misses=async route=>{
+     stale++;
+     return route.fulfill({status:404,json:{error:'请重新打开这首歌。'}});
+   };
+   await page.route('**/api/explore?op=match*',misses);
+   await click('#nav [data-view=library]');
+   await click('main [data-track=s-b] [data-do^="more:"]');
+   await click('dialog [data-source-mode=audio]');
+   await page.locator('#sourcePicker .matchNote button').waitFor();
+   assert.equal(await page.locator('#sourcePicker .matchNote button').innerText(),'重新搜索');
+   await click('#sourcePicker .matchNote button');
+   await page.locator('main .browseTitle').waitFor();
+   assert.equal(stale,1);assert.match(await page.locator('main .browseTitle').innerText(),/月光曲/);
+   await page.unroute('**/api/explore?op=match*',misses);
    await search('受限');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
    await page.waitForSelector('main .sourceChip');
    await click('#nav [data-view=library]');

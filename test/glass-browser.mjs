@@ -140,6 +140,17 @@ async function review(width,height,storageState,extra=false){
       assert(await mark.evaluate(el=>el.isConnected),'updating status should preserve the platform icon');
       assert.equal(await page.locator('.service-qq svg').evaluate(el=>getComputedStyle(el).color),tinted[0][0]);
       assert.equal(await page.getByRole('button',{name:'重新扫码 QQ 音乐'}).count(),1);
+      let starts=0;
+      await page.route('**/api/platform',async route=>{
+        const data=route.request().postDataJSON();
+        assert.deepEqual(data,{action:'start',source:'qq'});starts++;
+        await route.fulfill({status:429,headers:{'Retry-After':'3','X-Music-Ref':'abcdef123456'},json:{error:'请稍后刷新二维码'}});
+      },{times:1});
+      await connect.click();await click('[data-do="qr:qq"]');
+      await page.getByText('请稍后刷新二维码 · abcdef123456',{exact:true}).waitFor();
+      assert(await page.locator('#qrAgain').isHidden(),'respect the resolver retry delay on JSON errors');
+      await page.locator('#qrAgain').waitFor({timeout:5000});assert.equal(starts,1);
+      await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
       const unlink=page.getByRole('button',{name:'断开 QQ 音乐'});
       await unlink.click();
       await page.locator('[data-do="disconnect:qq"]').waitFor();
@@ -175,7 +186,7 @@ async function review(width,height,storageState,extra=false){
         const gate=Promise.withResolvers();
         const respond=async route=>{
           attempts++;await gate.promise;
-          await route.fulfill({json:{platforms:{},checked:!moveFocus}});
+          await route.fulfill({json:{platforms:{qq:{bound:true,playback:'unknown',reason:'timeout',revision:'fresh'}},checked:!moveFocus}});
         };
         await page.route('**/api/platform',respond);
         try{
@@ -189,6 +200,8 @@ async function review(width,height,storageState,extra=false){
         await page.unroute('**/api/platform',respond);
         assert.equal(attempts,1,'ignore repeated activation during an active check');
         assert(await (moveFocus?connect:check).evaluate(b=>b===document.activeElement),'do not steal focus after checking');
+        const status=await page.locator('.platformLine:has(.service-qq) small').innerText();
+        assert.match(status,/超时/);assert.doesNotMatch(status,/扫码|过期|失效/);
       }
       if(width<=970)await click('#arrows [data-do=menu]');
       await click('#nav [data-view=home]');await page.waitForSelector('#browseHome .browseCompact .platformMark');

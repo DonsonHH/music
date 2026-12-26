@@ -149,7 +149,7 @@ async function request(path,data,raw,signal){
   }
   if(!r.ok){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
-    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:hasRef?ref:''});
+    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:hasRef?ref:'',backoff:r.headers.has('retry-after')});
   }
   return json;
 }

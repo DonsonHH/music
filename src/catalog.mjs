@@ -286,11 +286,12 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       }
     }
   }
-  function browserItem(item){
+  function browserItem(item,personal){
     if(!item.id)item.id=itemId();
     const {id,type,title,source,artist,image,description,count}=item;
     if(!items.has(id)&&items.size>=2400)items.delete(items.keys().next().value);
     item.expires=Date.now()+1800000;
+    item.personal=personal;
     items.set(id,item);
     return {id,type,title,source,artist,description,count:count>0?count:undefined,cover:image?'/api/explore-cover/'+id:''};
   }
@@ -311,6 +312,28 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       if(epoch!==generation)throw bad('平台登录状态已更新，请刷新。',409);
     };
     check();
+    // A personal list can stay open longer than a card's thirty-minute
+    // lifetime. Refresh only an existing profile handle, never a supplied
+    // provider ID, and require the exact collection in the current account.
+    const handle=params.get('op')==='detail'&&items.get(params.get('id'));
+    if(handle?.personal&&handle.expires<Date.now()){
+      const source=handle.source;
+      const client=await getClient(params);
+      check();
+      const sources=await connectedSources(client,[source],signal);
+      check();
+      if(sources.length){
+        const parent={op:'mine',path:paths.mine,sources,args:{},page:1};
+        const fresh=await personalPage('renew:'+source,client,parent,signal);
+        check();
+        const same=fresh.items.find(x=>x.remoteId===handle.remoteId&&x.source===source&&x.type===handle.type);
+        if(same&&items.get(handle.id)===handle){
+          Object.assign(handle,same,{id:handle.id,expires:Date.now()+1800000});
+          if(trace)trace.recovered=true;
+        }else if(fresh.warnings.length)throw bad(fresh.warnings[0],502);
+      }
+      if(handle.expires<Date.now()&&items.get(handle.id)===handle)items.delete(handle.id);
+    }
     const request=plan(params,items,lookup),{op,page,remotePage}=request;
     if(trace){trace.stage='resolver';request.trace=trace}
     if(op==='match'&&!request.args.q)return {tracks:[],warnings:['请先补全有效的歌名和歌手。']};
@@ -380,7 +403,7 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       const cover=variants.find(t=>t.cover&&t.cover!=='/art/radio.webp')?.cover||variants[0].cover;
       return {...variants[0],cover,variants};
     }):slice(tracks).map(publish);
-    return {title:found.title,sources,tracks:mapped,items:slice(entries).map(browserItem),warnings,filtered,
+    return {title:found.title,sources,tracks:mapped,items:slice(entries).map(item=>browserItem(item,op==='mine')),warnings,filtered,
       more:remotePage?page<found.pages:page*limit<Math.max(groups?.length??tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};
   }
   async function cover(id,signal){

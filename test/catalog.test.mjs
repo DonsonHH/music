@@ -70,6 +70,31 @@ test('a source search ranks the exact title first, filters previews, preserves o
   const all=await explore({op:'search',source:'migu',q:'Falling',clean:'0',short:'0'});
   assert.equal(all.tracks.length,5);assert.equal(all.tracks.filter(t=>t.preview).length,1);
 });
+test('a stale personal playlist is revalidated by provider identity exactly once, never by title or after rebind',async t=>{
+  let now=Date.now(),present=true;
+  t.mock.method(Date,'now',()=>now);
+  const f=fixture((path,p)=>{
+    if(path==='cookies')return '{"qq":"private"}';
+    if(path==='user_playlists')return item('qq','other')+(present?item('qq','old','playlist','Changed name'):'');
+    if(path==='playlist'){
+      assert.equal(p.get('id'),'old');
+      return song('qq','104','First');
+    }
+    return assert.fail('unexpected provider request');
+  });
+  const first=await f.explore({op:'mine',source:'qq'});
+  const id=first.items[1].id;
+  now+=31*60*1000;
+  const detail=()=>f.explore({op:'detail',id,source:'qq'});
+  assert.equal((await detail()).tracks[0].title,'First');
+  assert.equal((await detail()).tracks[0].title,'First');
+  assert.equal(f.calls.filter(([path])=>path==='user_playlists').length,2);
+  now+=31*60*1000;present=false;
+  await assert.rejects(detail(),{status:404});
+  assert.equal(f.calls.filter(([path])=>path==='playlist').length,1);
+  present=true;f.catalog.reset();const n=f.calls.length;
+  await assert.rejects(detail(),{status:404});assert.equal(f.calls.length,n);
+});
 test('Spotify outages and official preview-only results are not confused with zero matches',async()=>{
   const down=fixture(()=>'<div class="error-msg"><i></i>搜索失败: Spotify: anonymous Web Player unavailable https://example.org/hidden</div>');
   const a=await down.explore({op:'search',source:'spotify',q:'Lake'});

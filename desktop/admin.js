@@ -5,8 +5,10 @@ let state,busy=false,confirmation,pageProof;
 const stages={browser:'浏览器',resolver:'音源服务',site:'网站',media:'取流'};
 const sources={qq:'QQ 音乐',netease:'网易云音乐',kugou:'酷狗',kuwo:'酷我',migu:'咪咕',soda:'汽水',bilibili:'哔哩哔哩',all:'',spotify:'Spotify',
   apple:'Apple Music',jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'};
-const actions={mine:'我的歌单',detail:'歌单详情',chart:'榜单详情',charts:'排行榜',recommend:'推荐',category:'分类歌单',categories:'歌单分类',audio:'播放',lyrics:'歌词',search:'搜索',link:'识别链接',match:'匹配',playback:'播放检测',bindings:'已连接平台',status:'检查授权',platform:'平台连接',download:'下载'};
+const actions={mine:'我的歌单',detail:'歌单详情',chart:'榜单详情',charts:'排行榜',recommend:'推荐',category:'分类歌单',categories:'歌单分类',audio:'播放',lyrics:'歌词',search:'搜索',link:'识别链接',match:'匹配',playback:'播放检测',bindings:'已连接平台',status:'检查授权',platform:'平台连接',download:'下载',qrStart:'申请二维码',qrPoll:'等待扫码确认'};
+const reasons={limited:'平台限流',timeout:'上游超时',upstream:'平台暂不可用',resolve:'未能取流',missing:'测试曲不可用',denied:'平台拒绝播放',slow:'原音源较慢'};
 const outcomes={unconfirmed:'测试曲未能播放',preview:'仅试听',unavailable:'暂不可用',expired:'授权失效',rejected:'拒绝访问',response:'请求失败',partial:'部分来源异常',network:'连接中断',gateway:'网关异常',invalid:'响应格式异常',interrupted:'接收中断',offline:'设备离线',challenge:'需要验证访问',render:'页面处理失败',fallback:'自动换源',slow:'响应较慢',timeout:'超时',unknown:'检查未完成',cancelled:'请求取消',range:'分段异常',recovered:'重试成功',lists:'已读取',checked:'测试曲可播'};
+Object.assign(outcomes,{busy:'上次操作处理中',cooldown:'短时间内重复请求',stale:'条目已更新'});
 function drawEvents(){
   if(!$('diagnostics').open)return;
   const query=$('filterEvents').value.trim().toLowerCase();
@@ -18,14 +20,14 @@ function drawEvents(){
     const when=new Date(row.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
     const action=[platform,actions[row.op]].filter(Boolean).join(' · ');
     const status=row.upstream||row.status>=400&&row.status;
-    const label=[outcomes[row.kind],row.actual&&(sources[row.actual]||row.actual),status,row.recovered&&'重试成功',row.cached&&'缓存'].filter(Boolean).join(' · ');
+    const label=[outcomes[row.kind],reasons[row.reason],row.actual&&(sources[row.actual]||row.actual),status,row.recovered&&'重试成功',row.cached&&'缓存',row.shared&&'共用检查'].filter(Boolean).join(' · ');
     const cells=[when,stages[row.stage],action,label,row.ms+' ms',row.ref];
     if(query&&!cells.join(' ').toLowerCase().includes(query))continue;
     rows.push('<tr>'+cells.map((value,i)=>'<td'+(i===3&&!ok?' class="eventIssue"':'')+'>'+esc(value)+'</td>').join('')+'</tr>');
   }
   $('events').innerHTML=rows.join('');
   $('noEvents').hidden=!!rows.length;
-  $('eventCount').textContent=state.diagnostics?'本次服务启动以来 · '+rows.length+' / '+list.length+' 条':'等待服务返回记录';
+  $('eventCount').textContent=state.diagnostics?'近 7 天 · '+rows.length+' / '+list.length+' 条':'等待服务返回记录';
 }
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'尚未登录';
 function draw(){

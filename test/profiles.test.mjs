@@ -150,7 +150,7 @@ test('grouped and matched variants stay inside the account, survive explicit sel
   const alternatives=await (await request(match,a.sid)).json();
   assert.deepEqual(alternatives.tracks,[candidate]);
   assert.deepEqual(alternatives.warnings,[]);
-  assert.deepEqual(await (await request('lyrics/'+candidate.id,a.sid)).json(),{lrc:'[00:00]alpha'});
+  assert.deepEqual(await (await request('lyrics/'+candidate.id,a.sid)).json(),{lrc:'[00:00]alpha',source:'netease'});
   assert.equal((await request('download',a.sid,{ids:[candidate.id]})).status,403);
   assert.equal((await request('track',a.sid,{action:'save',id:candidate.id})).status,200);
   assert.equal((await request('history',a.sid,{id:lead.id})).status,200);

@@ -68,6 +68,67 @@ test('album and playlist search isolate provider errors and cancellation stops q
 });
 
 const track={id:'s-one',source:'qq',remoteId:'1',artist:'Ada',title:'River',duration:152};
+test('slow private QQ can yield to a verified full alternative before its deadline, never on a locked source',async t=>{
+  const log=[],dropped=Promise.withResolvers();
+  let phase='slow';
+  const client=await resolver(t,(p,res,path,req)=>{
+    const source=p.get('source');log.push([phase,path,source]);
+    if(path==='search')return res.end(song('kuwo'));
+    if(source==='qq'&&phase==='slow'){
+      res.on('close',()=>dropped.resolve());return;
+    }
+    res.writeHead(200,{'content-type':'audio/mpeg'}).end(source);
+  },{retryTransient:true,firstByteMs:1150,alternateDelayMs:90});
+  const first=await client.stream(track,null,AbortSignal.timeout(770));
+  assert.equal(await first.text(),'kuwo');
+  await Promise.race([dropped.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('orphaned QQ request')),400).unref())]);
+  assert.equal(client.active(track).source,'kuwo');
+  phase='fast';
+  const again={...track,id:'another'};
+  assert.equal(await (await client.stream(again,null,signal)).text(),'qq');
+  await new Promise(done=>setTimeout(done,135));
+  assert.equal(log.filter(r=>r[0]==='fast').length,1,'healthy original needs no match request');
+  const locked=await resolver(t,(p,res,path)=>{log.push(['locked',path]);if(path==='search')res.end(song('kuwo'))},
+    {fallback:false,retryTransient:true,firstByteMs:220,alternateDelayMs:48});
+  await assert.rejects(locked.stream(track,null,signal));
+  assert.deepEqual(log.filter(r=>r[0]==='locked'),[['locked','download']]);
+});
+test('a delayed QQ winner keeps its own stream, and pending alternate lookups stop on user cancellation',async t=>{
+  for(const mode of ['no match','slow spare','user cancel','preferred']){
+    const seen=[],spare=Promise.withResolvers(),release=Promise.withResolvers(),cancelled=Promise.withResolvers();
+    const ctl=new AbortController();
+    const client=await resolver(t,async(p,res,path,req)=>{
+      if(path==='search'){
+        seen.push('search');spare.resolve();
+        if(mode==='user cancel'){res.once('close',()=>cancelled.resolve());return}
+        return res.end(mode==='no match'?'没有找到':song('kuwo'));
+      }
+      seen.push(p.get('source'));
+      if(p.get('source')==='qq'){
+        await release.promise;
+        if(!res.destroyed)res.writeHead(200,{'content-type':'audio/mpeg'}).end('original');
+        return;
+      }
+      res.once('close',()=>cancelled.resolve());
+      res.writeHead(200,{'content-type':'audio/mpeg'});res.flushHeaders();
+    },{retryTransient:true,firstByteMs:1400,alternateDelayMs:55,priority:mode==='preferred'?'qq':'auto'});
+    const promise=client.stream(track,null,ctl.signal);
+    if(mode==='preferred')await new Promise(done=>setTimeout(done,140));
+    else{
+      await Promise.race([spare.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('backup never started')),650).unref())]);
+      await new Promise(done=>setTimeout(done,40));
+    }
+    if(mode==='user cancel')ctl.abort();
+    release.resolve();
+    if(ctl.signal.aborted)await assert.rejects(promise,{name:'AbortError'});
+    else assert.equal(await (await promise).text(),'original');
+    if(['user cancel','slow spare'].includes(mode))
+      await Promise.race([cancelled.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('spare leaked')),480).unref())]);
+    if(mode==='preferred')assert.deepEqual(seen,['qq']);
+    if(mode==='slow spare')assert(seen.includes('kuwo'));
+    assert.equal(client.active(track).source,'qq');
+  }
+});
 test('temporary QQ failures retry once with the same profile, tier and range',async t=>{
   const seen=[];
   const client=await resolver(t,(p,res,path,req)=>{

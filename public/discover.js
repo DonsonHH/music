@@ -87,6 +87,14 @@ const discovery=(()=>{
     const type=kind||p?.type||'song';
     open({op:'search',type,source:p?.op==='search'&&platforms[type].includes(p.source)?p.source:'all',q:text.slice(0,100)});
   }
+  function findAgain(track){
+    if(!owner||leaving)return;
+    const q=[track.title,track.artist].filter(Boolean).join(' ').trim();
+    if(!q||sharedLink.test(q)||/[:\\]|www\.|[\x00-\x1f]/i.test(q)){
+      $('query').focus();return;
+    }
+    open({op:'search',type:'song',source:'all',q:q.slice(0,100)});
+  }
   $('query').addEventListener('paste',event=>{
     if(!owner||leaving)return;
     const text=event.clipboardData?.getData('text/plain')?.trim();
@@ -715,7 +723,7 @@ const discovery=(()=>{
     if(!active?.selecting||active?.batch)return false;
     selectionMode(active,false);return true;
   }
-  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing};
+  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

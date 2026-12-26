@@ -383,7 +383,8 @@ export class MusicDL {
     if(this.observed.size>=128)this.observed.delete(this.observed.keys().next().value);
     const previous=this.observed.get(t.id),source=this.active(t).source;
     const prior=previous?.source===source&&previous.expires>Date.now()?previous.data:{};
-    const observation={source,type,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000};
+    const observation={source,type,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000,
+      resumedUntil:previous?.source===source?previous.resumedUntil:0};
     this.observed.set(t.id,observation);
     // The download policy checks the original id, never a playback attempt.
     if(t.originalId&&source===t.source){
@@ -396,10 +397,10 @@ export class MusicDL {
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
-  markFailure(t,ref,restart){
+  markFailure(t,ref,restart,interrupted=false){
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
     const now=Date.now();
-    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref});
+    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted});
   }
   async lyrics(t,signal){
     const active=this.active(t);
@@ -472,18 +473,31 @@ export class MusicDL {
         this.resolved.delete(t.id);this.observed.delete(t.id);
       }
     }
+    const offset=!!range&&!/^bytes=0+-/.test(range);
+    const prior=this.observed.get(t.id),failure=this.failures.get(t.id);
+    // A dropped stream is different from an unsuccessful resolution. Allow
+    // one immediate continuation, still subject to all original range checks.
+    const resume=!retry&&offset&&failure?.interrupted&&failure.restartUntil>Date.now()&&
+      prior?.data.bytes>0&&prior.expires>Date.now()&&!(prior.resumedUntil>Date.now());
     if(retry)this.failures.delete(t.id);
-    else if(this.failed(t))throw Error('unavailable');
+    else if(resume)prior.resumedUntil=Date.now()+30000;
+    else if(this.failed(t)){
+      if(trace)trace.info.kind='cooldown';
+      throw Error('unavailable');
+    }
     const ctl=new AbortController();
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
     const switchSource=retry===true&&this.options.fallback!==false;
-    const offset=!!range&&!/^bytes=0+-/.test(range);
     const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
     const job=this.resolveStream(t,range,limited,switchSource,continuation,trace?.info);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
-    try{const response=await job;this.failures.delete(t.id);this.observe(t,response);return response}
+    try{
+      const response=await job;
+      if(resume&&response.status===206&&trace)trace.info.kind='recovered';
+      this.failures.delete(t.id);this.observe(t,response);return response;
+    }
     catch(e){
       if(!signal.aborted){
         this.markFailure(t,trace?.ref,continuation);
@@ -499,9 +513,10 @@ export class MusicDL {
     const current=this.active(t);
     const prior=this.observed.get(t.id);
     if(continuation&&(!prior||prior.expires<=Date.now()||prior.source!==current.source))throw Error('restart required');
-    const attempt=async candidate=>{
+    const attempt=async(candidate,attemptSignal=signal)=>{
       const firstByte=new AbortController();
-      const limit=this.options.firstByteMs??(this.options.fallback===false?12500:7500);
+      const limit=this.options.firstByteMs??(this.options.fallback===false?12500:
+        candidate.source==='qq'&&this.options.retryTransient?10500:7500);
       const timer=setTimeout(()=>firstByte.abort(),limit);
       try{
         const quality=this.options.quality||'high';
@@ -509,8 +524,8 @@ export class MusicDL {
         // A VIP tag is an access condition, not proof of either full audio
         // or a sample. Probe only the track being played, using this profile.
         if(candidate.requiresMembership&&this.options.short!==false&&
-          !await this.canDownload(candidate,AbortSignal.any([signal,firstByte.signal])))return;
-        const budget=AbortSignal.any([signal,firstByte.signal]);
+          !await this.canDownload(candidate,AbortSignal.any([attemptSignal,firstByte.signal])))return;
+        const budget=AbortSignal.any([attemptSignal,firstByte.signal]);
         const open=()=>this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
           budget,range?{range}:{},limit);
         let response;
@@ -525,6 +540,7 @@ export class MusicDL {
             response=await open();
           }
         }else response=await open();
+        if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
         if(trace&&candidate===current&&!response.ok)trace.upstream=response.status;
         if(response.status===416){
           const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
@@ -537,7 +553,7 @@ export class MusicDL {
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
           &&response.headers.get('content-length')!=='0'){
           const started=await startedAudio(response,candidate);
-          if(started&&this.options.short!==false&&mediaFacts.get(started).preview){
+          if(started&&(budget.aborted||this.options.short!==false&&mediaFacts.get(started).preview)){
             await started.body.cancel();return;
           }
           return started;
@@ -545,9 +561,43 @@ export class MusicDL {
         await response.body?.cancel();
       }catch(e){
         if(trace&&candidate===current&&firstByte.signal.aborted)trace.kind='timeout';
-        signal.throwIfAborted();
+        attemptSignal.throwIfAborted();
       }finally{clearTimeout(timer)}
     };
+    const canRace=this.options.retryTransient&&current.source==='qq'&&current===t&&!retry&&!continuation&&
+      this.options.fallback!==false&&this.options.priority!=='qq'&&!this.observed.has(t.id)&&
+      (!range||/^bytes=0+-/.test(range))&&!!matchQuery(t);
+    if(canRace){
+      // Only a slow first play may overlap one backup. A failed backup
+      // cannot cancel a working original. Never race a seek or a manual lock.
+      const main=new AbortController(),spare=new AbortController();
+      const primary=attempt(current,AbortSignal.any([signal,main.signal]));
+      const backupSignal=AbortSignal.any([signal,spare.signal]);
+      const gate=new AbortController();
+      const wait=delay(this.options.alternateDelayMs??3200,null,{signal:AbortSignal.any([backupSignal,gate.signal])});
+      const first=await Promise.race([primary.then(response=>({response})),wait]).finally(()=>gate.abort());
+      if(first?.response)return first.response;
+      const backup=this.findReplacement(t,current,attempt,backupSignal,retry);
+      if(!first){
+        const winner=await Promise.race([primary.then(response=>({response})),backup.then(choice=>({choice}))]);
+        if(winner.response){
+          spare.abort();backup.then(hit=>hit?.response.body?.cancel(),()=>{}).catch(()=>{});
+          return winner.response;
+        }
+        if(winner.choice){
+          main.abort();primary.then(r=>r?.body?.cancel(),()=>{}).catch(()=>{});
+          if(trace)trace.reason='slow';
+          return this.chooseReplacement(t,winner.choice);
+        }
+        const [original,choice]=await Promise.all([primary,backup]);
+        if(original)return original;
+        if(choice)return this.chooseReplacement(t,choice);
+      }else{
+        const choice=await backup;
+        if(choice)return this.chooseReplacement(t,choice);
+      }
+      throw Error('unavailable');
+    }
     if(!retry||continuation){
       const primary=await attempt(current);
       if(primary)return primary;
@@ -555,6 +605,16 @@ export class MusicDL {
     // A byte offset belongs to one encoded file. To change providers the
     // browser must open a fresh stream at byte zero and seek in seconds.
     if(continuation||this.options.fallback===false)throw Error('source unavailable');
+    const choice=await this.findReplacement(t,current,attempt,signal,retry);
+    if(!choice)throw Error('unavailable');
+    return this.chooseReplacement(t,choice);
+  }
+  chooseReplacement(t,{track,response,tried}){
+    if(this.resolved.size>=500)this.resolved.delete(this.resolved.keys().next().value);
+    this.resolved.set(t.id,{track,expires:Date.now()+3600_000,tried});
+    return response;
+  }
+  async findReplacement(t,current,attempt,signal,retry){
     const previous=this.resolved.get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
@@ -570,17 +630,16 @@ export class MusicDL {
         for(const alt of matches){
           if(tried.size>=3)break;
           tried.add(alt.id);
-          const res=await attempt(alt);
-          if(!res)continue;
-          if(this.resolved.size>=500)this.resolved.delete(this.resolved.keys().next().value);
-          this.resolved.set(t.id,{track:alt,expires:Date.now()+3600_000,tried:[...tried]});
-          return res;
+          const response=await attempt(alt,signal);
+          if(!response)continue;
+          if(response.status===416){await response.body?.cancel();continue}
+          return {track:alt,response,tried:[...tried]};
         }
         if(tried.size>=3)break;
       }
       if(tried.size>=3)break;
     }
-    throw Error('unavailable');
+    return null;
   }
 }
 export async function relay(up,res,head,isCover=false,signal,onReadError){

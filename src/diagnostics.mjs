@@ -1,11 +1,14 @@
 import {randomBytes} from 'node:crypto';
+import {lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {join} from 'node:path';
 import {sourceNames} from './music-rules.mjs';
 
 const browse=new Set(['mine','detail','search','charts','chart','recommend','category','categories','link','match']);
-const operations=new Set([...browse,'audio','lyrics','status','bindings','playback','download','platform']);
+const operations=new Set([...browse,'audio','lyrics','status','bindings','playback','download','platform','qrStart','qrPoll']);
 const clientKinds=new Set(['network','gateway','invalid','render','challenge','offline','interrupted']);
-const kinds=new Set([...clientKinds,'timeout','rejected','response','missing','unavailable','slow','partial','fallback','recovered','range','preview','unconfirmed','unknown','expired','checked','lists','cancelled']);
+const kinds=new Set([...clientKinds,'timeout','rejected','response','missing','unavailable','slow','partial','fallback','recovered','range','preview','unconfirmed','unknown','expired','checked','lists','cancelled','cooldown','busy','stale']);
 const stages=new Set(['browser','site','resolver','media']);
+const reasons=new Set(['limited','timeout','upstream','resolve','missing','denied','slow']);
 const source=x=>typeof x==='string'&&Object.hasOwn(sourceNames,x)?x:'all';
 const status=x=>Number.isInteger(x)&&x>=100&&x<=599?x:0;
 const duration=x=>Number.isFinite(x)?Math.min(180000,Math.max(0,Math.round(x))):0;
@@ -14,13 +17,11 @@ const fail=(n,msg)=>{throw Object.assign(Error(msg),{status:n})};
 
 // The same projection feeds the private desktop and the service journal.
 // No paths, query strings, cookies, identities or provider replies enter it.
-export function diagnostics(write){
+export function diagnostics(write,folder){
   const history=[],submissions=new WeakMap();
-  let windowStart=0,count=0;
-  function emit(ref,data){
-    const now=Date.now();
-    if(now-windowStart>=60000){count=0;windowStart=now}
-    if(count>=120&&data.stage==='browser')fail(429,'记录过于频繁');
+  const file=folder&&join(folder,'diagnostics.json'),maxAge=7*86400000;
+  let windowStart=0,count=0,flushTimer,expiry,dirty=false,closed=false;
+  function project(ref,data,now){
     const row={time:now,ref,stage:stages.has(data.stage)?data.stage:'site',
       op:operations.has(data.op)?data.op:'platform',source:source(data.source),
       kind:kinds.has(data.kind)?data.kind:'unavailable',status:status(data.status),ms:duration(data.ms)};
@@ -28,8 +29,65 @@ export function diagnostics(write){
     if(Array.isArray(data.failedSources))row.failedSources=data.failedSources.map(source).filter(s=>s!=='all').slice(0,13);
     if(data.recovered===true)row.recovered=true;
     if(data.cached===true)row.cached=true;
+    if(data.shared===true)row.shared=true;
+    if(reasons.has(data.reason))row.reason=data.reason;
     if(data.upstream)row.upstream=status(data.upstream);
-    history.push(row);if(history.length>120)history.shift();
+    return row;
+  }
+  function trim(){
+    const before=Date.now()-maxAge;
+    while(history.length&&history[0].time<=before){history.shift();dirty=true}
+  }
+  function armExpiry(){
+    clearTimeout(expiry);
+    if(!file||closed||!history.length)return;
+    expiry=setTimeout(flush,Math.max(1,history[0].time+maxAge-Date.now()));
+    expiry.unref();
+  }
+  // Bounded, atomic snapshots. Coalesce bursts outside the media request.
+  // A disk failure must not prevent playback or expose an unfiltered record.
+  function flush(){
+    clearTimeout(flushTimer);flushTimer=null;
+    trim();armExpiry();
+    if(!file||!dirty)return;
+    const staging=file+'.'+reference()+'.tmp';
+    let created=false;
+    try{
+      writeFileSync(staging,JSON.stringify(history),{flag:'wx',mode:0o600});created=true;
+      renameSync(staging,file);dirty=false;
+    }catch{
+      if(created)try{unlinkSync(staging)}catch{}
+    }
+  }
+  function schedule(){
+    dirty=true;
+    if(!file||closed||flushTimer)return;
+    flushTimer=setTimeout(flush,1500);flushTimer.unref();
+  }
+  if(file)try{
+    const stat=lstatSync(file);
+    if(stat.isFile()&&stat.size<=128*1024){
+      const stored=JSON.parse(readFileSync(file,'utf8')),now=Date.now();
+      if(Array.isArray(stored)){
+        for(const data of stored){
+          if(!data||typeof data.ref!=='string'||!/^[a-f0-9]{12}$/.test(data.ref)||
+            !Number.isSafeInteger(data.time)||data.time<=now-maxAge||data.time>now||
+            !stages.has(data.stage)||!operations.has(data.op)||!kinds.has(data.kind))continue;
+          history.push(project(data.ref,data,data.time));
+        }
+        history.sort((a,b)=>a.time-b.time);history.splice(0,Math.max(0,history.length-120));
+        if(JSON.stringify(stored)!==JSON.stringify(history))schedule();
+        armExpiry();
+      }
+    }
+  }catch{}
+  function emit(ref,data){
+    if(closed)return;
+    const now=Date.now();
+    if(now-windowStart>=60000){count=0;windowStart=now}
+    if(count>=120&&data.stage==='browser')fail(429,'记录过于频繁');
+    const row=project(ref,data,now);
+    history.push(row);if(history.length>120)history.shift();schedule();
     if(count<120){
       count++;
       try{write?.('MUSIC_DIAG '+JSON.stringify(row))}catch{}
@@ -63,5 +121,7 @@ export function diagnostics(write){
       ms:data.ms,recovered:data.recovered});
     return {ref};
   }
-  return {begin,report,read:()=>history.slice().reverse().map(row=>({...row}))};
+  function read(){trim();return structuredClone(history).reverse()}
+  function close(){closed=true;flush()}
+  return {begin,report,read,close};
 }

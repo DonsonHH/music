@@ -496,7 +496,13 @@ function connectionStatus(data){
   if(!data)return '待检查';
   if(!data.bound)return '未连接';
   if(data.expired)return '授权已失效';
-  if(data.playback==='unconfirmed')return '测试曲未能取流，若多首失败请重新扫码';
+  if(data.reason==='timeout')return '测试曲连接超时，请稍后重试';
+  if(data.reason==='limited')return '平台正在限流，请稍后重试';
+  if(data.reason==='missing')return '测试曲暂不可用，请试播其他歌曲';
+  if(data.reason==='denied')return '测试曲未获播放权限';
+  if(data.reason==='upstream')return '平台暂时无法响应，请稍后重试';
+  if(data.warning&&data.playback==='available')return '测试曲可播 · 会员或音质信息待确认';
+  if(data.playback==='unconfirmed')return '测试曲未能播放，尚无法确认授权状态';
   if(data.playback==='preview')return '测试曲仅返回试听';
   if(data.playback==='unknown')return '已保存 · 暂时无法检测播放';
   if(data.warning)return '需要复核';
@@ -646,7 +652,14 @@ async function startQR(source){
     $('qrFrame').replaceChildren(img);$('qrText').textContent='请用'+scanWith+'扫描二维码';
     item.deadline=setTimeout(()=>finish('二维码已过期'),data.remaining);
     item.timer=setTimeout(poll,2100);
-  }catch(e){finish(e.message)}
+  }catch(e){
+    if(!valid())return;
+    const note=e.message+(e.ref?' · '+e.ref:'');
+    if(e.status===429&&e.backoff){
+      $('qrFrame').hidden=true;$('qrText').textContent=note;
+      item.timer=setTimeout(()=>finish(note),3000);
+    }else finish(note);
+  }
 }
 const unlinkChecks=new WeakMap();
 function dismissStaleDisconnect(){
