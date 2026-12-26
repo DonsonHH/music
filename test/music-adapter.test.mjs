@@ -93,6 +93,25 @@ test('slow private QQ can yield to a verified full alternative before its deadli
   await assert.rejects(locked.stream(track,null,signal));
   assert.deepEqual(log.filter(r=>r[0]==='locked'),[['locked','download']]);
 });
+test('a mismatched first range or an erroneous 416 cannot win against playable audio',async t=>{
+ for(const range of ['bytes 11-14/2000','bytes 0-1/2000','bytes 0-4/2000',null,'qq416','bytes 0-3/2000']){
+   const ready=Promise.withResolvers();
+   const client=await resolver(t,async(p,res,path)=>{
+     if(path==='search')return res.end(song('kuwo'));
+     const main=p.get('source')==='qq';
+     if(main)await ready.promise;else ready.resolve();
+     if(range==='qq416'&&main)return res.writeHead(416,{'content-range':'bytes */2000'}).end();
+     if(main||range==='qq416')await new Promise(done=>setTimeout(done,45));
+     if(res.destroyed)return;
+     const span=main||range==='qq416'?'bytes 0-3/2000':range;
+     res.writeHead(206,{'content-type':'audio/mpeg','content-length':'4',...(span?{'content-range':span}:{})}).end(main?'main':'alt1');
+   },{retryTransient:true,firstByteMs:1200,alternateDelayMs:30});
+   const result=await client.stream(track,'bytes=0-3',AbortSignal.timeout(2000));
+   const main=range!=='qq416'&&range!=='bytes 0-3/2000';
+   assert.equal(result.status,206);assert.equal(await result.text(),main?'main':'alt1',range);
+   assert.equal(client.active(track).source,main?'qq':'kuwo');
+ }
+});
 test('a delayed QQ winner keeps its own stream, and pending alternate lookups stop on user cancellation',async t=>{
   for(const mode of ['no match','slow spare','user cancel','preferred']){
     const seen=[],spare=Promise.withResolvers(),release=Promise.withResolvers(),cancelled=Promise.withResolvers();

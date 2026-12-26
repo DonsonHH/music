@@ -11,8 +11,6 @@ function syncNext(id){
   const inQueue=new Set(queue);
   playNext=playNext.filter(key=>key!==id&&inQueue.has(key)&&get(key));
 }
-const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
-const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
 const totalTime=tracks=>{
   if(!tracks.length||tracks.some(t=>!t.duration))return '';
   const seconds=tracks.reduce((n,t)=>n+t.duration,0);

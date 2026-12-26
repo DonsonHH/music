@@ -127,7 +127,12 @@ async function request(path,data,raw,signal){
   const opening=path==='library'&&data===undefined&&window.dmOpening;
   if(opening)delete window.dmOpening;
   let r;
-  const problem=(kind,message)=>Object.assign(Error(message),{kind,status:r?.status||0,backoff:!!r?.headers.has('retry-after')});
+  function problem(kind,message){
+    const after=r?.headers.get('retry-after');
+    const wait=after&&(/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now());
+    return Object.assign(Error(message),{kind,status:r?.status||0,backoff:after!=null,
+      retryMs:Number.isFinite(wait)?Math.min(180000,Math.max(0,wait)):0});
+  }
   try{r=(opening&&await opening)||await fetch('/api/'+path,opts)}
   catch(err){
     if(signal?.aborted||err.name==='AbortError')throw err;
@@ -149,7 +154,7 @@ async function request(path,data,raw,signal){
   }
   if(!r.ok){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
-    throw Object.assign(Error(json?.error||'连接失败'),{status:r.status,ref:hasRef?ref:'',backoff:r.headers.has('retry-after')});
+    throw Object.assign(problem(undefined,json?.error||'连接失败'),{ref:hasRef?ref:''});
   }
   return json;
 }

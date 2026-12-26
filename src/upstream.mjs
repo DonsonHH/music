@@ -167,20 +167,20 @@ function metadata(t){
 // stream is a sample. Only read positive evidence in the initial media block.
 // A byte count alone says nothing about duration for a variable bitrate stream.
 const mediaFacts=new WeakMap();
-function continuesFile(range,response,prior){
+function matchesRange(range,response,prior){
   const type=(response.headers.get('content-type')||'').split(';')[0].toLowerCase();
   const bytes=response.headers.get('content-length');
-  if(prior.type&&prior.type!==type)return false;
+  if(prior?.type&&prior.type!==type)return false;
   if(response.status===200)return (!range||/^bytes=0+-/.test(range))&&
-    (!prior.data.bytes||Number(bytes)===prior.data.bytes);
+    (!prior?.data.bytes||Number(bytes)===prior.data.bytes);
   const span=response.headers.get('content-range')?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
   if(response.status!==206||!span)return false;
   const [first,last]=(range||'bytes=0-').slice(6).split('-'),total=Number(span[3]);
   const start=first?Number(first):Math.max(0,total-Number(last));
-  return Number(span[1])===start&&Number(span[2])>=start&&Number(span[2])<total&&
+  return Number.isSafeInteger(total)&&Number(span[1])===start&&Number(span[2])>=start&&Number(span[2])<total&&
     (!first||!last||Number(span[2])<=Number(last))&&
     (bytes===null||Number(bytes)===Number(span[2])-start+1)&&
-    (!prior.data.bytes||prior.data.bytes===total);
+    (!prior?.data.bytes||prior.data.bytes===total);
 }
 function measuredDuration(headers,bytes){
   const seconds=Number(headers.get('content-duration')||headers.get('x-content-duration'));
@@ -513,6 +513,9 @@ export class MusicDL {
     const current=this.active(t);
     const prior=this.observed.get(t.id);
     if(continuation&&(!prior||prior.expires<=Date.now()||prior.source!==current.source))throw Error('restart required');
+    const canRace=this.options.retryTransient&&current.source==='qq'&&current===t&&!retry&&!continuation&&
+      this.options.fallback!==false&&this.options.priority!=='qq'&&!this.observed.has(t.id)&&
+      (!range||/^bytes=0+-/.test(range))&&!!matchQuery(t);
     const attempt=async(candidate,attemptSignal=signal)=>{
       const firstByte=new AbortController();
       const limit=this.options.firstByteMs??(this.options.fallback===false?12500:
@@ -544,12 +547,17 @@ export class MusicDL {
         if(trace&&candidate===current&&!response.ok)trace.upstream=response.status;
         if(response.status===416){
           const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
+          // A byte-zero request in a race cannot be satisfied by a 416.
+          // A real out-of-bounds seek or a locked source still returns it.
+          if(canRace){await response.body?.cancel();return}
           if(continuation&&total&&prior.data.bytes&&Number(total[1])!==prior.data.bytes){
             await response.body?.cancel();return;
           }
           return response;
         }
-        if(continuation&&!continuesFile(range,response,prior)){await response.body?.cancel();return}
+        if((continuation||canRace)&&!matchesRange(range,response,continuation?prior:null)){
+          await response.body?.cancel();return;
+        }
         if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
           &&response.headers.get('content-length')!=='0'){
           const started=await startedAudio(response,candidate);
@@ -564,9 +572,6 @@ export class MusicDL {
         attemptSignal.throwIfAborted();
       }finally{clearTimeout(timer)}
     };
-    const canRace=this.options.retryTransient&&current.source==='qq'&&current===t&&!retry&&!continuation&&
-      this.options.fallback!==false&&this.options.priority!=='qq'&&!this.observed.has(t.id)&&
-      (!range||/^bytes=0+-/.test(range))&&!!matchQuery(t);
     if(canRace){
       // Only a slow first play may overlap one backup. A failed backup
       // cannot cancel a working original. Never race a seek or a manual lock.

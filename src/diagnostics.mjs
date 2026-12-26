@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {lstatSync,readFileSync,openSync,writeFileSync,closeSync,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {sourceNames} from './music-rules.mjs';
 
@@ -53,7 +53,8 @@ export function diagnostics(write,folder){
     const staging=file+'.'+reference()+'.tmp';
     let created=false;
     try{
-      writeFileSync(staging,JSON.stringify(history),{flag:'wx',mode:0o600});created=true;
+      const fd=openSync(staging,'wx',0o600);created=true;
+      try{writeFileSync(fd,JSON.stringify(history))}finally{closeSync(fd)}
       renameSync(staging,file);dirty=false;
     }catch{
       if(created)try{unlinkSync(staging)}catch{}

@@ -604,6 +604,7 @@ async function startQR(source){
   popup(loginNames[source],`<div class="qrBody"><div id="qrFrame"><span class="spin"></span></div><p id="qrText" role="status">正在获取二维码…</p><button data-do="qr:${source}" id="qrAgain" class="pill" hidden>刷新二维码</button></div>`);
   const item=qrState={source};
   const valid=()=>qrState===item&&modal.open&&owner&&!leaving;
+  const withRef=(e,text=e.message)=>text+(e.ref?' · '+e.ref:'');
   const finish=message=>{
     if(!valid())return;
     $('qrFrame').replaceChildren();$('qrFrame').hidden=true;$('qrText').textContent=message;$('qrAgain').hidden=false;
@@ -633,11 +634,16 @@ async function startQR(source){
     }catch(e){
       if(!valid())return;
       if(e.status===404||e.status===502){
-        finish(e.message);refreshAccounts(false);return;
+        finish(withRef(e));refreshAccounts(false);return;
+      }
+      if(e.status===429&&e.backoff){
+        $('qrText').textContent=withRef(e);
+        item.timer=setTimeout(poll,Math.max(2400,e.retryMs||3000));
+        return;
       }
       item.errors=(item.errors||0)+1;
-      if(item.errors>=3)return finish('无法确认授权，请刷新二维码');
-      $('qrText').textContent='正在重新检查授权…';
+      if(item.errors>=3)return finish(withRef(e,'无法确认授权，请刷新二维码'));
+      $('qrText').textContent=withRef(e,'正在重新检查授权…');
     }
     if(valid())item.timer=setTimeout(poll,2400);
   };
@@ -654,10 +660,10 @@ async function startQR(source){
     item.timer=setTimeout(poll,2100);
   }catch(e){
     if(!valid())return;
-    const note=e.message+(e.ref?' · '+e.ref:'');
+    const note=withRef(e);
     if(e.status===429&&e.backoff){
       $('qrFrame').hidden=true;$('qrText').textContent=note;
-      item.timer=setTimeout(()=>finish(note),3000);
+      item.timer=setTimeout(()=>finish(note),e.retryMs||3000);
     }else finish(note);
   }
 }

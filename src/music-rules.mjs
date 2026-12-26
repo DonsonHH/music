@@ -4,6 +4,8 @@ export const sourceNames=Object.freeze({netease:'网易云音乐',qq:'QQ 音乐'
   migu:'咪咕音乐',soda:'汽水音乐',apple:'Apple Music',spotify:'Spotify',bilibili:'哔哩哔哩',
   jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'});
 const sourceIds=Object.keys(sourceNames);
+export const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+export const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
 export const musicSupport=Object.freeze({
   song:sourceIds,playlist:sourceIds,album:sourceIds.filter(p=>!['bilibili','fivesing'].includes(p)),
   categories:['netease','qq','kugou','kuwo','migu','qianqian','joox','soda','apple','spotify'],

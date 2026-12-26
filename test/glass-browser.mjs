@@ -150,6 +150,25 @@ async function review(width,height,storageState,extra=false){
       await page.getByText('请稍后刷新二维码 · abcdef123456',{exact:true}).waitFor();
       assert(await page.locator('#qrAgain').isHidden(),'respect the resolver retry delay on JSON errors');
       await page.locator('#qrAgain').waitFor({timeout:5000});assert.equal(starts,1);
+      const polls=[];
+      const simulatePoll=async route=>{
+        const {action}=route.request().postDataJSON();
+        if(action==='start')return route.fulfill({json:{id:'demo',remaining:25000,
+          image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9pWoYAAAAASUVORK5CYII='}});
+        if(action==='poll'){
+          polls.push(Date.now());
+          if(polls.length===1)return route.fulfill({status:429,headers:{'Retry-After':'3','X-Music-Ref':'aaaaaaaaaaaa'},json:{error:'请稍后重试'}});
+          return route.fulfill({status:502,headers:{'X-Music-Ref':'bbbbbbbbbbbb'},json:{error:'暂时无法确认授权'}});
+        }
+        return route.fulfill({json:action==='cancel'?{}:{platforms:{qq:{bound:true,revision:'first'}},checked:false}});
+      };
+      await page.route('**/api/platform',simulatePoll);
+      await click('#qrAgain');
+      await page.locator('#qrAgain').waitFor({timeout:11000});
+      assert.equal(polls.length,2);assert(polls[1]-polls[0]>=2950,'QR polling respects the busy response');
+      assert.match(await page.locator('#qrText').innerText(),/bbbbbbbbbbbb/,'show the diagnostic number for failed confirmation');
+      await page.locator('[data-do=refreshAccounts]:not([aria-busy])').waitFor();
+      await page.unroute('**/api/platform',simulatePoll);
       await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
       const unlink=page.getByRole('button',{name:'断开 QQ 音乐'});
       await unlink.click();
@@ -503,6 +522,26 @@ async function review(width,height,storageState,extra=false){
       assert(await page.locator('[data-discovery-filter=clean]').isDisabled(),'filters cannot silently replace a batch');
       await click('[data-do="browse:select"]');assert(await page.locator('[data-discovery-filter=clean]').isEnabled());
       await page.unroute('**/api/explore?*',large);await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+      const loaded=Promise.withResolvers(),finish=Promise.withResolvers();
+      const delayed=async route=>{
+        const p=new URL(route.request().url()).searchParams;
+        if(p.get('op')!=='detail')return route.fallback();
+        const data=explore(p),next=p.get('page')==='2';
+        if(next){loaded.resolve();await finish.promise}
+        data.tracks=tracks.slice(next?11:0,next?22:11);data.more=!next;
+        await route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',delayed);
+      await click('#browseHome .browseCompact button:nth-child(2)');await page.locator('.browseRows .track').first().waitFor();
+      await click('[data-do="browse:select"]');
+      const first=page.locator('[data-track-select]').first();
+      await more.press('Enter');await loaded.promise;
+      try{await first.focus();await first.press('Space')}finally{finish.resolve()}
+      await page.locator('[data-track-select]').nth(11).waitFor();
+      assert(await first.isChecked());
+      assert(await first.evaluate(node=>node===document.activeElement),'do not steal focus after a later selection');
+      await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',delayed);
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
     if(run('scope')&&!shotsOnly){
       step='partial collection';
@@ -617,20 +656,29 @@ async function review(width,height,storageState,extra=false){
 }
 async function manage(){
   for(const width of [1360,390]){
-    const requests=[];
+    const requests=[],flags=[];
+    const started=Promise.withResolvers(),release=Promise.withResolvers();
     const desk=await openDesk(async data=>{
-      requests.push(data.action);
+      requests.push(data.action);flags.push(!!data.diagnostics);
+      if(requests.length===2){started.resolve();await release.promise}
       return {ok:true,policy:{registrationOpen:false,downloadsEnabled:true},
         users:['北岸','云层','晚风'].map((name,i)=>({name,id:'fixture-'+i,role:i?'member':'owner',email:'music'+i+'@example.org',lastLoginAt:0,sessions:i,disabled:i===2})),
-        diagnostics:[{ref:'000000000003',kind:'unavailable',op:'download',source:'qq',ms:880,stage:'resolver',time:1798000000000},
+        diagnostics:data.diagnostics?[{ref:'000000000003',kind:'unavailable',op:'download',source:'qq',ms:880,stage:'resolver',time:1798000000000},
           {ref:'000000000001',kind:'partial',op:'mine',source:'qq',ms:740,stage:'resolver',time:1798000000000},
-          {ref:'000000000002',kind:'recovered',op:'search',source:'netease',ms:330,stage:'site',time:1798000000000}]};
+          {ref:'000000000002',kind:'recovered',op:'search',source:'netease',ms:330,stage:'site',time:1798000000000}]:undefined};
     });
     const page=await browser.newPage({viewport:{width,height:width<500?844:920},colorScheme:'dark',hasTouch:width<500});
     const shot=async label=>{if(output)await page.screenshot({path:join(output,engine+'-'+width+'-admin-'+label+'.png')})};
     try{
       await page.goto(desk.url,{waitUntil:'commit'});await page.waitForSelector('#rows tr');
-      await page.click('#diagnostics summary');await page.waitForSelector('#events tr');
+      await page.click('#refresh');await started.promise;
+      try{
+        await page.click('#diagnostics summary');
+        await page.waitForFunction(()=>document.querySelector('#diagnostics').open);
+        await page.waitForTimeout(100);
+      }finally{release.resolve()}
+      await page.waitForSelector('#events tr',{timeout:6000});
+      assert.deepEqual(flags,[false,false,true],'opening diagnostics while refreshing should trigger one follow-up');
       const refresh=page.locator('#refreshEvents');
       await refresh.press('Enter');
       await page.waitForFunction(()=>document.querySelector('#connection').dataset.state==='ready');

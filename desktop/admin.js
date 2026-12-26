@@ -55,6 +55,7 @@ async function submit(data){
   notice.hidden=true;$('connection').textContent=data.action==='overview'?'连接中…':'正在保存…';
   $('connection').dataset.state='pending';
   const reading=data.action==='overview';
+  let followUp=false;
   $('desk').inert=!reading;
   for(const el of document.querySelectorAll('button,.switches input')){
     if(reading&&el===document.activeElement&&el.matches('#refresh,#refreshEvents')){
@@ -75,6 +76,9 @@ async function submit(data){
       state=null;draw();document.body.innerHTML='<main><h1>管理中心已退出</h1><p>可以关闭这个标签页。</p></main>';return;
     }
     if(data.action!=='overview'&&state?.diagnostics)result.diagnostics=state.diagnostics;
+    // The panel may have opened after this overview had already left.
+    // Never replay a mutation or loop if a diagnostic response fails.
+    followUp=reading&&!data.diagnostics&&$('diagnostics').open;
     state=result;draw();$('modal').close();$('fields').replaceChildren();
     $('connection').textContent=data.action==='overview'?'已连接':'已更新';
     $('connection').dataset.state='ready';
@@ -89,6 +93,7 @@ async function submit(data){
     for(const el of document.querySelectorAll('button,.switches input')){
       el.disabled=false;el.removeAttribute('aria-disabled');el.removeAttribute('aria-busy');
     }
+    if(followUp&&$('diagnostics')?.open)submit({action:'overview'});
   }
 }
 function ask(title,body,action,confirm='确认'){

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {once} from 'node:events';
 import {buildServer} from '../server.mjs';
+import {platformAccess} from '../src/platforms.mjs';
 
 async function listen(t,app){
  app.listen(0,'127.0.0.1');await once(app,'listening');
@@ -32,7 +33,9 @@ async function fixture(t,opts={}){
     if(opts.refuseDisconnect&&update.netease==='')return res.end('{"status":"ignored"}');
     Object.assign(cookies,update);return res.end('{"status":"ok"}');
    }
-   return res.end(JSON.stringify(cookies));
+   const snapshot=JSON.stringify(cookies);
+   await opts.beforeBindings?.();
+   return res.end(snapshot);
   }
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired',qq:opts.warning},private:'hidden'}));
@@ -218,6 +221,22 @@ test('diagnostic history is bounded across time windows, a full journal cannot a
  const {ref}=events.report({},data);
  const rows=events.read();assert.equal(rows.length,120);assert.equal(rows[0].ref,ref);
  rows[0].kind='mutated';assert.equal(events.read()[0].kind,'network');
+});
+test('an expired QR poll deadline is attributed to the resolver without overwriting the old connection',async()=>{
+ const signal=new AbortController().signal;
+ const paths=[];
+ const client={request:async(path,params,_,headers,ms,body)=>{
+   paths.push([path,!!body]);
+   if(path==='cookies')return Response.json({qq:'old'});
+   if(body)return Response.json({key:'fixture',image_url:'data:image/png;base64,YQ=='});
+   throw new DOMException('deadline exceeded','TimeoutError');
+ }};
+ const access=platformAccess({get:()=>client});
+ const trace={},call=data=>access.handle({source:'qq',...data},'sid',signal,()=>true,trace);
+ const {id}=await call({action:'start'});
+ await assert.rejects(call({action:'poll',id}),e=>e.status===502&&/超时/.test(e.message));
+ assert.equal(trace.kind,'timeout');
+ assert.deepEqual(paths,[['qr_login/qq',true],['cookies',false],['qr_login/qq',false],['cookies',false]]);
 });
 test('a superseded QQ scan cannot replace a new in-flight sign-in or masquerade as a lost connection',async t=>{
  const started=Promise.withResolvers(),finish=Promise.withResolvers();
@@ -445,6 +464,27 @@ test('a retry suggestion from a QQ membership or quality lookup is not an expire
  }
  opts.warning='该账号授权已过期，请重新登录';
  assert((await probe()).expired);
+});
+for(const action of ['bindings','download'])test('a late '+action+' read cannot replace the current revision or clear a confirmed QQ expiry',async t=>{
+ const opts={warning:'QQ 音乐授权过期',inspect:async()=>({valid:false,reason:'resolution_failed'})};
+ const {req,login,cookies}=await fixture(t,opts);cookies.qq='old';
+ const a=await login(),b=await login();
+ const read=(action,sid=b)=>req('platform',sid,{action,source:'qq'});
+ const previous=(await (await read('bindings')).json()).platforms.qq;
+ const {id}=await (await read('start')).json();
+ const started=Promise.withResolvers(),release=Promise.withResolvers();
+ opts.beforeBindings=()=>{delete opts.beforeBindings;started.resolve();return release.promise};
+ const stale=action==='download'?req('download',a,{ids:['s-private']}):read('bindings',a);
+ await Promise.race([started.promise,stale.then(()=>assert.fail('request ended before the binding check'))]);
+ try{
+   const poll=await req('platform',b,{action:'poll',source:'qq',id});
+   assert.equal((await poll.json()).status,'success');
+   const fresh=(await (await read('status')).json()).platforms.qq;
+   assert.notEqual(fresh.revision,previous.revision);assert(fresh.expired);
+   release.resolve();assert.equal((await stale).status,409);
+   const after=(await (await read('bindings')).json()).platforms.qq;
+   assert(after.expired);assert.equal(after.revision,fresh.revision);
+ }finally{release.resolve()}
 });
 test('concurrent QQ checks share the current diagnosis, logs count real probes separately from repeats',async t=>{
  const started=Promise.withResolvers(),finish=Promise.withResolvers();

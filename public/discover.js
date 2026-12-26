@@ -516,11 +516,13 @@ const discovery=(()=>{
     if(!onHome&&!e){
       visible=[];$('content').innerHTML=`<div class="browseEmpty"><span>内容已更新</span><button class="pill" data-view="home">返回首页</button></div>`;return true;
     }
-    if($('content').dataset.browseView!==view&&document.activeElement!==$('query'))$('query').value=e?.params.op==='search'?e.params.q:'';
+    const sameView=$('content').dataset.browseView===view;
+    if(!sameView&&document.activeElement!==$('query'))$('query').value=e?.params.op==='search'?e.params.q:'';
     $('content').dataset.browseView=view;
     syncSearch();
     cards=[];
     const focused=document.activeElement;
+    const track=sameView&&focused?.closest('.browseRows .track')?.dataset.track;
     const platform=focused?.matches('[data-browse-source]')?focused:null;
     const tabs=$('content').querySelector('.browseTabs');
     $('content').innerHTML=`<div class="discovery" ${onHome?'id="browseHome"':''}>${onHome?homePage():page(e)}</div>`;
@@ -538,6 +540,13 @@ const discovery=(()=>{
     }
     if(e)selectRows(e);
     setToolStop();
+    if(track&&document.activeElement===document.body){
+      // A slow page may arrive after the user has moved back to a song.
+      const row=$('content').querySelector('.browseRows [data-track="'+CSS.escape(track)+'"]');
+      const action=focused.dataset.do;
+      const target=action&&row?.querySelector('[data-do="'+CSS.escape(action)+'"]');
+      (target||row?.querySelector(e?.selecting?'[data-track-select]':'.rowPlay'))?.focus({preventScroll:true});
+    }
     if(e?.selecting||e?.batch)for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],[data-discovery-filter],.browseFilter'))b.disabled=true;
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
       const field=$('withinCollection');

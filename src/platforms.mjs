@@ -73,9 +73,13 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     return JSON.parse(await smallText(resp,650000));
   }
   const credentials=signal=>api('cookies',signal);
-  let recentQQ,checkRevision=0;
+  let recentQQ,checkRevision=0,bindingGeneration=0;
   function resetCheck(){recentQQ=null;checkRevision++}
-  function invalidate(){resetCheck();ownerPool.reset();onBindingChange()}
+  function requireCurrent(signal,version){
+    signal.throwIfAborted();
+    if(version!==checkRevision)error(409,'平台检查已更新');
+  }
+  function invalidate(){bindingGeneration++;resetCheck();ownerPool.reset();onBindingChange()}
   // The resolver caches its list of QQ tiers for the life of a binding.
   // Recheck the same public reference on demand, separate from stream startup.
   // Neither the resolved URL nor raw platform diagnostics belong in the API.
@@ -107,7 +111,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   async function diagnoseQQ(signal,trace){
     const current=checkRevision;
     const before=(await credentials(signal)).qq;
-    if(checkRevision!==current)error(409,'平台检查已更新');
+    requireCurrent(signal,current);
     if(!before?.trim())return {bound:false};
     const token=revision('qq',before);
     if(revisions.get('qq').expired)return {bound:true,expired:true,revision:token};
@@ -115,7 +119,10 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       trace.cached=true;return recentQQ.info;
     }
     const result=await checkQQ(signal);
-    if((await credentials(signal)).qq!==before||checkRevision!==current||revisions.get('qq')?.id!==token||busy.has('qq'))
+    requireCurrent(signal,current);
+    const after=(await credentials(signal)).qq;
+    requireCurrent(signal,current);
+    if(after!==before||revisions.get('qq')?.id!==token||busy.has('qq'))
       error(409,'平台连接已变化');
     const info={bound:true,revision:token,...result};
     recentQQ={info,until:Date.now()+90000};
@@ -125,17 +132,19 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     if(probe)resetCheck();
     const current=checkRevision;
     let bindings=await credentials(signal);
+    requireCurrent(signal,current);
     let settings,qq;
     if(probe){
       [settings,qq]=await Promise.all([
         api('settings',signal,{ms:26000}).catch(()=>{signal.throwIfAborted()}),
         bindings.qq?.trim()?checkQQ(signal):undefined
       ]);
+      requireCurrent(signal,current);
       const latest=await credentials(signal);
+      requireCurrent(signal,current);
       if(providers.some(name=>latest[name]!==bindings[name]))settings=qq=null;
       bindings=latest;
     }
-    if(probe&&checkRevision!==current)settings=qq=null;
     const platforms={};
     for(const name of providers){
       const bound=!!bindings[name]?.trim();
@@ -311,12 +320,26 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
         try{await restore(name,before)}
         catch{error(502,'未能确认原授权状态，请重新检查平台连接')}
         if(e.status===404)throw e;
+        if(['TimeoutError','AbortError'].includes(e.name)||e.cause?.name==='TimeoutError'){
+          trace.kind='timeout';
+          error(502,'等待扫码确认超时，请刷新二维码');
+        }
         error(502,'授权结果未确认，请刷新二维码');
       }
     }finally{busy.delete(name)}
   }
   async function boundSources(signal){
-    const values=await credentials(signal);
+    // A rebind can abort the upstream read while a ticket is being prepared.
+    // Never apply an older snapshot, even if the transport ignored the abort.
+    const generation=bindingGeneration;
+    let values;
+    try{values=await credentials(signal)}
+    catch(e){
+      if(generation!==bindingGeneration)error(409,'平台连接已变化，请重试');
+      throw e;
+    }
+    if(generation!==bindingGeneration)error(409,'平台连接已变化，请重试');
+    signal.throwIfAborted();
     const authorized=new Map();
     for(const p of providers){
       if(!values[p]?.trim()||busy.has(p))continue;
