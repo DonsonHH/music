@@ -234,7 +234,7 @@ $('allow').onchange=()=>{
 function field(label,name,attributes){
   const id='new-'+name;
   return `<div class="field"><label for="${id}">${label}</label>
-    <div class="entry" data-glass="hybrid" data-glass-passive><input id="${id}" name="${name}" required ${attributes}></div>
+    <div class="entry" data-glass="hybrid" data-glass-passive><input id="${id}" name="${name}" ${attributes}></div>
     <small id="${id}-issue" class="issue" hidden></small></div>`;
 }
 $('form').addEventListener('invalid',e=>{
@@ -249,9 +249,9 @@ $('form').addEventListener('invalid',e=>{
   $('fields').querySelector('[aria-invalid=true]')?.focus();
 },true);
 $('add').onclick=()=>ask('创建账号',
-  field('邮箱','email','type="email" autocomplete="off" maxlength="254"')+
-  field('昵称','name','maxlength="32"')+
-  field('初始密码','password','type="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 个字符"'),
+  field('邮箱','email','required type="email" autocomplete="off" maxlength="254"')+
+  field('昵称','name','maxlength="32" placeholder="选填"')+
+  field('初始密码','password','required type="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 个字符"'),
   {action:'create'},'创建账号',$('add'));
 $('rows').onclick=e=>{
   const b=e.target.closest('button');

@@ -234,13 +234,16 @@ async function audit(width){
     assert(await focused(actions.last()),'a committed command returns focus to the matching current row');
     await click(by('add'));await email.fill('blue@example.org');
     const name=modal.getByRole('textbox',{name:'昵称'}),secret=modal.locator('[name=password]');
-    await name.fill('晴空');await secret.fill(randomUUID());
+    const nickname=phone?'':'晴空';
+    await name.fill(nickname);await secret.fill(randomUUID());
+    assert(await name.evaluate(el=>!el.required&&el.checkValidity()),'a blank nickname falls back to the email prefix');
+    assert(await email.evaluate(el=>el.required)&&await secret.evaluate(el=>el.required));
     await by('confirm').press('Enter');await writing.promise;
     try{
       for(const input of [email,name,secret])assert(!await input.isEditable(),'cannot change the submitted values during a save');
     }finally{deny.resolve()}
     await by('error').filter({hasText:'模拟账号已存在'}).waitFor();
-    assert(await name.isEditable());assert.equal(await name.inputValue(),'晴空');
+    assert(await name.isEditable());assert.equal(await name.inputValue(),nickname);
     await click(by('cancel'));await modal.waitFor({state:'hidden'});
     assert.equal(await secret.count(),0,'closing a form discards its sensitive fields');
     if(engine==='chromium'){
