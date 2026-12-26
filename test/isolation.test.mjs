@@ -61,6 +61,7 @@ async function fixture(t,opts={}){
   if(path==='lyric')return res.end('[00:00]'+scope+'-'+params.get('source'));
   if(path==='cover_proxy')return res.writeHead(200,{'content-type':'image/jpeg'}).end(scope);
   if(path==='download'){
+   if(opts.qqDown&&params.get('source')==='qq')return res.writeHead(404).end();
    if(opts.resume&&req.headers.range==='bytes=10-'){
     const total=opts.mismatched?4000:3000;
     return res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 10-13/'+total,'content-length':4}).end('next');
@@ -84,6 +85,115 @@ async function fixture(t,opts={}){
  const login=async()=> (await req('login','',{username:'listener',password:pw})).headers.get('set-cookie').split(';')[0];
  return {req,calls,login,cookies,folder,guest,base,app};
 }
+test('the private quality picker only offers verified renditions for this recording, never a preview or a downgraded tier',async t=>{
+ const {req,login,calls}=await fixture(t,{inspect:async p=>{
+   assert.equal(p.get('id'),'original');
+   assert.equal(p.get('source'),'qq');
+   const standard=p.get('quality')==='standard';
+   return {valid:true,preview_only:false,bitrate:standard?'128 kbps':'320 kbps',
+     url:'https://example.invalid/'+(standard?'M500':'M800')+'fixture.mp3?private=hidden'};
+ }});
+ const sid=await login();
+ const url='quality/s-private?scope=owner&profile=owner&quality=high&take=demo';
+ assert.equal((await req('quality/s-test')).status,401);
+ assert.equal((await req('quality/s-private?scope=guest',sid)).status,403);
+ assert.equal((await req(url.replace('s-private','s-absent'),sid)).status,404);
+ assert.equal((await req(url.replace('profile=owner','profile=other'),sid)).status,404);
+ assert.equal(calls.length,0,'untrusted requests cannot trigger a platform check');
+ const res=await req(url,sid);
+ assert.equal(res.status,200);assert.match(res.headers.get('cache-control'),/no-store/);
+ const rated=await res.json();
+ assert.deepEqual(rated,{source:'qq',tiers:['standard','high'],state:'ready'});
+ assert(calls.length>0&&calls.length<=7&&calls.every(c=>c.path==='inspect'&&c.scope==='owner'));
+ const count=calls.length;
+ assert.deepEqual(await (await req(url,sid)).json(),rated);
+ assert.equal(calls.length,count,'short-lived results can be reused within one account');
+ assert.deepEqual(await (await req('quality/morning',sid)).json(),{source:'studio',tiers:[],state:'original'});
+ assert.equal(calls.length,count,'local samples do not call the resolver');
+});
+test('verified QQ extended tiers use their actual filenames, never a guessed Hi-Res alias',async t=>{
+ const files={standard:'M500track.mp3',high:'M800track.mp3',lossless:'F000track.flac',ultra:'O801track.ogg',
+   master:'F000track.flac'};
+ const {req,login,calls}=await fixture(t,{inspect:async p=>{
+   const filename=files[p.get('quality')];
+   return filename?{valid:true,preview_only:false,url:'https://example.invalid/'+filename+'?do-not-return=1'}:{valid:false};
+ }});
+ const sid=await login();
+ const pick=await (await req('quality/s-private?scope=owner',sid)).json();
+ assert.deepEqual(pick,{source:'qq',state:'ready',tiers:['standard','high','ultra','lossless']});
+ assert.equal(calls.some(c=>c.quality==='hires'),false);
+ assert.equal((await req('audio/s-private?scope=owner&quality=ultra',sid)).status,206);
+ assert.equal(calls.at(-1).quality,'ultra');
+});
+test('changing quality after automatic replacement stays on the audible version and never changes a locked source',async t=>{
+ const opts={qqDown:true,inspect:async p=>{
+   const high=p.get('quality')==='high';
+   return {valid:true,preview_only:false,bitrate:high?'320 kbps':'128 kbps',url:'https://example.invalid/demo.mp3'};
+ }};
+ const {req,login,calls}=await fixture(t,opts),sid=await login();
+ const query='?scope=owner&quality=high&take=one';
+ assert.equal((await req('audio/s-private'+query,sid)).status,206);
+ opts.qqDown=false;
+ assert.equal((await (await req('active/s-private'+query,sid)).json()).source,'kuwo');
+ const result=await (await req('quality/s-private'+query,sid)).json();
+ assert.deepEqual(result,{source:'kuwo',state:'ready',tiers:['standard','high']});
+ assert(calls.filter(c=>c.path==='inspect').every(c=>c.id==='alt'));
+ const changed=query.replace('high','standard');
+ assert.equal((await req('audio/s-private'+changed,sid)).status,206);
+ assert.equal(calls.at(-1).id,'alt','keep the real provider through a quality change');
+ assert.equal((await (await req('active/s-private'+changed,sid)).json()).source,'kuwo');
+ assert.equal((await req('audio/s-private'+changed+'&fallback=0',sid)).status,206);
+ assert.equal(calls.at(-1).id,'original','a lock starts at the explicitly chosen provider');
+ assert.equal((await req('audio/s-private'+changed.replace('one','two'),sid)).status,206);
+ assert.equal(calls.at(-1).id,'original','a fresh play gets a fresh source choice');
+});
+test('the quality picker shares bounded work and never promotes ambiguous or preview-only files',async t=>{
+ const start=Promise.withResolvers(),release=Promise.withResolvers();let active=0,peak=0;
+ const {req,login,base,calls}=await fixture(t,{inspect:async p=>{
+   start.resolve();peak=Math.max(++active,peak);await release.promise;active--;
+   if(p.get('quality')==='standard')return {valid:true,preview_only:true,bitrate:'128 kbps'};
+   if(p.get('quality')==='high')return {valid:true,preview_only:false,bitrate:'-',url:'https://example.invalid/hidden'};
+   return {valid:false,reason:'resolution_failed'};
+ }});
+ const first=await login(),second=await login();
+ const ctl=new AbortController();
+ const abandoned=fetch(base+'/api/quality/s-private?take=one',{headers:{cookie:first},signal:ctl.signal}).catch(e=>e.name);
+ await start.promise;
+ const other=req('quality/s-private?take=two&quality=lossless',second);
+ await delay(60);ctl.abort();assert.equal(await abandoned,'AbortError');
+ release.resolve();
+ assert.deepEqual(await (await other).json(),{source:'qq',state:'preview',tiers:[]});
+ assert(peak<=2&&calls.filter(c=>c.path==='inspect').length<=4);
+});
+test('a replaced grant cancels its pending track inspection and cached checks cannot leak into the replacement',async t=>{
+ const started=Promise.withResolvers(),release=Promise.withResolvers();let replacement=false;
+ const {req,login,cookies,calls}=await fixture(t,{inspect:async()=>{
+   const old=!replacement;
+   if(old){started.resolve();await release.promise}
+   return {valid:true,preview_only:false,url:'https://example.invalid/'+(old?'F000old.flac':'M500new.mp3')};
+ }});
+ cookies.qq='old-cookie';const sid=await login();
+ const inspect=()=>req('quality/s-private?scope=owner',sid);
+ const previous=inspect();await started.promise;
+ const {id}=await (await req('platform',sid,{action:'start',source:'qq'})).json();
+ const result=await req('platform',sid,{action:'poll',source:'qq',id});
+ replacement=true;release.resolve();
+ assert.equal(result.status,200);assert.equal((await result.json()).status,'success');
+ assert.equal((await previous).status,409,'the superseded request is stale, not a resolver outage');
+ assert.deepEqual((await (await inspect()).json()).tiers,['standard']);
+ assert(calls.filter(c=>c.path==='inspect').length<=6);
+});
+test('unconfirmed quality inspections and limits have a private reference without resolver details',async t=>{
+ const {req,login,app,calls}=await fixture(t,{inspect:async()=>({valid:false,reason:'rate_limited',url:'hidden'})});
+ const sid=await login(),r=await req('quality/s-private',sid);
+ const ref=r.headers.get('x-music-ref');assert.match(ref||'',/^[a-f0-9]{12}$/);
+ assert.deepEqual(await r.json(),{state:'unknown',source:'qq',tiers:[]});
+ const rows=(await app.manage({action:'overview',diagnostics:true})).diagnostics;
+ const row=rows.find(v=>v.ref===ref);assert.equal(row.op,'quality');assert.equal(row.kind,'unknown');
+ assert.equal(row.reason,'limited');assert.equal(row.source,'qq');assert.equal(row.stage,'resolver');
+ assert.doesNotMatch(JSON.stringify(rows),/hidden|s-private|demo-token/);
+ assert(calls.length<=2,'do not continue the ladder after receiving a limit');
+});
 test('private diagnostics explain QQ failures and keep browser reports bounded, redacted and off the web',async t=>{
  const journal=[];
  const {req,login,cookies,app}=await fixture(t,{writeDiagnostic:line=>journal.push(line),

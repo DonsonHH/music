@@ -15,6 +15,31 @@ export async function serveMedia(req,res,kind,track,context){
   const take=personal&&params.get('take');
   if(take&&!file&&kind!=='cover'&&/^[a-zA-Z0-9_-]{1,40}$/.test(take))
     track={...track,originalId:track.id,id:track.id+'@'+take};
+  if(kind==='quality'){
+    if(file)return json(res,{source:track.source,tiers:[],state:'original'});
+    const active=dl.active(track);
+    if(active.preview||dl.details(track).preview)return json(res,{source:active.source,tiers:[],state:'preview'});
+    const trace=context.trace.info;
+    Object.assign(trace,{stage:'resolver',source:active.source});
+    const grant=()=>context.accounts.inspectionGrant(active.source);
+    const revision=grant();
+    if(revision===null){
+      trace.kind='unconfirmed';
+      return json(res,{source:active.source,state:'unknown',tiers:[]});
+    }
+    let levels;
+    try{levels=await pool.trackLevels(dl,active,signal,trace,params.has('refresh'),revision)}
+    catch(e){
+      if(signal.aborted||grant()!==revision){trace.kind='stale';fail(409,'平台连接已变化，请重试')}
+      throw e;
+    }
+    context.requireUser();
+    if(grant()!==revision)fail(409,'平台连接已变化，请重试');
+    const latest=dl.active(track);
+    if(latest.source!==active.source||latest.remoteId!==active.remoteId)fail(409,'播放音源已变化');
+    if(levels.state!=='ready')trace.kind=levels.state;
+    return json(res,levels);
+  }
   if(kind==='active'){
     if(!file)return json(res,dl.details(track));
     return json(res,{source:track.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});

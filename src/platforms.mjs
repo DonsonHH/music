@@ -348,5 +348,11 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     }
     return authorized;
   }
-  return {handle,forget,boundSources,isBusy:()=>busy.size>0||reads.size>0};
+  // A caller may scope a short-lived result to the known grant without
+  // exposing it or initiating an account-wide probe for a single song.
+  function inspectionGrant(source){
+    const grant=revisions.get(source);
+    return busy.has(source)||grant?.expired?null:grant?.id||'';
+  }
+  return {handle,forget,boundSources,inspectionGrant,isBusy:()=>busy.size>0||reads.size>0};
 }

@@ -38,6 +38,11 @@ async function fixture(t){
         return res.end(JSON.stringify(cookies));
       }
       if(path==='settings')return res.end(JSON.stringify({audioQualityWarnings:warnings[name]||{}}));
+      if(path==='inspect'){
+        const granted=!!cookies.qq,premium=granted&&p.get('quality')==='lossless';
+        return res.end(JSON.stringify({valid:true,preview_only:false,bitrate:premium?'982 kbps':'128 kbps',
+          url:'https://example.invalid/'+(premium?'F000private.flac':'M500free.mp3')+'?secret=hidden'}));
+      }
       if(path==='search'){
         if(p.get('type')==='playlist')return res.end(`<button data-source="qq" data-name="${name}" data-external-id="47" data-content-type="playlist" data-cover="https://y.gtimg.cn/album.jpg"></button>`);
         if(p.get('sources')==='netease'&&['Combined','One '+name].includes(p.get('q'))){
@@ -86,6 +91,27 @@ async function fixture(t){
   }};
 }
 const search='explore?op=search&source=qq&q=one';
+test('quality menus are independent for equal song IDs across profiles and forget a disconnected grant',async t=>{
+  const {request,pair,calls,warnings}=await fixture(t),[a,b]=await pair();
+  const id=(await (await request(search,a.sid)).json()).tracks[0].id;
+  assert.equal((await (await request(search,b.sid)).json()).tracks[0].id,id);
+  const read=async who=>(await request('quality/'+id+'?scope=owner',who.sid)).json();
+  assert.deepEqual((await read(a)).tiers,['standard','lossless']);
+  assert.deepEqual((await read(b)).tiers,['standard']);
+  assert.equal(calls.filter(c=>c.name==='owner'||c.name==='guest').length,0);
+  warnings.alpha={qq:'cookie expired'};
+  const verified=(await (await request('platform',a.sid,{action:'status'})).json()).platforms.qq;
+  assert(verified.expired);
+  const previous=calls.length;
+  assert.deepEqual(await read(a),{source:'qq',state:'unknown',tiers:[]},'do not reuse premium choices after explicit expiry');
+  assert.equal(previous,calls.length,'a known expired grant is not probed');
+  assert.deepEqual((await read(b)).tiers,['standard']);
+  const before=(await (await request('platform',a.sid,{action:'bindings'})).json()).platforms.qq;
+  assert.equal((await request('platform',a.sid,{action:'disconnect',source:'qq',revision:before.revision})).status,200);
+  assert.equal((await request('quality/'+id,a.sid)).status,404);
+  await request(search,a.sid);
+  assert.deepEqual((await read(a)).tiers,['standard']);
+});
 test('guest and administrator cannot reach management on the public server, registration defaults closed',async t=>{
   const {app,request,cookie}=await fixture(t);
   const guest=await (await request('library')).json();

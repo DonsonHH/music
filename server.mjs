@@ -266,14 +266,19 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         followPrivate();
         return await files.send(ticket[2],{library,sid,accounts},controller,res);
       }
-      const media=path.match(/^\/api\/(audio|lyrics|cover|active)\/([\w-]+)$/);
+      const media=path.match(/^\/api\/(audio|lyrics|cover|active|quality)\/([\w-]+)$/);
       if(!write&&media){
         const [,kind,id]=media;
+        if(kind==='quality'){
+          requireUser();
+          if(!personal)fail(403,'请使用个人曲库');
+          if(req.method!=='GET')fail(405,'请读取本曲音质');
+        }
         const t=lookup(id);
         if(!t||params.has('key'))fail(404,'曲目不存在');
         if(personal&&!t.file)followPrivate();
-        const trace=!t.file&&['audio','lyrics'].includes(kind)?events.begin(res,kind,t.source):null;
-        return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json,trace});
+        const trace=!t.file&&['audio','lyrics','quality'].includes(kind)?events.begin(res,kind,t.source):null;
+        return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json,trace,requireUser,accounts});
       }
       if(write&&path==='/api/upload')return json(res,await upload(req,params,profile,signal,sessionValid));
       if(write&&path==='/api/track'){
