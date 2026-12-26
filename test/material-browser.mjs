@@ -59,6 +59,14 @@ async function check(width,mode){
       await heights('header #search,header .ic,header .profile',48);
       await heights('main .heroActs button',48);
       await heights('#controls button',40);
+      if(width<=759){
+        const size=await page.evaluate(()=>{
+          const rect=s=>document.querySelector(s).getBoundingClientRect();
+          const q=rect('#tools .qualityBadge'),queue=rect('#tools [data-do=queue]');
+          return {gap:queue.left-q.right,title:rect('#now .open strong').width};
+        });
+        expect(size.gap>=7.9&&size.title>=42,'the mobile dock keeps the title and separates buttons '+JSON.stringify(size));
+      }
       await fits('home');
       await click('#account [data-do=preferences]');
       await page.locator('.prefTabs').waitFor();
