@@ -194,7 +194,7 @@ test('source choice follows the verified session and has disjoint media state',a
  assert.equal((await (await req('active/s-test?quality=standard')).json()).source,'kuwo');
  assert.equal((await (await req('active/s-test?quality=lossless',owner)).json()).source,'qq');
  assert.equal((await (await req('lyrics/s-test?quality=standard')).json()).lrc,'[00:00]public-kuwo');
- assert.equal((await (await req('lyrics/s-test?quality=lossless',owner)).json()).lrc,'[00:00]owner-qq');
+ assert.deepEqual(await (await req('lyrics/s-test?quality=lossless',owner)).json(),{lrc:'[00:00]owner-qq',source:'qq'});
  assert.equal(await (await req('cover/s-test')).text(),'public');
  assert.equal(await (await req('cover/s-test',owner)).text(),'owner');
  assert(calls.some(c=>c.scope==='public'&&c.quality==='standard'));

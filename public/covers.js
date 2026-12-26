@@ -45,11 +45,14 @@ const coverQueue=(()=>{
     primary.delete(img);
     delete img.dataset.coverAlternates;
     delete img.dataset.coverUrl;
-    if(img.closest('.browseArt,.browseFeature,.browseSleeve'))img.remove();
+    if(img.closest('.browseArt,.browseFeature,.browseSleeve')){
+      discovery.lostCover(img,key);img.remove();
+    }
     else img.src=artworkURL('/compact/radio.webp');
     return false;
   }
   function settle(key,item){
+    if(!item)discovery.lostCover(null,key);
     for(const img of waiting.get(key)?.images||[]){
       if(!img.isConnected)continue;
       if(item){
@@ -95,6 +98,7 @@ const coverQueue=(()=>{
       if(!images.size){waiting.delete(key);continue}
       const item=cache.get(key);
       if(reusable(key)){settle(key,item);continue}
+      if(discovery.recentlyMissing(key)){settle(key);continue}
       if(item)discard(key);
     }
     if(suspended||!waiting.size)return;

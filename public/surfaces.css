@@ -306,6 +306,13 @@ body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePic
 .browseFeature .eyebrow .platformMark{width:22px;height:22px}
 .browseFeature .eyebrow .platformBadge{filter:drop-shadow(0 2px 5px #04041230)}
 .sourceChip>svg:last-child{width:13px;height:13px}
+.sourceChip .chipIdentity{display:inline-flex;align-items:center;gap:2px}
+.sourceChip .privateTrack{margin:0}
+.sourceChip .privateTrack svg{display:block;width:12px;height:12px;margin:0}
+.sourceChip:has(.privateTrack){gap:4px;padding-inline:7px}
+.track:has(.sourceChip) .phoneSource{display:none}
+.browseRows.choosing .track .phoneSource{display:inline}
+.browseRows.choosing .track .phoneSource .platformBadge{margin-right:5px}
 @media(min-width:761px){
   main .track>.sourceChip,main .track>.src{width:92px;min-width:0;padding-inline:11px}
   main .track>.sourceChip{min-height:36px;gap:7px}
@@ -337,6 +344,7 @@ body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#ff
 }
 @media(max-width:760px){
   main .track>.sourceChip{height:36px;min-width:58px;max-width:72px;padding:0 7px;gap:4px}
+  main .track>.sourceChip:has(.privateTrack){padding-inline:4px;max-width:78px}
   main .track>.sourceChip .platformMark{display:block;width:17px;height:17px}
   .track:has(.sourceChip) time{display:block}
   #content .glyphAction,#content .browseBatch .browseActions .glyphAction{width:44px;min-width:44px;height:44px;min-height:44px}
@@ -348,7 +356,7 @@ body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#ff
 @media(max-width:470px){
   .browseRows:has(.sourceChip) .track time{display:none}
   .browseRows:has(.sourceChip) .track:not(:has(.sourceChip))>.src{display:inline-flex;align-items:center;justify-content:center;gap:2px;min-width:58px}
-  .browseRows:has(.sourceChip) .track:not(:has(.sourceChip)) .phoneSource{display:none}
+  .browseRows:not(.choosing):has(.sourceChip) .track:not(:has(.sourceChip)) .phoneSource{display:none}
   .browseRows.choosing:has(.sourceChip) .track:not(:has(.sourceChip))>.src{display:none}
   .subactions .pill[data-do=upload]{font-size:13px;gap:5px;padding-inline:10px}
 }

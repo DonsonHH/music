@@ -28,7 +28,12 @@ export async function serveMedia(req,res,kind,track,context){
   pool[slot]++;
   try{
     if(!personal)await pool.requireAnonymous(dl,signal);
-    if(kind==='lyrics')return json(res,{lrc:await dl.lyrics(track,signal)});
+    if(kind==='lyrics'){
+      // Capture the provider when the request starts. Another rendition may
+      // already have taken over by the time a slow lyric response returns.
+      const source=personal?dl.active(track).source:undefined;
+      return json(res,{lrc:await dl.lyrics(track,signal),source});
+    }
     if(kind==='cover')return await relay(await dl.cover(track,signal),res,req.method==='HEAD',true,signal);
     const requested=personal&&params.get('retry');
     const retry=requested==='manual'?'manual':requested===dl.active(track).source;

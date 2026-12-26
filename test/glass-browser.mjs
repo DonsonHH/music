@@ -64,7 +64,7 @@ function explore(p){
   }
   return data;
 }
-async function review(width,height,storageState){
+async function review(width,height,storageState,extra=false){
   const mobile=width<760,light=process.env.LIGHT==='1',reduce=process.env.STILL==='1';
   const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,storageState,colorScheme:light?'light':'dark',
     deviceScaleFactor:Number(process.env.DPR)||1,reducedMotion:reduce?'reduce':'no-preference'});
@@ -83,7 +83,18 @@ async function review(width,height,storageState){
     await page.screenshot({path:join(output,engine+'-'+width+'-'+name+'.png')});
   };
   const settle=async()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-  const act=(process.env.CASES||'').split(',').filter(Boolean),run=key=>!act.length||act.includes(key);
+  const act=(process.env.CASES||'').split(',').filter(Boolean);
+  const run=key=>act.length?act.includes(key):extra===['intro','artwork','badges','pages','scope'].includes(key);
+  let misses=0;
+  if(run('artwork')&&!shotsOnly){
+    await page.route('**/api/explore-cover/missing',route=>{misses++;return route.fulfill({status:404,body:'missing'})});
+    await page.route('**/api/explore?*',route=>{
+      const p=new URL(route.request().url()).searchParams;
+      if(p.get('op')!=='mine')return route.fallback();
+      const item={...collections[0],cover:'/api/explore-cover/missing'};
+      return route.fulfill({json:{...explore(p),items:[item,...collections.slice(1)]}});
+    });
+  }
   let step='load';
   try{
     const response=await page.goto(url,{waitUntil:'commit'});assert(response.ok());
@@ -261,6 +272,28 @@ async function review(width,height,storageState){
       await page.locator('#query').focus();await shot('searchbox');await page.keyboard.press('Escape');
       assert.equal(requested.length,0,'browsing should not fetch any audio');
     }
+    if(run('intro')&&!shotsOnly){
+      step='instrumental intro and keyboard';
+      const timed=Array.from({length:100},(_,i)=>'['+Math.floor((18+i*2)/60)+':'+String((18+i*2)%60).padStart(2,'0')+']片段 '+i);
+      const provide=r=>r.fulfill({json:{lrc:timed.join('\n')}});
+      await page.route('**/api/lyrics/**',provide);
+      await click('#now .open');await page.locator('#verses button').first().waitFor({state:'attached'});
+      assert.equal(await page.locator('#verses button').count(),timed.length);
+      if(mobile)await click('[data-do=lyricView]');
+      const pane=page.locator('#verses');
+      assert.equal(await pane.locator('[aria-current=true]').count(),0,'do not sing the first line during an instrumental intro');
+      assert(await page.locator('#now .dockLine').evaluate(el=>el.hidden));
+      assert.equal(await pane.evaluate(el=>[el,...el.querySelectorAll('button')].filter(b=>b.tabIndex===0).length),1);
+      await pane.focus();await page.keyboard.press('ArrowDown');
+      assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'line:0');
+      await page.keyboard.press('End');await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'line:0');
+      await page.keyboard.press('Tab');
+      assert(!await pane.evaluate(el=>el.contains(document.activeElement)),'Tab should leave a long timeline in one step');
+      assert.equal(requested.length,0);
+      await page.unroute('**/api/lyrics/**',provide);
+      await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
+    }
     if(run('lyrics')){
       step='credits';await click('#now .open');
       await page.waitForSelector('#verses .active');
@@ -387,6 +420,113 @@ async function review(width,height,storageState){
       }
       await page.keyboard.press('Escape');await click('[data-do=collapse]');await page.locator('#stage').waitFor({state:'hidden'});
     }
+    if(run('artwork')&&!shotsOnly){
+      step='missing collection cover';
+      const card=page.locator('#browseHome .browseCompact button').first();
+      await card.waitFor();
+      const until=Date.now()+5000;
+      while(!misses&&Date.now()<until)await page.waitForTimeout(40);
+      assert(misses>0);
+      // Wait for the failed response to arrive, not just for the mock to
+      // receive the request. A navigation may cancel it before delivery.
+      await card.locator('img[data-cover-url]').waitFor({state:'detached'});
+      const failedRequests=misses;
+      await card.click();
+      await page.waitForSelector('.browseRows .track');
+      const validImage=q=>page.waitForFunction(s=>[...document.querySelectorAll(s+' img')].some(i=>i.complete&&i.naturalWidth),q,{timeout:5000});
+      await validImage('.browseRows .track:first-child');await validImage('.browseTitle');
+      await click('#arrows [data-do=back]');await validImage('#browseHome .browseCompact button:first-child');
+      assert.equal(misses,failedRequests,'do not retry a known unavailable collection image on every render');
+      assert.equal(requested.length,0);
+    }
+    if(run('badges')&&!shotsOnly){
+      step='private song identification';
+      const nav=async selector=>{
+        if(width<=970)await click('#arrows [data-do=menu]');
+        await click(selector);
+      };
+      await nav('#playlistNav [data-view=p-fog]');await click('[data-do=fillList]');
+      const row=page.locator('#addSongs .listPick:not(:disabled):has(.platformBadge)').first();
+      await row.waitFor();
+      if(engine==='chromium'&&mobile){
+        const badge=row.locator('.platformBadge');
+        await badge.scrollIntoViewIfNeeded();
+        const b=await badge.boundingBox(),touch=await page.context().newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:5,x:b.x+b.width/2,y:b.y+b.height/2}]});
+        await page.waitForTimeout(650);
+        const label=await page.locator('dialog #actionHint').allTextContents();
+        await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await touch.detach();await page.waitForTimeout(160);
+        assert.equal(await row.getAttribute('aria-pressed'),'false','long press must not select the row');
+        assert.deepEqual(label,[await badge.getAttribute('title')]);
+        await badge.tap();assert.equal(await row.getAttribute('aria-pressed'),'true','the next short tap still works');
+      }
+      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await nav('#nav [data-view=home]');await page.waitForSelector('#browseHome');
+    }
+    if(run('pages')&&!shotsOnly){
+      step='selection and page focus';
+      const large=async route=>{
+        const params=new URL(route.request().url()).searchParams;
+        if(params.get('op')!=='detail')return route.fallback();
+        const data=explore(params),offset=params.get('page')==='2'?110:0;
+        data.tracks=Array.from({length:offset?15:110},(_,n)=>({...tracks[n%tracks.length],id:'s-more'+(offset+n)}));
+        data.more=!offset;await route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',large);
+      await click('#browseHome .browseCompact button');await page.locator('.browseRows .track').first().waitFor();
+      await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+      const more=page.locator('[data-do="browse:more"]');
+      for(const [n,expected] of [[100,110],[110,125]]){
+        await more.press('Enter');await page.waitForFunction(count=>document.querySelectorAll('.browseRows .track').length===count,expected);
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.trackSelect),'s-more'+n,'continue at the first new checkbox');
+        assert.equal(await page.locator('[data-track-select]:checked').count(),100);
+      }
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(()=>document.activeElement.dataset.play),'s-more110');
+      await page.keyboard.press('Tab');
+      assert(await page.evaluate(()=>document.querySelector('#rightPane').scrollTop>2000),'do not send Tab back to the start of the list');
+      await click('[data-do="browse:filter"]');await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+      assert(await page.locator('[data-discovery-filter=clean]').isDisabled(),'filters cannot silently replace a batch');
+      await click('[data-do="browse:select"]');assert(await page.locator('[data-discovery-filter=clean]').isEnabled());
+      await page.unroute('**/api/explore?*',large);await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+    }
+    if(run('scope')&&!shotsOnly){
+      step='partial collection';
+      const pages=[],batches=[];
+      const split=async route=>{
+        const params=new URL(route.request().url()).searchParams;
+        if(params.get('op')!=='detail')return route.fallback();
+        const data=explore(params),n=Number(params.get('page'));
+        pages.push(n);data.tracks=tracks.slice((n-1)*11,n*11);data.more=n===1;
+        await route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',split);
+      await click('#browseHome .browseCompact button');await page.locator('.browseRows .track').first().waitFor();
+      await click('[data-do="browse:find"]');
+      const field=page.locator('#withinCollection');
+      await field.fill('日落');await field.fill('');
+      await click('[data-do="browse:batch:import"]');await page.locator('#importList').waitFor();
+      assert.deepEqual(pages,[1],'clearing a search must not expand a batch to unseen pages');
+      assert.equal(await page.locator('#modal h2').innerText(),'导入 11 首');
+      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await field.fill('   ');
+      assert.equal(await page.locator('[data-do="browse:batch:play"]').getAttribute('aria-label'),'播放结果');
+      await page.route('**/api/download**',route=>{
+        batches.push(route.request().postDataJSON().ids);
+        return route.fulfill({status:403,json:{error:'模拟下载已拦截'}});
+      },{times:1});
+      const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/download');
+      await click('[data-do="browse:batch:download"]');await denied;
+      assert.deepEqual(pages,[1]);assert.deepEqual(batches,[tracks.slice(0,11).map(t=>t.id)]);
+      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await click('[data-do="browse:stopFind"]');await click('[data-do="browse:batch:import"]');
+      await page.locator('#importList').waitFor();assert.deepEqual(pages,[1,2]);
+      assert.equal(await page.locator('#modal h2').innerText(),'导入 22 首');
+      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await page.unroute('**/api/explore?*',split);
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+    }
     if(run('discover')){
       step='home';await shot('personal');await click('#browseHome .browseCompact button');
       await page.waitForSelector('.browseRows .track');await shot('remote');
@@ -437,7 +577,11 @@ async function review(width,height,storageState){
         assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:batch:import','toolbar arrows should not change track');
         await page.waitForSelector('#actionHint:has-text("导入歌单")',{timeout:2000});
         await page.keyboard.press('End');await page.keyboard.press('Enter');
-        assert(await page.locator('.browseSelected').isVisible());await page.keyboard.press('Escape');
+        assert(await page.locator('.browseSelected').isVisible());
+        const marks=await page.locator('.browseRows .track').evaluateAll(rows=>rows.slice(0,4).map(row=>
+          [...row.querySelectorAll('.platformMark')].filter(m=>m.getBoundingClientRect().width>0).length));
+        assert.deepEqual(marks,[1,1,1,1],'keep a readable platform on single and grouped rows in selection mode');
+        await page.keyboard.press('Escape');
         await page.waitForSelector('[data-do="browse:select"]');
         assert.equal(await page.locator('.browseActions [tabindex="0"]').count(),1);
         assert.equal(await page.locator('.browseActions button[tabindex="0"]').getAttribute('data-do'),'browse:select');
@@ -454,7 +598,7 @@ async function review(width,height,storageState){
           'mixed source counts should not shift album and provider columns '+JSON.stringify(result));
       }
     }
-    assert.deepEqual(errors,[]);console.log(engine,width,'glass journeys passed');
+    assert.deepEqual(errors,[]);console.log(engine,width,extra?'supplementary checks complete':'glass journeys passed');
   }catch(error){console.error(engine,width,step,errors);await shot(step+'-failed').catch(()=>{});throw error}
   finally{await page.close()}
 }
@@ -465,7 +609,8 @@ async function manage(){
       requests.push(data.action);
       return {ok:true,policy:{registrationOpen:false,downloadsEnabled:true},
         users:['北岸','云层','晚风'].map((name,i)=>({name,id:'fixture-'+i,role:i?'member':'owner',email:'music'+i+'@example.org',lastLoginAt:0,sessions:i,disabled:i===2})),
-        diagnostics:[{ref:'000000000001',kind:'partial',op:'mine',source:'qq',ms:740,stage:'resolver',time:1798000000000},
+        diagnostics:[{ref:'000000000003',kind:'unavailable',op:'download',source:'qq',ms:880,stage:'resolver',time:1798000000000},
+          {ref:'000000000001',kind:'partial',op:'mine',source:'qq',ms:740,stage:'resolver',time:1798000000000},
           {ref:'000000000002',kind:'recovered',op:'search',source:'netease',ms:330,stage:'site',time:1798000000000}]};
     });
     const page=await browser.newPage({viewport:{width,height:width<500?844:920},colorScheme:'dark',hasTouch:width<500});
@@ -473,6 +618,12 @@ async function manage(){
     try{
       await page.goto(desk.url,{waitUntil:'commit'});await page.waitForSelector('#rows tr');
       await page.click('#diagnostics summary');await page.waitForSelector('#events tr');
+      const refresh=page.locator('#refreshEvents');
+      await refresh.press('Enter');
+      await page.waitForFunction(()=>document.querySelector('#connection').dataset.state==='ready');
+      assert(await refresh.evaluate(b=>b===document.activeElement),'keep the refresh button focused');
+      await page.fill('#filterEvents','下载');assert.equal(await page.locator('#events tr').count(),1);
+      await page.fill('#filterEvents','');
       await page.waitForTimeout(350);await shot('dark');
       if(!shotsOnly)assert(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme.includes('dark')),'management should follow system dark mode');
       await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});await shot('light');
@@ -492,8 +643,11 @@ try{
   const response=await login.post(url+'/api/login',{headers:{origin:url,'x-donson':'1'},data:{username:'listener',password}});
   assert(response.ok());const state=await login.storageState();await login.dispose();
   const cases=process.env.CASES;
-  if(cases!=='admin')for(const width of (process.env.GLASS_WIDTHS||'1860,390').split(',').map(Number))
-    await review(width,Number(process.env.GLASS_HEIGHT)||(width>1600?1072:width===844?390:width===568?320:width===480?315:width===320?640:width>900?900:844),state);
+  if(cases!=='admin')for(const width of (process.env.GLASS_WIDTHS||'1860,390').split(',').map(Number)){
+    const height=Number(process.env.GLASS_HEIGHT)||(width>1600?1072:width===844?390:width===568?320:width===480?315:width===320?640:width>900?900:844);
+    await review(width,height,state);
+    if(!cases&&!shotsOnly)await review(width,height,state,true);
+  }
   if(!cases||cases.includes('admin'))await manage();
 }finally{
   await browser.close();

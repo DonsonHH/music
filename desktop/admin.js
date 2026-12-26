@@ -3,8 +3,9 @@ const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state,busy=false,confirmation,pageProof;
 const stages={browser:'浏览器',resolver:'音源服务',site:'网站',media:'取流'};
-const sources={qq:'QQ 音乐',netease:'网易云音乐',kugou:'酷狗',kuwo:'酷我',migu:'咪咕',soda:'汽水',bilibili:'哔哩哔哩',all:'',spotify:'Spotify'};
-const actions={mine:'我的歌单',detail:'歌单详情',chart:'榜单详情',charts:'排行榜',recommend:'推荐',category:'分类歌单',categories:'歌单分类',audio:'播放',lyrics:'歌词',search:'搜索',link:'识别链接',match:'匹配',playback:'播放检测',bindings:'已连接平台',status:'检查授权',platform:'平台连接'};
+const sources={qq:'QQ 音乐',netease:'网易云音乐',kugou:'酷狗',kuwo:'酷我',migu:'咪咕',soda:'汽水',bilibili:'哔哩哔哩',all:'',spotify:'Spotify',
+  apple:'Apple Music',jamendo:'Jamendo',joox:'JOOX',qianqian:'千千音乐',fivesing:'5sing'};
+const actions={mine:'我的歌单',detail:'歌单详情',chart:'榜单详情',charts:'排行榜',recommend:'推荐',category:'分类歌单',categories:'歌单分类',audio:'播放',lyrics:'歌词',search:'搜索',link:'识别链接',match:'匹配',playback:'播放检测',bindings:'已连接平台',status:'检查授权',platform:'平台连接',download:'下载'};
 const outcomes={unconfirmed:'测试曲未能播放',preview:'仅试听',unavailable:'暂不可用',expired:'授权失效',rejected:'拒绝访问',response:'请求失败',partial:'部分来源异常',network:'连接中断',gateway:'网关异常',invalid:'响应格式异常',interrupted:'接收中断',offline:'设备离线',challenge:'需要验证访问',render:'页面处理失败',fallback:'自动换源',slow:'响应较慢',timeout:'超时',unknown:'检查未完成',cancelled:'请求取消',range:'分段异常',recovered:'重试成功',lists:'已读取',checked:'测试曲可播'};
 function drawEvents(){
   if(!$('diagnostics').open)return;
@@ -51,8 +52,13 @@ async function submit(data){
   const modal=$('modal').open,notice=$(modal?'error':'notice');
   notice.hidden=true;$('connection').textContent=data.action==='overview'?'连接中…':'正在保存…';
   $('connection').dataset.state='pending';
-  $('desk').inert=true;
-  for(const el of document.querySelectorAll('button'))el.disabled=true;
+  const reading=data.action==='overview';
+  $('desk').inert=!reading;
+  for(const el of document.querySelectorAll('button,.switches input')){
+    if(reading&&el===document.activeElement&&el.matches('#refresh,#refreshEvents')){
+      el.setAttribute('aria-disabled','true');el.setAttribute('aria-busy','true');
+    }else el.disabled=true;
+  }
   try{
     if(!pageProof){
       const init=await fetch('proof',{headers:{'X-Donson':'1'}});
@@ -78,7 +84,9 @@ async function submit(data){
   }finally{
     busy=false;
     if($('desk'))$('desk').inert=false;
-    for(const el of document.querySelectorAll('button'))el.disabled=false;
+    for(const el of document.querySelectorAll('button,.switches input')){
+      el.disabled=false;el.removeAttribute('aria-disabled');el.removeAttribute('aria-busy');
+    }
   }
 }
 function ask(title,body,action,confirm='确认'){

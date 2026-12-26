@@ -27,6 +27,14 @@ const lyricFollow=(()=>{
     clearTimeout(timer);clearTimeout(cueTimer);nextCue=null;cancel();scrollUntil=0;held=false;
     pane.classList.remove('browsing');back.hidden=true;
   }
+  function keyboardLine(index){
+    const row=pane.children[Math.max(0,index)];
+    if(!row||row.tabIndex===0)return row;
+    const old=pane.querySelector('button[tabindex="0"]');
+    if(old)old.tabIndex=-1;
+    row.tabIndex=0;
+    return row;
+  }
   function center(index,animate){
     const row=pane.children[index];
     if(!row||!pane.clientHeight)return;
@@ -66,17 +74,19 @@ const lyricFollow=(()=>{
         pane.children[i].dataset.distance=Math.abs(index-i);
     }
     if(!scrollUntil){
-      center(index,!instant&&previous>=0&&index===previous+1);
+      const line=keyboardLine(index);
+      center(Math.max(index,0),!instant&&previous>=0&&index===previous+1);
       if(previous!==index&&pane.contains(document.activeElement)&&document.activeElement!==pane)
-        pane.children[index]?.focus({preventScroll:true});
+        line?.focus({preventScroll:true});
     }
   }
   function follow(){
     const focus=document.activeElement===back||pane.contains(document.activeElement);
     clearTimeout(timer);scrollUntil=0;held=false;back.hidden=true;
     pane.classList.remove('browsing');
-    center(activeLine,!keyboardSurface);
-    if(focus)pane.children[activeLine]?.focus({preventScroll:true});
+    center(Math.max(activeLine,0),!keyboardSurface);
+    const line=keyboardLine(activeLine);
+    if(focus)line?.focus({preventScroll:true});
   }
   function browse(){
     if(!verses.length||!isShown($('stage')))return;
@@ -102,7 +112,7 @@ const lyricFollow=(()=>{
     if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key)||!verses.length)return;
     e.stopPropagation();e.preventDefault();
     const index=e.key==='Home'?0:e.key==='End'?verses.length-1:Math.max(0,Math.min(verses.length-1,i+(e.key==='ArrowDown'?1:-1)));
-    browse();center(index,false);pane.children[index].focus({preventScroll:true});
+    browse();center(index,false);keyboardLine(index).focus({preventScroll:true});
   });
   back.addEventListener('click',follow);
   reduced.addEventListener('change',()=>{if(reduced.matches)cancel()});

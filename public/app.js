@@ -35,9 +35,10 @@ function picture(t,cls=''){
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
 const pill=(act,label,name,cls='')=>['hero','all','fillList','downloadVisible','clearHistory','browse:featured'].includes(act)?
   actionGlyph(act,label,name,cls):`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
+const privateTrack=t=>owner&&t.saved&&!t.public;
 function rowSource(track){
   return platformBadge(track.source,sources[track.source])+
-    (owner&&track.saved&&!track.public?'<span class="privateTrack" title="私人曲目">'+icon('lock',13)+'<span class="spoken">私人</span></span>':'');
+    (privateTrack(track)?'<span class="privateTrack" title="私人曲目">'+icon('lock',13)+'<span class="spoken">私人</span></span>':'');
 }
 const db=new Map(),get=id=>db.get(id),songs=ids=>ids.map(get).filter(Boolean);
 const sources={studio:'原创器乐',local:'本地',...sourceNames};
@@ -274,7 +275,7 @@ function rows(ts,compact=false,grouped=false,offset=0){
     const i=index+offset,chip=grouped?sourceChip(t):'';
     return `<div class="track ${t.id===current?.id?'current':''}" data-track="${t.id}">
     <button class="rowPlay" data-${compact?'jump':'play'}="${t.id}"><span class="num" data-number="${i+1}">${t.id===current?.id&&!audio.paused?icon('wave',17):String(i+1).padStart(2,'0')}</span>
-    ${picture(t)}<span class="meta"><strong>${t.preview?'<em class="previewTag">试听</em>':''}${esc(t.title)}</strong><small>${!compact&&!chip&&owner?'<span class="phoneSource">'+rowSource(t)+'</span>':''}<span>${esc(t.artist)}</span></small></span>
+    ${picture(t)}<span class="meta"><strong>${t.preview?'<em class="previewTag">试听</em>':''}${esc(t.title)}</strong><small>${!compact&&owner?'<span class="phoneSource">'+rowSource(t)+'</span>':''}<span>${esc(t.artist)}</span></small></span>
     ${compact?'':`<span class="album">${esc(t.album)}</span>`}</button>
     ${compact?'':(chip||`<span class="src">${rowSource(t)}</span>`)+heart(t.id)}<time>${t.duration?fmt(t.duration):'—'}</time>${compact?(t.id===current?.id?'<span class="queueWave">'+icon('wave',18)+'</span>':btn('prioritize:'+t.id,'下一首播放','queue',18)):''}${btn(compact?'dequeue:'+t.id:'more:'+t.id,compact?'从队列移除':'更多',''+(compact?'close':'more'),19)}</div>`;
   }).join('');
@@ -748,9 +749,9 @@ function parseLrc(lrc){
 }
 let lyricSource='',lyricAbort;
 function clearLyrics(){
-  lyricAbort?.abort();lyricAbort=null;lyricSource=displayedLyric='';lyricKey++;
+  lyricAbort?.abort();lyricAbort=null;lyricSource=displayedLyric=lyricProvider='';lyricKey++;
   lyricFollow.reset();
-  verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();
+  verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();$('verses').tabIndex=0;
   paintDockLine();paintLyricSource();
 }
 function paintDockLine(){
@@ -786,9 +787,11 @@ async function loadLyrics(force=false){
   }
   if(found&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
+  lyricProvider=found?.provider||'';
   lyricFollow.reset();
   verses=found?.lines||[];activeLine=-1;
-  $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button data-do="line:${i}"${creditLine.test(text)?' class="credit"':''}>${esc(text)}</button>`).join(''):
+  $('verses').tabIndex=verses.length?-1:0;
+  $('verses').innerHTML=verses.length?verses.map(({text},i)=>`<button tabindex="${i?-1:0}" data-do="line:${i}"${creditLine.test(text)?' class="credit"':''}>${esc(text)}</button>`).join(''):
     `<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
   paintLyricSource();paintDockLine();syncLyrics(true);
 }
@@ -800,18 +803,18 @@ function syncLyrics(force=false){
     const mid=(lo+hi)>>1;
     if(verses[mid].time<=position)lo=mid+1;else hi=mid;
   }
-  const index=Math.max(lo-1,0),prior=activeLine;
+  const index=lo-1,prior=activeLine;
   if(!force&&index===activeLine){
     if(!audio.paused&&!$('stage').hidden)lyricFollow.schedule();
     return;
   }
   activeLine=index;
   paintDockLine();
-  const v=$('verses'),el=v.children[index];if(!el||!v.clientHeight)return;
+  const v=$('verses'),el=v.children[index];
   const old=v.querySelector('.active');
   if(old!==el){
     old?.classList.remove('active');old?.removeAttribute('aria-current');
-    el.classList.add('active');el.setAttribute('aria-current','true');
+    el?.classList.add('active');el?.setAttribute('aria-current','true');
   }
   lyricFollow.sync(index,prior,force||audio.seeking||resumePosition!==null);
 }
@@ -865,6 +868,10 @@ async function like(id){
       if(!library.some(t=>t.id===id))library.push(track);
       for(const el of document.querySelectorAll('[data-track="'+CSS.escape(id)+'"] :is(.src,.phoneSource)')){
         el.innerHTML=rowSource(track);
+      }
+      for(const el of document.querySelectorAll('.sourceChip[data-song="'+CSS.escape(id)+'"]')){
+        el.querySelector('.chipIdentity').innerHTML=rowSource(track);
+        el.setAttribute('aria-label',chipLabel(track,Number(el.dataset.count)));
       }
       if(view==='library')syncPersonalRows(library.map(t=>t.id).reverse());
     }

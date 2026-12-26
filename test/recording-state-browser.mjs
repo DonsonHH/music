@@ -108,6 +108,9 @@ const scenarios={
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     const chip=page.locator('main [data-track=s-b] .sourceChip');
+     assert.match(await chip.getAttribute('aria-label'),/私人/);
+     assert(await chip.locator('.privateTrack').isVisible(),'a merged private recording keeps its lock');
      await Promise.race([h.started.promise,new Promise(done=>setTimeout(done,1800))]);
      assert((await audio.evaluate(a=>a.src)).includes('fallback=1'));
      await pick('qq');
@@ -134,6 +137,24 @@ const scenarios={
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
+     await click('#now .open');
+     await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease'));
+     const auto=page.locator('#sourcePicker [data-choice=auto]');
+     const ensureSource=async()=>{
+       assert.match(await page.locator('#lyricSource').getAttribute('title'),/网易云/);
+       await click('#lyricSource');await auto.waitFor();
+       assert.match(await auto.innerText(),/网易云/,'the auto entry should agree with the sung text and the active stream');
+     };
+     const original=await audio.getAttribute('src');
+     await ensureSource();
+     await click('#sourcePicker [data-lyric-source=qq]');
+     await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('qq'));
+     assert.match(await page.locator('#lyricSource').getAttribute('title'),/QQ/);
+     await click('#lyricSource');await auto.click();
+     await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease'));
+     await ensureSource();assert.equal(await audio.getAttribute('src'),original);
+     await page.keyboard.press('Escape');await click('[data-do=collapse]');
+     await page.locator('#stage').waitFor({state:'hidden'});
      await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
      assert.equal(await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-audio-source'),'netease');
      await page.waitForSelector('#sourcePicker [data-do="checkQQ"]');
@@ -172,6 +193,9 @@ const scenarios={
  },
  async shortLocal({click,page,audio}){
    await click('#nav [data-view=library]');
+   await click('main [data-track="l-brief"] [data-do^="more:"]');
+   assert.equal(await page.locator('.songCap .meta small').innerText(),'本地 · 星海');
+   await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
    await click('main [data-track="l-brief"] .rowPlay');
    await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.currentTime>.1&&a.duration>0&&a.duration<60});
    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');

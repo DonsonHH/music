@@ -384,10 +384,14 @@ function endSheetDrag(e){
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])modal.addEventListener(event,endSheetDrag);
 mobileSheet.addEventListener('change',resetSheetDrag);
+function artistByline(t){
+  const source=platformBadge(t.source,sources[t.source]);
+  return source+(['local','studio'].includes(t.source)&&t.artist?' · ':'')+esc(t.artist);
+}
 function songSheet(t,body,{title=t.title,back=''}={}){
   closePanels(true);
   resetSheetDrag();
-  const sub=title===t.title?platformBadge(t.source,sources[t.source])+esc(t.artist):esc([t.title,t.artist].filter(Boolean).join(' · '));
+  const sub=title===t.title?artistByline(t):esc([t.title,t.artist].filter(Boolean).join(' · '));
   modal.dataset.panel='song';
   modal.innerHTML=sheetHandle+'<div class="songCap">'+(back?btn(back,'返回上一步','left',20):'')+picture(t)+
     '<div class="meta"><h2 id="sheetName">'+esc(title)+'</h2><small>'+sub+'</small></div>'+
@@ -498,7 +502,7 @@ function pickSongsForList(){
     container.innerHTML=matches.slice(0,limit).map(t=>{
       const already=included.has(t.id),selected=chosen.has(t.id);
       return '<button class="listPick" data-pick="'+t.id+'" type="button" aria-pressed="'+(already||selected)+'" '+(already?'disabled':'')+'>'+
-        picture(t)+'<span class="meta"><strong>'+esc(t.title)+'</strong><small>'+platformBadge(t.source,sources[t.source])+esc(t.artist)+'</small></span>'+
+        picture(t)+'<span class="meta"><strong>'+esc(t.title)+'</strong><small>'+artistByline(t)+'</small></span>'+
         (already?'<span class="already">已添加</span>':'<i class="pickMark">'+icon('check',15)+'</i>')+'</button>';
     }).join('')+(matches.length>limit?'<button class="link morePicks" type="button">加载更多</button>':'')+
       (!matches.length?'<p class="pickEmpty">音乐库中没有匹配的歌曲</p>':'');

@@ -252,13 +252,18 @@ function closeHint(){
   hintNode?.remove();hintNode=hintOwner=heldHint=null;
 }
 function showHint(el){
-  if(!el.isConnected||!el.title||el.closest('[hidden],[inert],dialog')||modal.open)return closeHint();
+  const dialog=el.closest('dialog');
+  if(!el.isConnected||!el.title||el.closest('[hidden],[inert]')||modal.open!==!!dialog||dialog&&!isShown(dialog))return closeHint();
   const node=hintNode=document.createElement('div');
   node.id='actionHint';node.setAttribute('aria-hidden','true');node.textContent=el.title;
-  document.body.append(node);
+  (dialog||document.body).append(node);
   const r=el.getBoundingClientRect(),w=node.offsetWidth,h=node.offsetHeight;
-  node.style.left=Math.min(innerWidth-w-9,Math.max(9,r.left+(r.width-w)/2))+'px';
-  node.style.top=(r.top-h>16?r.top-h-9:r.bottom+9)+'px';
+  const box=dialog?.getBoundingClientRect()||{left:0,top:0,right:innerWidth,bottom:innerHeight};
+  const x=Math.min(box.right-w-9,Math.max(box.left+9,r.left+(r.width-w)/2));
+  const y=r.top-h>box.top+16?r.top-h-9:Math.min(r.bottom+9,box.bottom-h-9);
+  if(dialog)node.style.position='absolute';
+  node.style.left=x-box.left+(dialog?.scrollLeft||0)+'px';
+  node.style.top=y-box.top+(dialog?.scrollTop||0)+'px';
 }
 function helpOwner(node){
   return node.closest('.glyphAction:not(:disabled),.sourceChip,#lyricSource')||node.closest(helpSelector);
@@ -312,6 +317,7 @@ document.addEventListener('scroll',event=>{
 },{capture:true,passive:true});
 window.addEventListener('blur',closeHint);
 window.addEventListener('resize',closeHint);
+modal.addEventListener('close',closeHint);
 function forgetDetachedHint(){if(hintOwner&&!hintOwner.isConnected)closeHint()}
 new MutationObserver(forgetDetachedHint).observe($('content'),{childList:true,subtree:true});
 function hoverControl(button){

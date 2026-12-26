@@ -9,7 +9,7 @@ function applyAvailability(track,variant){
     track.preview=variant.preview;
   }
 }
-let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',requestedLyrics;
+let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',lyricProvider='',requestedLyrics;
 function groupFor(id){
   if(!owner)return [];
   const set=recordingGroups.get(id);
@@ -42,12 +42,15 @@ function sourceImages(track){
   if(covers.length>1&&covers[0]==='/art/radio.webp')covers.shift();
   return covers;
 }
+function chipLabel(track,extra){
+  return sources[track.source]+(privateTrack(track)?'，私人曲目':'')+'，另有 '+extra+' 个音源';
+}
 function sourceChip(track){
   const variants=groupFor(track.id);
   if(variants.length<2)return '';
   const label=sources[track.source],extra=variants.length-1;
   return '<button class="sourceChip" data-source-mode="audio" data-song="'+track.id+'" aria-haspopup="dialog" aria-label="'+
-    esc(label+'，另有 '+extra+' 个音源')+'" title="'+esc(label+' · 切换音源')+'">'+platformBadge(track.source,label)+'<b>+'+extra+'</b>'+icon('down',13)+'</button>';
+    esc(chipLabel(track,extra))+'" data-count="'+extra+'" title="'+esc(label+' · 切换音源')+'"><span class="chipIdentity">'+rowSource(track)+'</span><b>+'+extra+'</b>'+icon('down',13)+'</button>';
 }
 const canChoose=t=>owner&&t&&t.source!=='studio';
 const sourcePicker=$('sourcePicker');
@@ -58,14 +61,21 @@ function sourceButtons(t,menu=false){
     '" data-song="'+t.id+'" aria-haspopup="dialog">'+icon(symbol,17)+label+'</button>').join('');
   return menu?buttons:'<div class="sourceActions">'+buttons+'</div>';
 }
+function shownLyricProvider(){
+  if(!current)return;
+  const selected=lyricChoices.get(current.id);
+  const actual=get(displayedLyric||selected);
+  return lyricProvider||(actual?.id===current.id&&!selected&&playingDetails?.source)||actual?.source;
+}
 function paintLyricSource(){
   const trigger=$('lyricSource');
   trigger.hidden=!canChoose(current);
   if(trigger.hidden){trigger.replaceChildren();return}
-  const actual=get(displayedLyric||lyricChoices.get(current.id));
-  const follow=actual?.id===current.id&&!lyricChoices.has(current.id);
-  const source=actual&&(follow&&playingDetails?.source||actual.source);
-  const label=actual?sources[source]:'自动';
+  const source=shownLyricProvider(),label=sources[source]||'自动';
+  if(sourceSheet?.mode==='lyrics'&&sourceSheet.id===current.id){
+    const note=sourcePicker.querySelector('[data-choice=auto] small');
+    if(note)note.textContent=autoLyricLabel(current.id);
+  }
   trigger.innerHTML=icon('lyrics',16)+platformBadge(source,label)+icon('down',14);
   trigger.title='切换歌词源，当前'+label;
   trigger.setAttribute('aria-label',trigger.title);
@@ -87,7 +97,7 @@ function resetSources(){
     delete track.bound;
     if(basePreview.has(track)){track.preview=basePreview.get(track);basePreview.delete(track)}
   }
-  displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
+  lyricProvider=displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
   paintLyricSource();
 }
 function placeSource(){
@@ -95,6 +105,9 @@ function placeSource(){
   const el=sourcePicker,target=sourceSheet.anchor;
   if(!target?.isConnected)return closeSource();
   sourceSheet.top=placeListeningMenu(el,target);
+}
+function autoLyricLabel(id){
+  return displayedLyric&&current?.id===id&&!lyricChoices.has(id)&&sources[shownLyricProvider()]||'跟随音源';
 }
 function drawSourceSheet(message='',busy=false){
   const {id,mode}=sourceSheet,t=get(id),audioMode=mode==='audio';
@@ -113,8 +126,7 @@ function drawSourceSheet(message='',busy=false){
   };
   const entry=track=>row(track,sources[track.source],
     [track.bound?'已连接':'',track.preview?'试听':'',track.duration?fmt(track.duration):''].filter(Boolean).join(' · '));
-  const auto=audioMode?'':row(null,'自动',displayedLyric&&current?.id===id&&!lyricChoices.has(id)?
-    sources[get(displayedLyric)?.source]||'跟随音源':'跟随音源');
+  const auto=audioMode?'':row(null,'自动',autoLyricLabel(id));
   sourcePicker.innerHTML='<div class="pickerHead"><strong>'+label+'</strong><span>'+esc(t.title)+'</span>'+btn('dismissSources','关闭','close',18)+'</div>'+
     (actual&&!selected?'<div class="matchNote">正在播放 · '+esc(sources[actual])+'</div>':'')+
     '<div class="sourceList">'+auto+choices.map(entry).join('')+'</div>'+
@@ -355,13 +367,14 @@ async function findLyrics(track,signal,selection){
     signal.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(abort,Math.min(order.length>1?3800:11000,deadline-Date.now()));
     try{
-      const {lrc}=await request('lyrics/'+source.id+query,undefined,false,ctl.signal);
+      const {lrc,source:provider}=await request('lyrics/'+source.id+query,undefined,false,ctl.signal);
       if(signal.aborted)return;
       if(typeof lrc!=='string'||!lrc.trim())continue;
       const lines=parseLrc(lrc);
-      if(lines.length)return {lines,id:source.id};
+      const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
+      if(lines.length)return {lines,...origin};
       const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
-      if(text&&!plain)plain={text:text.slice(0,5000),id:source.id};
+      if(text&&!plain)plain={text:text.slice(0,5000),...origin};
     }catch{if(signal.aborted)return}
     finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }
