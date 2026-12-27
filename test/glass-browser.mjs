@@ -10,7 +10,6 @@ import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {buildServer} from '../server.mjs';
 import {sendFile} from '../src/files.mjs';
-import {openDesk} from '../desktop/launch.mjs';
 
 const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
 const engine=process.env.ENGINE||'chromium',password=randomUUID(),output=process.env.UI_SHOTS;
@@ -214,6 +213,9 @@ async function review(width,height,storageState,extra=false){
         };
         await page.route('**/api/platform',respond);
         try{
+          // A successful GlassActionButton keeps its check until resetAfter.
+          // Test the next activation once the same control is actionable.
+          await page.locator('[data-do=refreshAccounts]:enabled:not([aria-disabled=true])').waitFor({timeout:4500});
           await check.focus();await page.keyboard.press('Enter');
           await page.locator('[data-do=refreshAccounts][aria-busy=true]').waitFor();
           assert(await check.evaluate(b=>b===document.activeElement),'keep keyboard focus while checking');
@@ -744,6 +746,7 @@ async function review(width,height,storageState,extra=false){
   finally{await page.close()}
 }
 async function manage(){
+  const {openDesk}=await import('../desktop/launch.mjs');
   for(const width of [1360,390]){
     const requests=[],flags=[];
     const started=Promise.withResolvers(),release=Promise.withResolvers();
@@ -798,7 +801,7 @@ try{
     await review(width,height,state);
     if(!cases&&!shotsOnly)await review(width,height,state,true);
   }
-  if(!cases||cases.includes('admin'))await manage();
+  if(process.env.WEB_ONLY!=='1'&&(!cases||cases.includes('admin')))await manage();
 }finally{
   await browser.close();
   for(const s of servers){s.closeAllConnections();s.close()}

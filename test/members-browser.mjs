@@ -9,7 +9,6 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {buildServer} from '../server.mjs';
-import {openDesk} from '../desktop/launch.mjs';
 import {sendFile} from '../src/files.mjs';
 
 const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright'),engine=process.env.ENGINE||'chromium';
@@ -76,9 +75,10 @@ const one=await serve(provider()),personal=await serve(provider());
 const app=buildServer({folder,password:randomUUID(),username:'listener',ownerSocket:'',ownerUpstream:one+'/music',memberSource:()=>personal+'/music'});
 const origin=await serve(app);
 const browser=await pw[engine].launch({headless:true,...(engine==='chromium'&&process.env.CHROME_CHANNEL?{channel:process.env.CHROME_CHANNEL}:{})});
-const desk=await openDesk(app.manage);
-const admin=await browser.newPage({viewport:{width:1260,height:850}});
-const errors=[];admin.on('pageerror',e=>errors.push(e.message));
+const webOnly=process.env.WEB_ONLY==='1';
+const desk=webOnly?null:await (await import('../desktop/launch.mjs')).openDesk(app.manage);
+const admin=webOnly?null:await browser.newPage({viewport:{width:1260,height:850}});
+const errors=[];admin?.on('pageerror',e=>errors.push(e.message));
 const management=async(id)=>{await admin.locator(id).click();await admin.locator('#confirm').click();await admin.locator('dialog').waitFor({state:'hidden'})};
 const pass=randomUUID();
 async function exercise(width,height){
@@ -181,26 +181,29 @@ async function exercise(width,height){
       const file=await download;
       assert.match(file.suggestedFilename(),/北岸\.mp3$/);
       assert.deepEqual(await readFile(await file.path()),await readFile('starter/audio/evening.mp3'));
-      await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("阿屿")');
-      await admin.screenshot({path:join(output,'desk.png')});
-      const sent=await p.request.post(origin+'/api/diagnostics',{headers:{origin,'x-donson':'1'},
-        data:{kind:'gateway',source:'qq',op:'mine',status:502,ms:750,recovered:true,body:'private-data-never-show'}});
-      assert(sent.ok());const event=await sent.json();
-      await admin.locator('#diagnostics summary').click({timeout:4000});
-      await admin.getByText(event.ref,{exact:true}).waitFor();
-      const panel=admin.locator('#diagnostics');
-      assert.doesNotMatch(await panel.innerText(),/private-data-never-show|@example/);
-      await admin.fill('#filterEvents',event.ref);
-      assert.equal(await admin.locator('#events tr').count(),1);
-      assert.match(await panel.innerText(),/网关异常/);assert.match(await panel.innerText(),/重试成功/);
-      await admin.fill('#filterEvents','');
-      await panel.screenshot({path:join(output,'desk-events.png')});
-      await admin.locator('#diagnostics summary').click();
-      await management('#allow');
-      assert.equal(await admin.locator('#allow').isChecked(),false);
+      if(admin){
+        await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("阿屿")');
+        await admin.screenshot({path:join(output,'desk.png')});
+        const sent=await p.request.post(origin+'/api/diagnostics',{headers:{origin,'x-donson':'1'},
+          data:{kind:'gateway',source:'qq',op:'mine',status:502,ms:750,recovered:true,body:'private-data-never-show'}});
+        assert(sent.ok());const event=await sent.json();
+        await admin.locator('#diagnostics summary').click({timeout:4000});
+        await admin.getByText(event.ref,{exact:true}).waitFor();
+        const panel=admin.locator('#diagnostics');
+        assert.doesNotMatch(await panel.innerText(),/private-data-never-show|@example/);
+        await admin.fill('#filterEvents',event.ref);
+        assert.equal(await admin.locator('#events tr').count(),1);
+        assert.match(await panel.innerText(),/网关异常/);assert.match(await panel.innerText(),/重试成功/);
+        await admin.fill('#filterEvents','');
+        await panel.screenshot({path:join(output,'desk-events.png')});
+        await admin.locator('#diagnostics summary').click();
+        await management('#allow');
+        assert.equal(await admin.locator('#allow').isChecked(),false);
+      }else await app.manage({action:'policy',downloadsEnabled:false});
       await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await p.waitForSelector('[data-do=downloadVisible]',{state:'detached',timeout:3000});
-      await management('#allow');
+      if(admin)await management('#allow');
+      else await app.manage({action:'policy',downloadsEnabled:true});
       await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await p.waitForSelector('[data-do=downloadVisible]',{timeout:3000});
     }
@@ -234,30 +237,34 @@ async function exercise(width,height){
   }finally{await ctx.close()}
 }
 try{
-  await admin.goto(desk.url);await admin.waitForSelector('td:has-text("listener")');
-  assert.equal((await fetch(desk.url)).status,403);
-  assert.equal((await fetch(desk.origin+'/manage',{method:'POST'})).status,403);
-  assert.equal(await admin.evaluate(async()=> (await fetch('manage',{method:'POST',headers:{'Content-Type':'application/json','X-Donson':'1'},body:'{"action":"overview"}'})).status),403);
-  const [restricted]=await admin.context().cookies(admin.url());
-  assert.equal(restricted.path,new URL(admin.url()).pathname);
-  assert.notEqual(restricted.path,'/');
-  assert.equal(await admin.locator('#open').isChecked(),false);
-  await admin.locator('#add').click();
-  await admin.fill('#fields [name=email]','manual@example.org');
-  await admin.fill('#fields [name=name]','手动成员');
-  await admin.fill('#fields [name=password]',randomUUID());
-  await admin.locator('#confirm').click();await admin.waitForSelector('td:has-text("手动成员")');
-  assert.equal(await admin.locator('#open').isChecked(),false);
-  await management('#open');
+  if(admin){
+    await admin.goto(desk.url);await admin.waitForSelector('td:has-text("listener")');
+    assert.equal((await fetch(desk.url)).status,403);
+    assert.equal((await fetch(desk.origin+'/manage',{method:'POST'})).status,403);
+    assert.equal(await admin.evaluate(async()=> (await fetch('manage',{method:'POST',headers:{'Content-Type':'application/json','X-Donson':'1'},body:'{"action":"overview"}'})).status),403);
+    const [restricted]=await admin.context().cookies(admin.url());
+    assert.equal(restricted.path,new URL(admin.url()).pathname);
+    assert.notEqual(restricted.path,'/');
+    assert.equal(await admin.locator('#open').isChecked(),false);
+    await admin.locator('#add').click();
+    await admin.fill('#fields [name=email]','manual@example.org');
+    await admin.fill('#fields [name=name]','手动成员');
+    await admin.fill('#fields [name=password]',randomUUID());
+    await admin.locator('#confirm').click();await admin.waitForSelector('td:has-text("手动成员")');
+    assert.equal(await admin.locator('#open').isChecked(),false);
+    await management('#open');
+  }else await app.manage({action:'policy',registrationOpen:true});
   for(const [w,h] of [[1360,880],[390,844],[320,680]])await exercise(w,h);
-  await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("changed320")');
-  await management('#open');await management('[data-action=disable] >> nth=0');
-  assert.equal(await admin.locator('.tag.off').count(),1);
-  await management('[data-action=disable] >> nth=0');assert.equal(await admin.locator('.tag.off').count(),0);
-  await admin.locator('#close').click();await admin.getByText('管理中心已退出').waitFor();
+  if(admin){
+    await admin.locator('#refresh').click();await admin.waitForSelector('td:has-text("changed320")');
+    await management('#open');await management('[data-action=disable] >> nth=0');
+    assert.equal(await admin.locator('.tag.off').count(),1);
+    await management('[data-action=disable] >> nth=0');assert.equal(await admin.locator('.tag.off').count(),0);
+    await admin.locator('#close').click();await admin.getByText('管理中心已退出').waitFor();
+  }
   assert.deepEqual(errors,[]);
 }finally{
-  desk.close();await browser.close();
+  desk?.close();await browser.close();
   for(const s of servers){s.closeAllConnections();s.close()}
   await rm(folder,{recursive:true,force:true});
 }
