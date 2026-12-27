@@ -5,7 +5,7 @@ const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['
 const qrNames=['qq','netease','kugou','bilibili','soda'];
 const prefsDefault={quality:'high',speed:1,fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
-let qrState,platformData={},platformError='',checking=false,settingsSeq=0;
+let qrState,platformData={},platformError='',checking=false,settingsSeq=0,accountCheck;
 let qqCheck,qqHint;
 const standardRate=rate=>rate>0&&rate<180;
 const highTier=tier=>!['auto','low','standard'].includes(tier);
@@ -92,6 +92,8 @@ function syncThemeColor(){
     document.body.classList.contains('light')?'#f5f5fb':'#0d0d15';
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta.content!==color)meta.content=color;
+  const theme=color==='#f5f5fb'?'light':'dark';
+  if(document.body.dataset.theme!==theme)document.body.dataset.theme=theme;
 }
 systemTheme.addEventListener('change',()=>{applyAppearance();shell()});
 function choice(label,key,choices,selected=prefs[key]){
@@ -235,6 +237,9 @@ function selectQuality(id,velocity){
   if(!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview'||id!=='auto'&&!sheet.tiers.includes(id))return;
   const before=qualityFor();
   if(sheet.kind==='default'){
+    // Public listeners only have Auto in the player. Their settings remain
+    // the sole way to return to a preferred manual target.
+    if(!owner)temporaryQuality='';
     prefs.quality=id;save(prefName(),prefs);
     const pref=document.querySelector('[data-pref=quality]');
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
@@ -423,18 +428,26 @@ function qualityDial(panel,tiers,selection){
     moving.clear();syncLens();
   }};
 }
+function updateAutoButton(sheet){
+  const button=$('qualityMenu').querySelector('[data-do=autoTier]');
+  const disabled=!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview';
+  const focused=disabled&&button===document.activeElement;
+  button.disabled=disabled;
+  button.setAttribute('aria-pressed',String(!disabled&&selectedTier()==='auto'));
+  if(focused)($('qualityLevel')||$('qualityMenu').querySelector('[data-do=speed]')).focus({preventScroll:true});
+}
 function showDial(sheet,focus=false){
   if(qualitySheet!==sheet)return;
   const panel=$('qualityMenu'),slot=$('levelSlot'),speed=sheet.speed;
-  const left=panel.querySelector('[data-do=speed]'),automatic=panel.querySelector('[data-do=autoTier]');
+  const left=panel.querySelector('[data-do=speed]');
   const title=$('qualityTitle'),actual=$('qualityReadout');
-  const previouslyFocused=slot.contains(document.activeElement);
+  const previouslyFocused=slot.contains(document.activeElement)||title.contains(document.activeElement);
   qualityControl?.dispose();qualityControl=null;
   left.textContent=speed?'':prefs.speed+'×';
   if(speed)left.innerHTML=icon('wave',18);
   left.title=speed?'返回音质':'播放倍速 · '+prefs.speed+'×';
   left.setAttribute('aria-label',left.title);left.setAttribute('aria-pressed',String(speed));
-  automatic.disabled=!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview';
+  updateAutoButton(sheet);
   const tiers=speed?playbackSpeeds:sheet.tiers;
   const name=speed?'播放倍速':sheet.kind==='default'?'在线默认音质':'本曲音质';
   actual.hidden=!speed&&!current;
@@ -471,15 +484,9 @@ function syncRendition(sheet){
   if(sheet.kind===kind&&sheet.source===playingDetails.source)return;
   sheet.request?.abort();
   sheet.source=playingDetails.source;sheet.kind=sheet.state=kind;sheet.tiers=[];
-  const automatic=$('qualityMenu').querySelector('[data-do=autoTier]');
-  const restore=automatic===document.activeElement&&kind==='preview';
-  automatic.disabled=kind==='preview';
-  if(sheet.speed){
-    automatic.setAttribute('aria-pressed',String(!automatic.disabled&&selectedTier()==='auto'));
-    if(restore)$('qualityLevel')?.focus({preventScroll:true});
-  }
+  updateAutoButton(sheet);
   if(kind==='track')inspectQuality(sheet);
-  else if(!sheet.speed)showDial(sheet,restore);
+  else if(!sheet.speed)showDial(sheet);
 }
 async function inspectQuality(sheet){
   sheet.request?.abort();
@@ -494,6 +501,7 @@ async function inspectQuality(sheet){
     if(controller.signal.aborted||leaving||!owner||sheet!==qualitySheet||current?.id!==sheet.id)return;
     if(!Object.hasOwn(platformNames,result.source)||playingDetails?.source&&playingDetails.source!==result.source)throw Error();
     sheet.source=result.source;
+    if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
   }catch(e){
@@ -501,6 +509,7 @@ async function inspectQuality(sheet){
     sheet.state='unknown';sheet.ref=e.ref;
   }
   if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
+  else updateAutoButton(sheet);
 }
 function qualityPopup(){
   const panel=$('qualityMenu');
@@ -581,6 +590,17 @@ function showPreferences(tab='playback'){
   settingsTab=tab;go('settings');
   if(tab==='accounts'&&owner)refreshAccounts(false);
 }
+function enhanceFields(){
+  if(leaving||!effectsAllowed()||!window.dmGlass?.fields)return;
+  const host=$('content').querySelector('.preferences .prefBox,.filterTray .browseChecks');
+  if(!host)return;
+  window.dmGlass.fields(host,input=>{
+    if(input.dataset.discoveryFilter)discovery.changeFilter(input.dataset.discoveryFilter,input.checked);
+    else changePref(input);
+  });
+}
+window.addEventListener('dm:glass-ready',enhanceFields);
+document.addEventListener('dm:redraw-range',e=>drawSlider(e.target),true);
 function changePref(target){
   const k=target.dataset.pref;if(!k)return;
   if(k==='sleep'){
@@ -593,7 +613,7 @@ function changePref(target){
   applyAppearance();
   if(target.type==='range'){
     const out=document.querySelector('[data-value="'+k+'"]');if(out)out.textContent=displayValue(k);
-    drawSlider(target);
+    if(target.isConnected)drawSlider(target);
   }
   if(k==='theme')syncThemeControls();
   if(k==='dockLyrics')updateDockLyrics();
@@ -604,8 +624,8 @@ function drawSlider(input){
   const ratio=size?(Number(input.value)-Number(input.min))/size:0;
   paintRange(input,ratio);
 }
-$('content').addEventListener('input',e=>{if(e.target.type==='range')changePref(e.target)});
-$('content').addEventListener('change',e=>{if(e.target.type!=='range')changePref(e.target)});
+$('content').addEventListener('input',e=>{if(e.target.type==='range'&&!e.target.closest('dm-widget'))changePref(e.target)});
+$('content').addEventListener('change',e=>{if(e.target.type!=='range'&&!e.target.closest('dm-widget'))changePref(e.target)});
 function resetPreferences(){
   if(settingsTab==='appearance'){
     for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
@@ -697,12 +717,23 @@ function paintAccountStatus(){
   panel.querySelector('.prefError')?.remove();
   if(platformError)panel.insertAdjacentHTML('beforeend','<p role="status" class="prefError">'+esc(platformError)+'</p>');
 }
-async function refreshAccounts(probe){
+function cancelAccountCheck(){
+  settingsSeq++;accountCheck?.controller.abort();accountCheck=null;checking=false;
+}
+function refreshAccounts(probe){
+  if(accountCheck&&(accountCheck.probe||!probe))return accountCheck.task;
+  cancelAccountCheck();
+  const job=accountCheck={probe,controller:new AbortController()};
+  job.task=loadAccounts(job);
+  return job.task;
+}
+async function loadAccounts(job){
+  const {probe,controller}=job;
   if(probe)clearQQCheck();
-  const seq=++settingsSeq;checking=true;platformError='';
+  const seq=settingsSeq;checking=true;platformError='';
   paintAccountStatus();
   try{
-    const r=await request('platform',{action:probe?'status':'bindings'});
+    const r=await request('platform',{action:probe?'status':'bindings'},false,controller.signal);
     if(seq===settingsSeq){
       for(const [src,info] of Object.entries(r.platforms)){
         const previous=platformData[src];
@@ -714,7 +745,7 @@ async function refreshAccounts(probe){
   }catch(e){if(seq===settingsSeq)platformError=(e.message||'暂时无法检查授权')+(e.ref?' · '+e.ref:'')}
   finally{
     if(seq===settingsSeq){
-      checking=false;paintAccountStatus();
+      accountCheck=null;checking=false;paintAccountStatus();
       if(probe&&!platformError&&view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)
         confirmAction(document.querySelector('[data-do=refreshAccounts]:not([data-glass-host])'),'检查完成');
       if(!probe)enhancePlatformCheck();

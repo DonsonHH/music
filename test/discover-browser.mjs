@@ -20,6 +20,8 @@ function host(){
   const prefs={clean:true,short:true},prefName=()=>'mock';
   const save=()=>{},toast=message=>$('notice').textContent=message;
   const setSurface=(el,open,finish)=>{if(!el)return;el.hidden=!open;if(!open)finish?.()};
+  // This isolated catalog host has no renderer or animated page transition.
+  const connectSurface=()=>{};
   const syncSearch=()=>{},moveIndicator=()=>{},canAnimate=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
   // choices module
   const canDownload=()=>$('download').checked;

@@ -223,18 +223,22 @@ document.addEventListener('pointerdown',event=>{
   if(event.pointerType==='touch')bar.addEventListener('touchmove',holdSegment,{passive:false});
 });
 function holdSegment(event){
-  if(!segmentDrag||event.touches.length!==1||!event.cancelable)return;
+  if(!segmentDrag||segmentDrag.cancelled||event.touches.length!==1||!event.cancelable)return;
   const t=event.touches[0],dx=Math.abs(t.clientX-segmentDrag.x),dy=Math.abs(t.clientY-segmentDrag.y);
   if(dx>=6&&dx>dy)event.preventDefault();
 }
 document.addEventListener('pointermove',event=>{
   const drag=segmentDrag;
-  if(!drag||event.pointerId!==drag.id)return;
+  if(!drag||drag.cancelled||event.pointerId!==drag.id)return;
   const {bar,items}=drag;
   if(!bar.isConnected)return releaseSegment();
   const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
   if(!drag.bounds){
-    if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx))return releaseSegment();
+    if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){
+      // Retain the pointer identity until release. The kit listens on
+      // window and may see horizontal movement after a vertical scroll.
+      drag.cancelled=true;bar.removeEventListener('touchmove',holdSegment);return;
+    }
     if(Math.abs(dx)<6)return;
     bar.setPointerCapture(drag.id);
     drag.bounds=bar.getBoundingClientRect();
@@ -267,10 +271,21 @@ function releaseSegment(event){
   if(event?.type==='lostpointercapture'&&event.target!==drag.bar)return;
   segmentDrag=null;
   drag.bar.removeEventListener('touchmove',holdSegment);
-  if(!drag.bounds)return;
+  if(!drag.bounds&&!drag.cancelled)return;
   const {bar,lens,next,bounds}=drag;
-  const commit=event?.type==='pointerup'&&next?.el.isConnected&&Math.abs(event.clientY-drag.y)<bounds.height*1.35;
+  const commit=!drag.cancelled&&event?.type==='pointerup'&&next?.el.isConnected&&Math.abs(event.clientY-drag.y)<bounds.height*1.35;
   if(!lens){
+    // GlassLens dispatches an untrusted choice click on window pointerup.
+    // Match the native cancellation boundary if the finger left this row.
+    if(!commit&&event?.type==='pointerup'){
+      const cancel=click=>{
+        if(!click.isTrusted&&click.target.closest('[role=radio]')){
+          click.preventDefault();click.stopImmediatePropagation();
+        }
+      };
+      bar.addEventListener('click',cancel,true);
+      setTimeout(()=>bar.removeEventListener('click',cancel,true),0);
+    }
     // GlassLens commits on window pointerup. A first gesture can start
     // before its canvas has been measured. Complete just that missed drag
     // after dispatch, never replay a successful activation or cancellation.

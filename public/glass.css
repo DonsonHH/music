@@ -1,6 +1,6 @@
 /* Glass lives on controls and small floating surfaces. A player row, rail,
    song, or menu item remains a native hit area inside its shared surface. */
-:root{--glass-gap:8px;--field-height:48px;--group-inset:3px}
+:root{--glass-gap:8px;--field-height:48px;--group-inset:3px;--action-height:40px}
 body{
   --button-clear:linear-gradient(165deg,#ffffff0b,#ffffff01 58%),#dcd6ff0b;
   --button-edge:inset 0 1px 0 #fff3,inset 0 0 0 1px #ffffff15,inset 0 -1px 0 #ffffff0d;
@@ -57,10 +57,40 @@ body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#quality
   opacity:var(--glass-out,0)
 }
 body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
+body:not(.light) dm-popup[data-glass-popup][data-glass-off],
+body.immersive dm-popup[data-glass-popup][data-glass-off]{background:#232133;color:#fff;border-color:#ffffff38}
+body.light:not(.immersive) dm-popup[data-glass-popup][data-glass-off]{background:#faf8ff;color:#211b30}
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   dm-skin{display:none}
 }
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* The rail and form panels contain controls. Only the controls need a
+   lens. Keep the scrolling column opaque even over a bright album cover. */
+body #rail{background:color-mix(in srgb,var(--bg) 95%,var(--font));border-color:var(--glint);
+  box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body #content .prefBox{background:color-mix(in srgb,var(--bg) 76%,transparent);
+  border:1px solid var(--glint);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+#content .prefHead .qualityJump{width:var(--field-height);height:var(--field-height);flex:none}
+#modal .heading>.ic,#modal .songCap>.ic,#sourcePicker .pickerHead>.ic,
+#queue .queueCap>.ic,#content .heading>.ic,#guestArt .heading>.ic,
+#content .insetSearch>.ic,#content .subactions>.ic,.collectionTop .listTitle>.ic,.collectionTop>.ic{
+  width:var(--action-height);height:var(--action-height);min-height:var(--action-height);flex:none
+}
+#content .listChooser .insetSearch,#modal .listChooser .insetSearch,#modal #addSongs .insetSearch,
+.collectionFind .insetSearch{height:var(--field-height);min-height:var(--field-height)}
+#modal .removalActions>.pill,#content .browseWarning>.link{height:40px;min-height:40px;border-radius:20px}
+#content .browseWarning>.link{padding:0 14px;box-shadow:var(--button-edge);background:var(--button-clear)}
+#content .browseWarning{gap:12px}
+#content .browseTags{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;margin-bottom:24px}
+#content .browseTags h2{flex-basis:100%;margin-bottom:4px}
+#content .browseTags button{padding-inline:16px;margin:0;min-height:40px;height:auto}
+@media(max-width:759px){#content .track:has(.sourceChip){column-gap:8px}}
+#player #tools{gap:max(var(--glass-gap),min(.65vw,14px))}
+#player .volumeBox{gap:var(--glass-gap)}
+@media(max-width:759px){
+  #content .collectionTop .listTitle>.ic{right:52px}
+  #content .collectionTop .subhead .listKind{padding-inline-end:90px}
+}
 /* Small actions have a real target even when the visible glyph is tiny. */
 button.link{min-height:32px;border-radius:16px}
 /* Reserve the compact action's height before the guest shell hydrates. */
@@ -141,7 +171,10 @@ body #modal form .fieldGlass[data-glass-mounted] input:not([type=hidden]){
 }
 :is(.prefTabs,.browseTabs,#browsePicker) button{height:40px;min-height:0;border-radius:20px}
 .tabLens{border-radius:20px}
-[data-lens-tabs] [data-glass-highlight]{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--chip);z-index:-1}
+/* GlassLens reads RGB from the flat highlight. Pass the composited shade:
+   a translucent CSS color would travel at its full, much brighter RGB. */
+[data-lens-tabs] [data-glass-highlight]{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:#483e60;z-index:-1}
+.light [data-lens-tabs] [data-glass-highlight]{background:#e5dcfc}
 [data-lens-tabs][data-glass-moving] [data-glass-highlight]{opacity:0}
 :is(.prefTabs,.browseTabs,#browsePicker)[data-glass-moving] button[aria-checked=true]{background:transparent;box-shadow:none}
 .platformCheck{display:inline-flex;align-items:center;isolation:isolate;min-height:40px;max-width:100%}
@@ -155,6 +188,13 @@ body #modal form .fieldGlass[data-glass-mounted] input:not([type=hidden]){
 .confirmSlide>[data-glass-host]{color:var(--font);background:var(--button-clear);box-shadow:var(--button-edge)}
 .confirmSlide input[type=range]{appearance:auto}
 .confirmSlide:focus-within{outline:2px solid var(--accent);outline-offset:1px;border-radius:var(--r-pill)}
+dm-widget{display:inline-flex;align-items:center;position:relative;min-width:0;isolation:isolate}
+dm-widget.tickWidget{flex:none}
+dm-widget.levelWidget{flex:1}
+.levelWidget [data-theme],.levelWidget>div{min-width:0;width:100%}
+.levelWidget:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px;border-radius:20px}
+dm-widget :is([role=checkbox],[role=switch]){padding:0;border:none;box-shadow:none;background:transparent}
+dm-widget canvas{max-width:none}
 .browseTools{gap:var(--glass-gap);align-items:center}
 main .glassChoice,main .prefLevel,main .browseTools .browseFilter,main .browseTools .ic,
 dialog .glassChoice,.prefRow .glassChoice{height:48px;min-height:48px;border-radius:24px}
@@ -235,7 +275,7 @@ body.still .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-pos
 #content .browseBatch .browseActions .glyphAction,#content .subactions .glyphAction{
   height:40px;min-height:40px;min-width:40px;width:40px;padding:0
 }
-#content .subactions>.ic,#player #now>.ic,#player .volumeBox>.ic{width:40px;height:40px;flex:none}
+#player #now>.ic,#player .volumeBox>.ic{width:40px;height:40px;flex:none}
 #content .subactions>.pill{min-height:40px}
 #content .subactions:not(:empty){
   position:relative;isolation:isolate;width:fit-content;max-width:100%;border-radius:24px;
@@ -333,4 +373,9 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
 @media(forced-colors:active){
   #account,#arrows,#search,[role=toolbar]{box-shadow:none;outline:1px solid ButtonText}
   button:focus-visible{outline-color:Highlight}
+  .choiceOption.cursor,[role=radio][aria-checked=true]{outline:2px solid Highlight;outline-offset:-4px}
+  [role=radio]:focus-visible{border:2px dashed ButtonText}
+  .levelStops i,.levelLane.unselected .levelStops i{
+    forced-color-adjust:none;background:CanvasText;border:1px solid Canvas;opacity:1
+  }
 }

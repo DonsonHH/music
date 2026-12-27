@@ -79,6 +79,7 @@ let expiry,leaving=false,afterLogin='';
 // interface module
 function clearSession(){
   if(leaving)return;
+  cancelAccountCheck();
   resetSources();
   discoveryStop();disposeQR();stopMedia();coverQueue.reset();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
   audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
@@ -173,7 +174,7 @@ async function refresh(initial){
     resetSources();
     discoveryReset();stopMedia();coverQueue.reset();tintPlayer(null);current=null;queue=[];db.clear();results=[];visible=[];
     historyIds=[];likes=[];lists=[];playNext=[];removedSong=null;random=false;loop=0;query='';$('query').value='';
-    trail=[{view:'home',top:0}];at=0;view='home';settingsTab='playback';platformData={};settingsSeq++;
+    trail=[{view:'home',top:0}];at=0;view='home';settingsTab='playback';platformData={};cancelAccountCheck();
     hydratePreferences();
   }
   armExpiry(data.remaining);library=data.tracks;loadedLibrary=true;
@@ -341,6 +342,7 @@ function render(){
     if(inTabs)$('content').querySelector('.prefTabs [aria-checked=true]')?.focus({preventScroll:true});
     $('content').querySelectorAll('input[type=range]').forEach(drawSlider);
     if(settingsTab==='accounts')enhancePlatformCheck();
+    enhanceFields();
     return;
   }
   if(view==='home'){
@@ -870,11 +872,16 @@ function more(id){
   songSheet(t,'<div class="songChoices"><div class="songQuick">'+quick+'</div>'+
     (tools?'<div class="songOptions">'+tools+'</div>':'')+(remove?'<div class="songRemove">'+remove+'</div>':'')+'</div>');
 }
-async function change(id,action,value){
-  await request('track',{id,action,value});closePanels();
+async function change(id,action,value,origin=modal.firstElementChild){
+  await request('track',{id,action,value});
+  if(leaving)return;
+  if(origin&&modal.contains(origin))hideDialog();
   if(action==='remove'){
     db.delete(id);queue=queue.filter(x=>x!==id);playNext=playNext.filter(x=>x!==id);results=results.filter(x=>x.id!==id);
-    if(current?.id===id){stopMedia();current=null;stage(false)}
+    if(current?.id===id){
+      stopMedia();current=null;temporaryQuality='';
+      if(isShown(stageUI))stage(false,false,true,{preserveDialog:true});
+    }
   }
   await refresh();
 }
@@ -1118,7 +1125,7 @@ async function action(code){
     break;
   case 'publish':await change(id,'visibility',true);toast('已加入公开精选');break;
   case 'remove':confirmRemoval('从曲库移除？','《'+get(id).title+'》将从曲库、喜欢和相关歌单中移除。'+(get(id).source==='local'?'同时删除这次补录的音频副本。':''),'confirmRemove:'+id,'确认移除');break;
-  case 'confirmRemove':await change(id,'remove');toast('曲目已移除');break;
+  case 'confirmRemove':await removeRecording(id);break;
   case 'create':listEditor(null,id);break;
   case 'fillList':pickSongsForList();break;
   case 'findSongs':findSongs($('localFind')?.closest('.localSearch').hidden);break;

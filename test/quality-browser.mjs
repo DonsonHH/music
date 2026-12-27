@@ -299,6 +299,12 @@ try{
   assert.match(await badge.innerText(),/标准/);
   assert.equal(await page.locator('audio').getAttribute('src'),null);
   const active=Promise.withResolvers();
+  const preview=Promise.withResolvers();
+  await page.route('**/api/quality/*',async r=>{await preview.promise;await r.fulfill({json:{source:'qq',tiers:[],state:'preview'}})},{times:1});
+  await badge.click();await speed.click();await slider.waitFor();preview.resolve();
+  await page.locator('[data-do=autoTier]:disabled').waitFor();
+  assert.equal(await slider.getAttribute('aria-label'),'播放倍速');
+  await page.keyboard.press('Escape');
   await page.route('**/api/active/*',async r=>{
     await active.promise;
     await r.fulfill({json:{source:'qq',format:'WAV',preview:true}});
@@ -306,9 +312,13 @@ try{
   await page.locator('[data-pref=short]').click();
   await page.locator('#controls .mainPlay').click();
   await page.waitForFunction(()=>document.querySelector('audio').currentTime>0);
-  await badge.click();await slider.waitFor();await speed.click();
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',tiers:['standard'],state:'ready'}}),{times:1});
+  await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();
+  await panel.locator('[data-do=onlyTier]').focus();
   active.resolve();
   await page.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('试听'));
+  assert(await speed.evaluate(b=>b===document.activeElement),'late preview hands focus to the remaining speed control');
+  await speed.click();
   assert.equal(await slider.getAttribute('aria-label'),'播放倍速');
   assert(await automatic.isDisabled(),'a late preview also disables automatic quality in speed mode');
   await speed.click();

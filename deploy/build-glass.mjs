@@ -25,12 +25,13 @@ const licenses=new Set(['Liquid Glass UI · '+origin.upstream+' @ '+origin.ref,r
   ...components.map(n=>read(join(deps,n,'LICENSE')))]);
 // Scope the registry component's utilities to the action and confirmation. No
 // Tailwind preflight or global utility classes can restyle the native player.
-const actionSource=['glass-action-button.tsx','glass-slide-to-confirm.tsx'].map(n=>read(join(vendor,n))).join('\n');
+const actionSource=['glass-action-button.tsx','glass-slide-to-confirm.tsx','controls/RangeSlider.tsx','controls/Switch.tsx','controls/Checkbox.tsx','controls/shared.ts']
+  .map(n=>read(join(vendor,n))).join('\n');
 const tailwind=await require('tailwindcss').compile(
   read(join(deps,'tailwindcss','theme.css')).replace('@theme default','@theme inline')+
   // The app sets 15px on :root. Keep the kit's four-pixel spacing scale
   // independent of that typography, including the icon and the droplet.
-  '\n@theme inline { --spacing: 4px; --text-sm: 14px; }\n:is(.platformCheck,.confirmSlide) { @tailwind utilities; }');
+  '\n@theme inline { --spacing: 4px; --text-sm: 14px; }\n:is(.platformCheck,.confirmSlide,dm-widget) { @tailwind utilities; }');
 const tokens=actionSource.replace(/\/\/[^\n]*/g,'').split(/[\s`'"${}]+/);
 const utilities=tailwind.build([...tokens,'bg-violet-200','text-violet-950','bg-rose-600','text-white']);
 const actionCSS=require('esbuild').transformSync(utilities,{loader:'css',minify:true,target:'es2022'}).code;

@@ -90,13 +90,17 @@ async function check(width,mode){
       }
     }
     await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
-    assert.equal(await page.locator('.switchGlass .switchDrop').count(),3);
+    assert.equal(await page.getByRole('switch').count(),3);
     assert.equal(await page.getByRole('switch',{name:'彩色平台图标'}).count(),1);
-    assert.equal(await page.locator('.adjust .rangeOrb').count(),3);
+    assert.equal(await page.locator('.adjust').getByRole('slider').count(),3);
     const marker=page.locator('[data-pref=coverProgress]+.switchDrop');
-    const before=await marker.boundingBox();
+    const before=await marker.count()?await marker.boundingBox():null;
     await page.locator('[data-pref=coverProgress]').uncheck();
-    await page.waitForFunction(x=>document.querySelector('[data-pref=coverProgress]+.switchDrop').getBoundingClientRect().x<x-12,before.x);
+    await page.waitForFunction(x=>{
+      const glyph=document.querySelector('[data-pref=coverProgress]+.switchDrop');
+      if(glyph&&x!==null)return glyph.getBoundingClientRect().x<x-12;
+      return document.querySelector('[data-pref=coverProgress]')?.getAttribute('aria-checked')==='false';
+    },before?.x??null);
     await page.locator('[data-pref=font]').fill('120');
     await wait(()=>document.querySelector('[data-value=font]').textContent==='120%');
     await page.locator('[data-pref=offset]').fill('-3.5');
@@ -130,9 +134,13 @@ async function check(width,mode){
       await page.waitForTimeout(480);
       assert.equal(await page.locator('.control-light').count(),0,'closing an overlay removes the stationary pointer highlight');
       await page.waitForSelector('#lensLayer',{state:'hidden'});
-      await page.waitForTimeout(1000);
+      // A cold GPU can finish preflight while we are sampling. Let the
+      // newly mounted slider paint before measuring its idle frame budget.
+      await page.waitForFunction(()=>!window.Worker||!window.OffscreenCanvas||!window.WebGL2RenderingContext||
+        window.dmGlass&&window.dmGlass.status!=='waiting',null,{timeout:21000});
+      await page.waitForTimeout(1400);
       const a=await page.evaluate(()=>window.framesRequested);
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(1150);
       const diff=await page.evaluate(()=>window.framesRequested)-a;
       assert.equal(diff,0,'no JS render loop at rest');
       await page.locator('[data-pref=motion]').fill('0');
@@ -181,9 +189,9 @@ async function check(width,mode){
       await page.route('**/api/platform',r=>r.fulfill({json:{checked,platforms:{}}}));
       await click('.profile');await click('dialog [data-do="tab:accounts"]');
       const refresh=page.locator('[data-do=refreshAccounts]:enabled');
-      await refresh.click();await page.waitForSelector('[data-do=refreshAccounts]:enabled svg');
+      await refresh.click();await page.waitForSelector('[data-do=refreshAccounts] :is(.taskDone,[data-glass-draw])');
       checked=false;await refresh.click();await page.waitForSelector('.prefError');
-      assert.equal(await refresh.locator('svg').count(),0,'partial result must not show a success mark');
+      assert.equal(await refresh.locator('.taskDone,[data-glass-draw]').count(),0,'partial result must not show a success mark');
     }else await page.keyboard.press('Escape');
     await page.waitForSelector('dialog',{state:'hidden'});
     assert.deepEqual(errors,[]);

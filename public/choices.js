@@ -1,3 +1,15 @@
+// Keep the travelling lens and keyboard position while a tab's content
+// changes. A change in available actions (including sign-out) gets a new bar.
+function retainSegments(previous,fresh){
+  if(!previous||!fresh)return;
+  const entries=[...previous.querySelectorAll('button')],next=fresh.querySelectorAll('button');
+  if(entries.length!==next.length||entries.some((b,i)=>b.dataset.do!==next[i].dataset.do||b.textContent!==next[i].textContent))return;
+  entries.forEach((b,i)=>{
+    const state=next[i].getAttribute('aria-checked');
+    if(b.getAttribute('aria-checked')!==state)b.setAttribute('aria-checked',state);
+  });
+  fresh.replaceWith(previous);
+}
 // One keyboard-accessible listbox for fixed settings and dynamic collections.
 // Choice data stays with its trigger, so rerendered search views cannot submit
 // options from a previous account or list.

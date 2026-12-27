@@ -14,18 +14,6 @@ function updateGlassLabel(el,html){
   for(const node of [...el.childNodes])if(!node.matches?.('dm-skin,dm-bridge'))node.remove();
   el.append(fragment.content);
 }
-// Keep the travelling lens and keyboard position while a tab's content
-// changes. A change in available actions (including sign-out) gets a new bar.
-function retainSegments(previous,fresh){
-  if(!previous||!fresh)return;
-  const entries=[...previous.querySelectorAll('button')],next=fresh.querySelectorAll('button');
-  if(entries.length!==next.length||entries.some((b,i)=>b.dataset.do!==next[i].dataset.do||b.textContent!==next[i].textContent))return;
-  entries.forEach((b,i)=>{
-    const state=next[i].getAttribute('aria-checked');
-    if(b.getAttribute('aria-checked')!==state)b.setAttribute('aria-checked',state);
-  });
-  fresh.replaceWith(previous);
-}
 const glassControls=(()=>{
   const panel=actionBars+','+passiveGlass;
   const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
@@ -33,7 +21,7 @@ const glassControls=(()=>{
   let wanted,loading=false,failed=false;
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){
-    if(!(node instanceof Element))return;
+    if(!(node instanceof Element)||node.closest('dm-widget,.platformCheck,.confirmSlide'))return;
     const shortcut=node.closest('.songQuick button,.newChoice');
     if(shortcut&&!shortcut.matches(':disabled,[aria-disabled=true]'))return shortcut;
     const el=node.closest(panel+','+separate);

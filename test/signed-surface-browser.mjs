@@ -56,7 +56,11 @@ async function layout(){
     const s=getComputedStyle(b);return [s.backgroundImage,s.boxShadow,s.color,b.offsetHeight];
   });
   await height('#now>.ic,#player .volumeBox .ic,#controls button,#tools>.ic',40);
+  check(await page.locator('#rail').evaluate(el=>{
+    const s=getComputedStyle(el);return (s.backdropFilter||s.webkitBackdropFilter||'none')==='none';
+  }),'a structural sidebar must not consume a glass capture');
   await click('#account [data-do=preferences]');
+  await height('.prefHead .qualityJump',48);
   const tabs=await group('.prefTabs');
   await click('[data-do="tab:accounts"]');await page.locator('[data-do="unlink:qq"]').waitFor();
   await height('.serviceButtons button',40);await photo(page,'accounts');
@@ -74,10 +78,10 @@ async function layout(){
   const results=await group('.browseTabs');
   check([tabs,results].every(s=>JSON.stringify(s)===JSON.stringify(picker)),'segment selection changed skin between search, results and preferences');
   await click('main .track [data-do^="more:"]');
-  await height('#modal .songQuick button',48);await photo(page,'quick');
+  await height('#modal .songQuick button',48);await height('#modal .songCap .ic',40);await photo(page,'quick');
   await page.keyboard.press('Escape');
-  for(const [width,height,index] of [[568,320,2],[320,568,4],[844,390,4],[1024,600,4],[1440,900,4]]){
-    await page.setViewportSize({width,height});
+  for(const [width,h,index] of [[568,320,2],[320,568,4],[844,390,4],[1024,600,4],[1440,900,4]]){
+    await page.setViewportSize({width,height:h});
     const chip=page.locator('.sourceChip').nth(index);
     await chip.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     await chip.click();const el=page.locator('#sourcePicker');await el.waitFor();
@@ -85,7 +89,8 @@ async function layout(){
       const b=p.getBoundingClientRect(),dock=document.querySelector('#player').getBoundingClientRect();
       return [b.top,b.height,b.bottom-dock.top,p.scrollHeight];
     });
-    console.log(engine,'source menu',width,height,bounds);
+    await height('#sourcePicker .pickerHead .ic',40);
+    console.log(engine,'source menu',width,h,bounds);
     check(bounds[0]>=0&&bounds[1]>=44&&bounds[2]<=0,width+' picker overlaps dock or loses all usable room');
     await photo(page,'sources-'+width);
     const last=el.locator('.sourceOption').last();
@@ -96,6 +101,12 @@ async function layout(){
     });
     check(reachable,width+' last rendition cannot be selected');
     await page.keyboard.press('Escape');await el.waitFor({state:'hidden'});
+  }
+  for(const width of [1440,971,760,679,390,320]){
+    await page.setViewportSize({width,height:820});
+    await page.locator('#tools [data-do=queue]').click();await page.locator('#queue .queueCap').waitFor();
+    await height('#queue .queueCap>.ic,#queue .queueModes button',40);
+    await page.keyboard.press('Escape');await page.locator('#queue').waitFor({state:'hidden'});
   }
   await page.close();
 }
@@ -134,6 +145,7 @@ async function fields(){
 async function removeLocal(){
   const page=await open('dark',false),click=sel=>page.locator(sel).first().click();
   let removes=0,decline=true;
+  const waiting=Promise.withResolvers(),done=Promise.withResolvers();
   await page.route('**/api/library',async route=>{
     const result=await route.fetch(),library=await result.json();
     library.tracks=[{...sample,id:'file-example',source:'local',saved:true,cover:'/art/morning.webp'}];
@@ -144,6 +156,7 @@ async function removeLocal(){
     assert.equal(route.request().postDataJSON().id,'file-example');
     removes++;
     if(decline)return route.fulfill({status:409,json:{error:'现在无法移除'}});
+    waiting.resolve();await done.promise;
     await route.fulfill({json:{ok:true}});
   });
   await page.reload();await page.locator('#browseHome').waitFor();
@@ -181,9 +194,20 @@ async function removeLocal(){
     assert.equal(removes,1);assert(await page.locator('#modal').isVisible());
     await page.waitForTimeout(720);decline=false;
     await thumb.focus();await page.keyboard.down('Enter');
-    try{await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:4200})}
+    try{await page.locator('.removalActions .destructive[aria-busy=true]').waitFor({state:'attached',timeout:4600})}
     finally{await page.keyboard.up('Enter')}
   }else{decline=false;await click('[data-do="confirmRemove:file-example"]')}
+  await waiting.promise;
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const fallback=page.locator('[data-do="confirmRemove:file-example"]');
+  await fallback.waitFor();
+  assert(await fallback.isDisabled(),'a visual fallback cannot offer an already pending removal');
+  await page.keyboard.press('Escape');
+  await click('#rail [data-do=create]');const draft=page.locator('#newList [name=name]');
+  await draft.fill('保持编辑');
+  done.resolve();
+  await page.locator('#notice').filter({hasText:'曲目已移除'}).waitFor({state:'attached'});
+  assert(await draft.isVisible()&&await draft.inputValue()==='保持编辑','late removal cannot replace a new draft');
   assert.equal(removes,ready?2:1);
   await page.close();console.log(engine,'local copy removal, cancel and deliberate confirmation passed');
 }
@@ -227,10 +251,39 @@ async function optics(theme){
   console.log(engine,theme,ready?'mounted':'native','contrast',ratios);
   check(Math.min(...ratios)>=4.5,theme+' unreadable control '+ratios.join('/'));
   if(ready){
+    await page.emulateMedia({colorScheme:theme==='light'?'dark':'light'});
+    await page.waitForFunction(t=>document.querySelector('[data-pref=priority] dm-skin')?.dataset.glassTone===t,
+      theme==='light'?'dark':'light',{timeout:4200});
+    await page.waitForTimeout(240);
+    check((await contrast(button))>=4.5,'a mounted surface must follow the updated theme');
     await page.evaluate(()=>window.dispatchEvent(new Event('dm:lens-unavailable')));
     await button.hover();await page.waitForTimeout(180);
     check(!await page.locator('[data-glass-target]').count(),theme+' failed effects reattached on hover');
   }
+  await page.close();
+}
+async function cancelDrag(){
+  const page=await open('dark',false);
+  const query=page.locator('#query'),bar=page.locator('#browsePicker');
+  await query.fill('雨林');await bar.waitFor();
+  const from=bar.locator('[data-browse-kind=song]'),to=bar.locator('[data-browse-kind=album]');
+  const submitted=[];
+  page.on('request',r=>{if(new URL(r.url()).searchParams.get('op')==='search')submitted.push('search')});
+  await from.hover();await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  await page.waitForTimeout(300);
+  for(const vertical of [true,false]){
+    const a=await from.boundingBox(),b=await to.boundingBox();
+    await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();
+    if(vertical)await page.mouse.move(a.x+a.width/2,a.y+130,{steps:8});
+    else await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:8});
+    await page.mouse.move(b.x+b.width/2,b.y+165,{steps:5});await page.mouse.up();
+    await page.waitForTimeout(180);
+    assert.deepEqual(submitted,[],'dragging away cannot submit a search');
+    assert.equal(await from.getAttribute('aria-checked'),'true');
+  }
+  await to.click();await page.locator('.browseTabs').waitFor();
+  assert.deepEqual(submitted,['search'],'a subsequent deliberate click submits once');
   await page.close();
 }
 async function action(){
@@ -280,6 +333,121 @@ async function action(){
   console.log(engine,'platform probe',mounted?'GlassActionButton':'native','failure, retry, success and cleanup passed');
   await page.close();
 }
+async function sessionActions(){
+  const page=await open('dark',false);
+  const press=sel=>page.locator(sel).first().click();
+  const settings='[data-do="tab:accounts"]',button=page.locator('[data-do=refreshAccounts]');
+  await press('#account [data-do=preferences]');await page.locator(settings).hover();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||!window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:22000});
+  await press(settings);await page.locator('[data-do="unlink:qq"]').waitFor();
+  const gate=Promise.withResolvers(),start=Promise.withResolvers(),calls=[];
+  await page.route('**/api/platform',async r=>{
+    const op=r.request().postDataJSON().action;
+    calls.push(op);if(op==='status'){start.resolve();await gate.promise}
+    await r.fulfill({json:{checked:op==='status',platforms:{qq:{bound:true,playback:'available',probeKbps:777}}}});
+  });
+  try{
+    await button.focus();await page.keyboard.press('Enter');
+    await start.promise;
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.locator('[data-do=refreshAccounts]:not([data-glass-host])').waitFor();
+    assert(await button.evaluate(b=>b===document.activeElement),'the focused action stays focused on renderer fallback');
+    assert(await button.isDisabled());
+    await press('[data-do="tab:appearance"]');await press(settings);
+    await page.waitForTimeout(230);
+    assert(await button.isDisabled(),'a pending check survives navigating to another tab and back');
+    assert.deepEqual(calls,['status']);
+  }finally{gate.resolve()}
+  await page.locator('.platformLine small').filter({hasText:'777'}).waitFor();
+  assert(await button.isEnabled());
+  await page.close();
+}
+async function contrastMode(){
+  if(engine!=='chromium')return;
+  const page=await open('dark',true);
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await page.locator('#account [data-do=preferences]').click();
+  const current=page.locator('.prefTabs [aria-checked=true]');
+  const outline=b=>b.evaluate(el=>getComputedStyle(el).outlineStyle!=='none'&&parseFloat(getComputedStyle(el).outlineWidth)>=2);
+  assert(await outline(current),'high-contrast tabs must indicate the current section');
+  await page.locator('[data-pref=priority]').click();await page.keyboard.press('ArrowDown');
+  assert(await outline(page.locator('.choiceOption.cursor')),'high-contrast listbox cursor');
+  await photo(page,'high-contrast');await page.keyboard.press('Escape');
+  await page.locator('[data-pref=quality]').click();
+  assert(await page.locator('.levelStops i').first().evaluate(el=>getComputedStyle(el).forcedColorAdjust==='none'||
+    parseFloat(getComputedStyle(el).borderWidth)>=1),'the manual stops remain visible in forced colors');
+  await page.close();
+}
+async function settingsControls(){
+  const page=await open('dark',false);
+  const press=sel=>page.locator(sel).first().click();
+  await press('#account [data-do=preferences]');
+  await page.locator('[data-do="tab:appearance"]').hover();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await press('[data-do="tab:appearance"]');
+  if(ready){
+    await page.locator('dm-widget[data-setting=font] canvas').first().waitFor({state:'attached',timeout:3200});
+    assert.equal(await page.locator('.prefBox .levelWidget').count(),3,'all appearance ranges use one slider treatment');
+  }
+  const font=page.getByRole('slider',{name:'歌词大小'}),toggle=page.getByRole('switch',{name:'彩色平台图标'});
+  assert.equal(await toggle.count(),1);assert.equal(await font.count(),1);
+  await page.waitForTimeout(400);await photo(page,'adjust');
+  const selected=page.locator('.prefTabs [aria-checked=true]');
+  const ratio=await contrast(selected);
+  console.log('tab contrast during travel',ratio);
+  assert(ratio>=4.5);
+  if(ready){
+    const sample=await selected.evaluate(el=>{
+      const ink=getComputedStyle(el.querySelector('[data-glass-highlight]')).backgroundColor;
+      return [ink,getComputedStyle(el).color];
+    });
+    assert.match(sample[0],/^rgb\(/,'the moving lens takes its opaque color from the highlight');
+  }
+  await font.press('ArrowRight');await page.locator('[data-value=font]').filter({hasText:'105%'}).waitFor();
+  const offset=page.getByRole('slider',{name:'歌词提前量'});
+  await offset.press('ArrowLeft');await page.locator('[data-value=offset]').filter({hasText:'-0.1'}).waitFor();
+  if(ready){
+    const row=page.locator('dm-widget[data-setting=font]'),area=await row.boundingBox();
+    await page.mouse.click(area.x+area.width*.82,area.y+area.height/2);
+    await page.waitForFunction(()=>parseInt(document.querySelector('[data-value=font]').textContent)>115);
+    await font.press('Home');
+    for(let i=0;i<5;i++)await font.press('ArrowRight');
+    await page.locator('[data-value=font]').filter({hasText:'105%'}).waitFor();
+  }
+  await toggle.press('Space');assert(await toggle.isChecked());
+  await page.locator('.iconPref').getByText('彩色平台图标',{exact:true}).click();
+  assert(!await toggle.isChecked(),'clicking the visible switch caption toggles once');
+  await toggle.press('Space');assert(await toggle.isChecked());
+  if(ready)assert.equal(await page.locator('dm-widget[data-setting=colorMarks] canvas').count(),1);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('dm-widget').first().waitFor({state:'detached'});
+  assert(await toggle.isChecked()&&await toggle.evaluate(b=>b===document.activeElement));
+  assert.equal(await page.locator('[data-pref=font]').inputValue(),'105');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  if(ready)await page.locator('dm-widget[data-setting=font] canvas').waitFor({state:'attached',timeout:2900});
+  const motion=page.getByRole('slider',{name:'动态光影'});
+  await motion.press('Home');await page.locator('dm-widget').first().waitFor({state:'detached'});
+  assert.equal(await motion.inputValue(),'0');
+  assert(await motion.evaluate(el=>el===document.activeElement),'turning off motion cannot discard keyboard focus');
+  await motion.press('End');
+  assert.equal(await motion.inputValue(),'100');
+  if(ready)await page.locator('dm-widget[data-setting=font] canvas').waitFor({state:'attached',timeout:2900});
+  await page.locator('#query').fill('海风');await page.locator('#query').press('Enter');
+  await press('.browseFilter');
+  const filter=page.getByRole('checkbox',{name:'隐藏不足 60 秒的试听'});
+  if(ready)await page.locator('dm-widget[data-filter=short] canvas').first().waitFor({state:'attached',timeout:3200});
+  assert.equal(await filter.count(),1);assert(await filter.isChecked());
+  await filter.press('Space');await page.waitForTimeout(360);
+  assert(!await filter.isChecked());
+  await photo(page,'filters');
+  await page.locator('[data-do="browse:select"]').click();
+  assert(await filter.isDisabled());
+  await page.locator('[data-do="browse:select"]').click();
+  assert(await filter.isEnabled());
+  await page.close();console.log(engine,'settings controls',ready?'registry widgets':'native');
+}
 async function popovers(){
   const page=await open('dark',false);
   const press=sel=>page.locator(sel).first().click();
@@ -328,6 +496,10 @@ try{
   if(run('layout'))await layout();
   if(run('optics'))for(const theme of ['dark','light'])await optics(theme);
   if(run('action'))await action();
+  if(run('session'))await sessionActions();
+  if(run('cancel'))await cancelDrag();
+  if(run('forced'))await contrastMode();
+  if(run('widgets'))await settingsControls();
   if(run('popovers'))await popovers();
   if(run('fields'))await fields();
   if(run('slide'))await removeLocal();

@@ -25,9 +25,10 @@ function toggleLyrics(){
   updateLyricButton();
   progress();syncLyrics(true);
 }
-function stage(show,alternate=false,immediate=false){
+function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
   if(show&&!current)return;
-  closePanels(immediate);
+  if(preserveDialog){hideQuality(false,true);closeSource(false,true)}
+  else closePanels(immediate);
   if(show){
     clearPull();
     stageUI.classList.remove('dismissing','pulling');

@@ -146,8 +146,10 @@ function trackLens(el,kind,active){
   if(awaitingLens.size>=6)awaitingLens.delete(awaitingLens.keys().next().value);
   awaitingLens.set(el,kind);requestLens();
 }
+let activeEffects=false;
 function syncEffects(){
   if(!effectsAllowed()){
+    activeEffects=false;
     window.dmGlass?.clear();
     awaitingLens.clear();
     if(lensIdle){
@@ -157,7 +159,15 @@ function syncEffects(){
     releasePresses();
     for(const pulse of document.querySelectorAll('.control-pulse')){for(const a of pulse.getAnimations())a.cancel();pulse.remove()}
     window.dmLens?.destroy();
-  }else if(!lensLoading&&!lensIdle&&!$('lensLayer')&&document.readyState==='complete'){
+    return;
+  }
+  if(!activeEffects){
+    activeEffects=true;
+    if(window.dmGlass?.status==='ready')queueMicrotask(()=>{
+      if(effectsAllowed())window.dispatchEvent(new Event('dm:glass-ready'));
+    });
+  }
+  if(!lensLoading&&!lensIdle&&!$('lensLayer')&&document.readyState==='complete'){
     const idle=()=>{
       lensIdle=0;
       if(!effectsAllowed())return;
@@ -171,7 +181,10 @@ for(const query of [lowGlass,reduced])query.addEventListener('change',syncEffect
 navigator.connection?.addEventListener?.('change',syncEffects);
 window.addEventListener('load',syncEffects,{once:true});
 window.addEventListener('pageshow',event=>{if(event.persisted)syncEffects()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncEffects()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)activeEffects=false;
+  else syncEffects();
+});
 
 // Every range remains a native input for assistive devices and keyboard use.
 // Only its visual thumb moves. A programmatic playhead update never wakes GL.
@@ -234,7 +247,7 @@ document.addEventListener('change',e=>{
   if(e.target.matches('.switchGlass input'))setDrop(e.target);
 },true);
 
-const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card,#verses button,.platformCheck [data-glass-host],[data-lens-tabs] button),.choiceOption,.glassChoice';
+const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card,#verses button,.platformCheck [data-glass-host],[data-lens-tabs] button,dm-widget button),.choiceOption,.glassChoice';
 const lightTarget=motionTarget+',.card,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,.collectionTop,.remoteAlbum,.platformLine,#search,dialog input';
 // A shared surface for related controls. Stay under the renderer's six
 // active targets and avoid any WebGL work per song or per table row.

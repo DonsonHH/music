@@ -22,7 +22,9 @@
 | 播放、队列、列表操作 | 同组图标共享一个外框。Tab 进入整组，方向键和 Home、End 在组内移动，回车执行。 |
 | 搜索类型、设置分栏 | 用 [GlassLens](https://liquidglass.onemorethink.dev/docs/tabs) 显示选中位置。搜索框中预选类型不会自动提交关键词。 |
 | 设置里的单选列表、音质详情、同曲音源 | 使用 [GlassPopup](https://liquidglass.onemorethink.dev/docs/select) 的三种展开方式。列表从选择框拉开，音质面板从按钮展开，音源菜单朝可用空间弹出。 |
-| 检查授权与音质 | [GlassActionButton](https://liquidglass.onemorethink.dev/docs/action-button) 在检查期间保留焦点并阻止重复提交。完成只表示检查已运行，各平台结果以对应行显示为准。 |
+| 外观和歌词调节 | 三个 [RangeSlider](https://liquidglass.onemorethink.dev/docs/slider) 共用一种样式。音质需要先预览再确认，保留独立的离散档位和原生滑杆。 |
+| 设置开关和筛选 | [Switch](https://liquidglass.onemorethink.dev/docs/switch) 用于开关，[Checkbox](https://liquidglass.onemorethink.dev/docs/checkbox) 用于组合筛选。多选歌曲保留原生复选框，避免为每行创建画布。 |
+| 检查授权与音质 | [GlassActionButton](https://liquidglass.onemorethink.dev/docs/action-button) 在检查期间保留焦点并阻止重复提交。切换页面后再回来会继续等待同一次检查，切换平台授权会放弃旧结果。各平台结果以对应行显示为准。 |
 | 删除本地音频副本 | 启用 [Slide to Confirm](https://liquidglass.onemorethink.dev/docs/slide-to-confirm) 时，拖动到末端或在滑杆上长按回车确认。部分滑动不会提交。普通歌单编辑沿用对话框。 |
 | 歌词和播放键 | 手动浏览歌词时，第一次 Esc 回到当前行，第二次才收起播放器。若有浮层，先关闭浮层。 |
 

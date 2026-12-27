@@ -607,6 +607,7 @@ const discovery=(()=>{
       row?.querySelector(selector)?.focus({preventScroll:true});
     }
     if(e?.selecting||e?.batch)for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],[data-discovery-filter],.browseFilter'))b.disabled=true;
+    if(filterOpen&&typeof enhanceFields==='function')enhanceFields();
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
       const field=$('withinCollection');
       field.focus({preventScroll:true});field.setSelectionRange(focused.selectionStart,focused.selectionEnd);
@@ -699,7 +700,9 @@ const discovery=(()=>{
         tools.querySelector('.browseFilter')?.setAttribute('aria-expanded',String(filterOpen));
         if(filterOpen&&!$('content').querySelector('.filterTray'))tools.insertAdjacentHTML('afterend',filters());
         const tray=$('content').querySelector('.filterTray');
-        setSurface(tray,filterOpen,()=>tray.remove());return}
+        setSurface(tray,filterOpen,()=>tray.remove());
+        if(filterOpen&&typeof enhanceFields==='function')enhanceFields();
+        return}
       case 'select':return selectionMode(e,!e.selecting);
       case 'all':{
         const shown=visible.slice(0,e.limit);
@@ -768,12 +771,19 @@ const discovery=(()=>{
     if(event.target.id!=='withinCollection'||event.key!=='Escape'||event.isComposing)return;
     event.preventDefault();event.stopPropagation();action('browse:stopFind');
   });
+  function changeFilter(key,enabled){
+    if(!owner||leaving||!active||active.selecting||active.batch||!['clean','short','merge'].includes(key))return;
+    const previous=document.activeElement?.closest('[data-discovery-filter]')?.dataset.discoveryFilter;
+    prefs[key]=enabled;save(prefName(),prefs);render();
+    if(previous===key)$('content').querySelector('[data-discovery-filter="'+key+'"]')?.focus({preventScroll:true});
+  }
   $('content').addEventListener('change',event=>{
     if(!owner||leaving||!active)return;
     const target=event.target,key=target.dataset.discoveryFilter,id=target.dataset.trackSelect;
     if(target.hasAttribute('data-browse-source'))return changeSource(target.value);
     if(key==='clean'||key==='short'||key==='merge'){
-      prefs[key]=target.checked;save(prefName(),prefs);render();return;
+      if(!target.closest('dm-widget'))changeFilter(key,target.checked);
+      return;
     }
     if(id&&active.selecting){
       if(target.checked)active.selected.add(id);else active.selected.delete(id);
@@ -790,7 +800,7 @@ const discovery=(()=>{
     if(!active?.selecting||active?.batch)return false;
     selectionMode(active,false);return true;
   }
-  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain};
+  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain,changeFilter};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

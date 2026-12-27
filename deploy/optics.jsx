@@ -6,6 +6,7 @@ import {GlassActionButton} from '../vendor/liquid-glass/glass-action-button';
 import {GlassSlideToConfirm} from '../vendor/liquid-glass/glass-slide-to-confirm';
 import {GlassLens} from '../vendor/liquid-glass/glass-lens';
 import {openPopup,closePopup,detachPopup,clearPopups} from './music-popup';
+import {fields,releaseFields} from './music-widgets';
 import {GlassLayer} from '../vendor/liquid-glass/glass-layer';
 import {getGlassEngine,setGlassTempo} from '../vendor/liquid-glass/engine';
 import {sweepFrom,sweepPage} from '../vendor/liquid-glass/glass-sweep';
@@ -31,6 +32,13 @@ function excludeContent(node){
   if(node.firstElementChild)for(const child of node.querySelectorAll(privatePaint))child.setAttribute('data-glass-skip','');
 }
 let check,confirmation;
+// These utilities are scoped to the kit's controls. Keep one stylesheet
+// regardless of the number of sliders, switches or dialogs on the page.
+function installUtilities(){
+  if(document.getElementById('dm-utilities'))return;
+  const css=document.createElement('style');css.id='dm-utilities';
+  css.textContent=MUSIC_ACTION_CSS;document.head.append(css);
+}
 function endConfirmation(){
   if(!confirmation)return;
   const {trigger,slot,watch}=confirmation;
@@ -71,7 +79,7 @@ function confirmLocal(trigger,run){
 }
 function mountCheck(slot,run){
   if(!slot?.isConnected||check?.slot===slot||!ready||!activate())return;
-  const original=slot.firstElementChild;
+  const original=slot.querySelector('button:not([data-glass-host])');
   // Never replace a focused or pending native action during a cold start.
   if(!original||original.matches(':focus,:active,:disabled,[aria-busy=true]'))return;
   unmountCheck();
@@ -86,8 +94,8 @@ function unmountCheck(){
   if(!slot.isConnected)return;
   const wasFocused=slot.contains(document.activeElement);
   slot.prepend(original);
-  slot.dispatchEvent(new Event('dm:restore-action'));
   if(wasFocused)original.focus({preventScroll:true});
+  slot.dispatchEvent(new Event('dm:restore-action'));
 }
 function selectedSegment(el){
   const selected=el.querySelector('button[role=radio][aria-checked=true]');
@@ -103,7 +111,6 @@ function selectedSegment(el){
 function paint(){
   const nodes=[];
   if(confirmation)nodes.push(createPortal(<>
-    <style>{MUSIC_ACTION_CSS}</style>
     <GlassSlideToConfirm size="md" fillClassName="bg-rose-600 text-white" shimmer={false}
       pendingLabel="正在移除…" successLabel="已移除" errorLabel="滑动重试"
       onConfirm={confirmation.run}>滑动删除音频副本</GlassSlideToConfirm>
@@ -120,7 +127,6 @@ function paint(){
       value={selectedSegment(host)}/>,host,key+'-tabs'));
   }
   if(check)nodes.push(createPortal(<>
-    <style>{MUSIC_ACTION_CSS}</style>
     <GlassActionButton data-do="refreshAccounts" material="tinted" className="bg-violet-200 text-violet-950"
       pendingLabel="正在检查…" successLabel="检查完成" errorLabel="重新检查"
       resetAfter={2400} onAction={check.run}>检查授权与音质</GlassActionButton>
@@ -139,6 +145,7 @@ function remove(el){
 }
 function clear(){
   wanted=null;
+  releaseFields(true);
   clearPopups();
   if(!surfaces.size&&!check&&!confirmation)return;
   endConfirmation();
@@ -198,11 +205,13 @@ function activate(){
   if(root)return true;
   try{
     if(!getGlassEngine()){enabled=false;return false}
+    if(document.getElementById('player'))installUtilities();
     excludeContent(document.body);
     setGlassTempo('quick');
     root=createRoot(document.createDocumentFragment(),{onUncaughtError:()=>{enabled=false;clear()}});
     const watch=new MutationObserver(mutations=>{
       for(const record of mutations)for(const node of record.addedNodes)excludeContent(node);
+      releaseFields();
       if(!surfaces.size&&!check)return;
       if(mutations.some(m=>m.type==='attributes'||m.removedNodes.length))detach();
     });
@@ -243,6 +252,9 @@ function sync(){
 }
 window.dmGlass={
   show,clear,mountCheck,confirmLocal,
+  fields(container,onInput){
+    if(ready&&activate())fields(container,onInput);
+  },
   connect(anchor,panel,opening){
     return ready&&activate()&&openPopup(anchor,panel,opening);
   },

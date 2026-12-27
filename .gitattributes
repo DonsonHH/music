@@ -3,3 +3,5 @@
 *.webp binary
 *.avif binary
 *.ico binary
+# Preserve the pinned upstream blob, including its final empty line.
+vendor/liquid-glass/controls/glass/physics.ts whitespace=trailing-space,-blank-at-eof

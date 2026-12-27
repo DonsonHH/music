@@ -77,7 +77,7 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 仓库已包含生成的光学脚本，无需在服务器上安装 React。更新前请查看 [上游来源和校验值](../vendor/liquid-glass/source.json)。在独立的 React 19 与 Tailwind 4 项目中按[官方安装说明](https://liquidglass.onemorethink.dev/docs/installation)运行 `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json`。核对需要的文件与固定提交，保留上游源文件和许可。界面适配集中在 `deploy/optics.jsx` 和 `deploy/music-popup.jsx`。
 
-开发机安装仓库声明的依赖后运行 `node deploy/build-glass.mjs`，随后加 `--check` 验证产物。UI SDK 和 Tailwind 用于构建异步按钮与滑动确认，工具类只作用在对应的局部容器内。构建时跳过两组可能阻塞显卡驱动的通用预编译，保留按需编译与上游光学公式。背景采样通过 `data-glass-skip` 排除敏感区域与内联 SVG，保持现有页面安全策略。
+开发机安装仓库声明的依赖后运行 `node deploy/build-glass.mjs`，随后加 `--check` 验证产物。UI SDK 和 Tailwind 只参与开发机构建。工具类限制在异步按钮、滑动确认和 `deploy/music-widgets.jsx` 的局部容器，整页最多增强 8 个设置和筛选控件。光学引擎按需工作，构建时跳过两组可能阻塞显卡驱动的通用预编译。保留上游原文件和光学公式。背景采样通过 `data-glass-skip` 排除敏感区域与内联 SVG，保持现有页面安全策略。
 
 ## 测试
 

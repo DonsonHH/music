@@ -57,6 +57,7 @@ function manualAuth(source){
     <button class="pill primary">保存授权</button></form>`);
 }
 function bindingChanged(){
+  cancelAccountCheck();
   clearQQCheck();
   coverRevision++;
   const onlineLyrics=displayedLyric||lyricChoices.size||lyricAbort;
