@@ -753,7 +753,7 @@ function parseLrc(lrc){
     const text=row.replace(/\[\d+:\d+(?:[.:]\d+)?\]/g,'').replace(/<\d+:\d+(\.\d+)?>/g,'').trim();
     if(!text)continue;
     for(const m of row.matchAll(/\[(\d+):(\d+)(?:[.:](\d+))?\]/g)){
-      const at=Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||'0'));
+      const at=Math.max(0,Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||'0'))-offset);
       if(!Number.isFinite(at))continue;
       if(!groups.has(at))groups.set(at,new Set());
       groups.get(at).add(text);
@@ -765,7 +765,7 @@ function parseLrc(lrc){
   for(const [at,group] of groups){
     const text=[...group].find(s=>!creditLine.test(s))||group.values().next().value;
     group.delete(text);
-    lines.push({time:Math.max(0,at-offset),text,secondary:[...group]});
+    lines.push({time:at,text,secondary:[...group]});
   }
   return lines.sort((a,b)=>a.time-b.time);
 }
@@ -1162,7 +1162,8 @@ document.addEventListener('keydown',e=>{
   if(isShown($('qualityMenu'))&&qualityKey(e))return;
   if(e.key==='Escape'){
     if(!$('queue').hidden||document.body.classList.contains('menu'))closePanels();
-    else if(!$('stage').hidden)stage(false);
+    else if(isShown($('stage'))&&scrollUntil){e.preventDefault();lyricFollow.follow()}
+    else if(isShown($('stage')))stage(false);
     else if(e.target!==$('query')&&discovery.escapeSelection())e.preventDefault();
     else $('query').blur();
   }

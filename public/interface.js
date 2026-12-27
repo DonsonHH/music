@@ -134,6 +134,7 @@ function requestLens(){
 }
 function trackLens(el,kind,active){
   if(!el)return;
+  if(kind==='press'&&el.hasAttribute('data-glass-mounted'))active=false;
   if(!active){
     awaitingLens.delete(el);
     window.dmLens?.track(el,kind,false);
@@ -336,6 +337,9 @@ function illuminate(x,y,el){
   if(!el||!finePointer.matches||!effectsAllowed())return clearLight();
   const button=opticalTarget(el);
   hoverControl(button);
+  if(button?.hasAttribute('data-glass-mounted')){
+    cancelAnimationFrame(lightFrame);lightFrame=0;lightTargetNode=null;light?.remove();return;
+  }
   lightTargetNode=el;lightX=x;lightY=y;
   if(lightFrame)return;
   lightFrame=requestAnimationFrame(()=>{
@@ -415,7 +419,7 @@ document.addEventListener('pointerdown',e=>{
   pressTargets.set(e.pointerId,{el,optic,x:e.clientX,y:e.clientY});
   if(optic||!el.closest(segmentRail+',.option,.choiceOption,.sourceOption,.navrow'))pressControl(optic||el,true);
   if(optic)trackLens(optic,'press',true);
-  ripple(el,e.clientX,e.clientY);
+  if(!optic?.hasAttribute('data-glass-mounted'))ripple(el,e.clientX,e.clientY);
 },true);
 for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pressEnd,true);
 function releasePresses(){

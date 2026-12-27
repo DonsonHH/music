@@ -19,7 +19,10 @@ function placeListeningMenu(el,target){
   const clampX=x=>Math.max(inset,Math.min(maxX,x));
   let x=clampX(cx-el.offsetWidth/2),ceiling=inset;
   let end=docked?dock.top-inset:rect.top-inset,start=rect.bottom+inset;
-  const floor=(inside||docked?dock.top:innerHeight)-inset;
+  // Every source menu shares the viewport with the transport, including
+  // menus opened on a search result in a short landscape window.
+  const floor=(dock.height?Math.min(innerHeight,dock.top):innerHeight)-inset;
+  end=Math.min(end,floor);
   if(staged){
     const safeTop=$('stage').querySelector('.stageTop').getBoundingClientRect().bottom+5;
     if(alongside){
@@ -36,10 +39,10 @@ function placeListeningMenu(el,target){
   }
   const above=docked||(!inside&&(end-ceiling>=el.offsetHeight||end-ceiling>floor-start));
   const room=above?end-ceiling:floor-start;
-  const limit=Math.max(staged?44:100,Math.min(innerHeight-2*inset,room));
+  const limit=Math.max(44,Math.min(floor-inset,room));
   el.style.maxHeight=(el.id==='sourcePicker'?Math.min(limit,innerHeight*.65,490):limit)+'px';
   el.classList.toggle('shortPicker',limit<245);
-  const y=Math.max(inset,Math.min(innerHeight-el.offsetHeight-inset,above?end-el.offsetHeight:start));
+  const y=Math.max(inset,Math.min(floor-el.offsetHeight,above?end-el.offsetHeight:start));
   el.style.top=y+'px';el.style.left=x+'px';
   el.dataset.side=above?'above':'below';
   el.style.transformOrigin=Math.max(16,Math.min(cx-x,el.offsetWidth-16))+'px '+(above?'bottom':'top');

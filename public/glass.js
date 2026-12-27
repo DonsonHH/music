@@ -15,6 +15,8 @@ const glassControls=(()=>{
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){
     if(!(node instanceof Element))return;
+    const shortcut=node.closest('.songQuick button,.newChoice');
+    if(shortcut&&!shortcut.matches(':disabled,[aria-disabled=true]'))return shortcut;
     const el=node.closest(panel+','+separate);
     if(!el||node.closest(':disabled,[aria-disabled=true]')||el.closest(ignore))return;
     const parent=el.closest(panel);
@@ -142,6 +144,13 @@ function tabStop(bar,target){
   if(!bar.getAttribute('role'))bar.setAttribute('role',bar.matches(segmentRail)?'radiogroup':'toolbar');
   if(!bar.getAttribute('aria-label'))bar.setAttribute('aria-label',barLabels[bar.id]||
     (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':'队列操作'));
+  return next;
+}
+// The same toolbar exposes fewer actions in the compact dock. No mutation of
+// the buttons accompanies that change, so refresh its single entry explicitly.
+function syncTransportFocus(previous){
+  const bar=$('controls'),entry=tabStop(bar);
+  if(previous&&bar.contains(previous)&&!previous.getClientRects().length)entry?.focus({preventScroll:true});
 }
 function updateBars(){
   for(const bar of document.querySelectorAll(focusBars))tabStop(bar);

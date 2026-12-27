@@ -118,8 +118,23 @@ try{
   assert((await blur()).every(v=>v===0),'manual browsing reveals clear lines');
   await page.locator('#lyricFollow').click();
   await page.locator('#lyricFollow').waitFor({state:'hidden'});
+  await page.locator('#stage [data-do=collapse]').focus();
+  await page.locator('#verses').evaluate(el=>el.dispatchEvent(new WheelEvent('wheel',{deltaY:150})));
+  await page.locator('#lyricFollow').waitFor();
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#lyricFollow').isHidden()&&await page.locator('#stage:not([inert])').isVisible(),
+    'Escape after a wheel gesture follows the lyrics even when focus is on the collapse button');
   await page.emulateMedia({reducedMotion:'reduce'});
   assert((await blur()).every(v=>v===0),'motion opt-out also removes animated blur');
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#controls .mainPlay').focus();
+  await page.keyboard.press('Home');
+  assert(await page.locator('#controls > button:first-of-type').evaluate(b=>b===document.activeElement));
+  await page.keyboard.press('Escape');
+  await page.locator('#stage').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#controls > button:visible[tabindex="0"]').count(),1,
+    'a hidden shuffle key must not take the entire compact transport out of the tab order');
+  assert(await page.locator('#controls .mainPlay').evaluate(b=>b===document.activeElement&&b.tabIndex===0));
   await page.close();
   const bright=await open(1440,900,{bright:true,reduce:true});
   await bright.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth===60);
@@ -144,7 +159,7 @@ try{
   assert(Math.abs(landscape.anchor-.5)<.04,'rotation must centre the new line geometry');
   await compact.close();
   const bilingual=await open(390,844,{dpr:2,reduce:true,
-    lrc:'[00:00.00]双语示例主行\n[00:00]Second language\n[00:00.000]Second language\n[00:10]في البداية\n[00:20]作曲：示例'});
+    lrc:'[offset:500]\n[00:00.00]双语示例主行\n[00:00.25]Second language\n[00:00.000]Second language\n[00:10]في البداية\n[00:20]作曲：示例'});
   await bilingual.locator('[data-do=lyricView]').click();
   const dual=await sample(bilingual,'bilingual');
   const lines=bilingual.locator('#verses button');
@@ -158,7 +173,8 @@ try{
   await lines.first().press('ArrowDown');assert(await lines.nth(1).evaluate(b=>document.activeElement===b));
   assert(Math.abs(dual.anchor-.5)<.04&&!dual.overflow);
   await bilingual.close();
-  const plain=await open(390,844,{reduce:true,font:125,lrc:Array.from({length:45},(_,i)=>'无时间轴的示例文本 '+i).join('\n')});
+  const plain=await open(390,844,{reduce:true,font:125,lrc:Array.from({length:470},(_,i)=>'无时间轴的示例文本 '+i).join('\n')});
+  assert.match(await plain.locator('#verses p').textContent(),/示例文本 469$/,'long text keeps its last line');
   const staticText=await plain.locator('#verses').evaluate(pane=>{
     const p=pane.querySelector('p'),style=getComputedStyle(pane),top=p.getBoundingClientRect().top-pane.getBoundingClientRect().top;
     pane.scrollTop=pane.scrollHeight;

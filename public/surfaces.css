@@ -52,8 +52,8 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
   box-shadow:var(--wellEdge),0 0 0 2px color-mix(in srgb,var(--accent) 38%,transparent);
   background:color-mix(in srgb,var(--bg) 72%,transparent)
 }
-#rail .navrow.selected,.prefTabs button[aria-checked=true],.browseTabs button[aria-pressed=true],
-#browsePicker button[aria-checked=true],.choiceOption.cursor,.sourceOption[aria-pressed=true]{
+#rail .navrow.selected,:is(.prefTabs,.browseTabs,#browsePicker) button[aria-checked=true],
+.choiceOption.cursor,.sourceOption[aria-pressed=true]{
   background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow);color:var(--ink)
 }
 #rail .navrow.selected>svg{color:var(--accent)}

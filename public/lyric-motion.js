@@ -140,7 +140,6 @@ const lyricFollow=(()=>{
   pane.addEventListener('scroll',()=>{if(scrollUntil&&!held)browse()},{passive:true});
   pane.addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
-    if(e.key==='Escape'&&scrollUntil){e.preventDefault();e.stopPropagation();follow();return}
     const row=e.target.closest('button'),i=row?Number(row.dataset.do.split(':')[1]):activeLine;
     if(['PageDown','PageUp'].includes(e.key)){browse();return}
     if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key)||!verses.length)return;
@@ -160,5 +159,5 @@ const lyricFollow=(()=>{
     if(document.hidden)reset();
     else if(isShown($('stage')))syncLyrics(true);
   });
-  return {reset,sync,schedule};
+  return {reset,sync,schedule,follow};
 })();

@@ -384,7 +384,7 @@ async function findLyrics(track,signal,selection){
       const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
       if(lines.length)return {lines,...origin};
       const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
-      if(text&&!plain)plain={text:text.slice(0,5000),...origin};
+      if(text&&!plain)plain={text,...origin};
     }catch{if(signal.aborted)return}
     finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }

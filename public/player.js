@@ -33,7 +33,7 @@ function stage(show,alternate=false,immediate=false){
     stageUI.classList.remove('dismissing','pulling');
     stageUI.style.removeProperty('--pull');
     setSurface(stageUI,true);$('shell').inert=true;
-    document.body.classList.add('immersive');syncThemeColor();
+    document.body.classList.add('immersive');syncThemeColor();syncTransportFocus();
     stageUI.classList.toggle('alternate',alternate);
     updateLyricButton();setSurface($('notice'),false);
     stageArt();loadLyrics();
@@ -45,7 +45,9 @@ function stage(show,alternate=false,immediate=false){
       sceneMotion?.stop();
       stageUI.style.removeProperty('--pull');
       stageUI.classList.remove('pulling','dismissing','alternate');
+      const priorFocus=document.activeElement;
       $('shell').inert=false;document.body.classList.remove('immersive');
+      syncTransportFocus(priorFocus);
       syncThemeColor();updateLyricButton();
       if(!prefs.dockLyrics)clearLyrics();
       sleeve.replaceChildren();

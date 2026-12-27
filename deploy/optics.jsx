@@ -13,12 +13,16 @@ let wanted,serial=0,enabled=true,root,preflight,ready=false;
 const url=document.currentScript?.src||document.currentScript?.dataset.glassWorker;
 const selector='[data-glass]';
 const backdrop='header,#player,#rail,#stage,.prefBox,.hero,.browseFeature,.browseTools,.browseBatch,.subactions,#queue,dialog,.sheet,.switches,.userRow,main';
-const except='input,textarea,svg,video,canvas,audio,iframe,[data-glass-host],[data-glass-skip],[data-glass-mounted],#verses,.queueRows,#qrFrame,.profile,#rows,#events,#fields';
+// Exclude the native label from the very first capture, before the skin
+// reports that it is ready. Otherwise it can be painted behind itself.
+const except='input,textarea,svg,video,canvas,audio,iframe,[data-glass-host],[data-glass-skip],[data-glass-target],#verses,.queueRows,#qrFrame,.profile,#rows,#events,#fields';
 const cap=12;
 function paint(){
-  root.render([...surfaces.values()].map(({skin,key,still,tinted,face})=>
+  root.render([...surfaces.values()].map(({skin,key,still,tinted,face,native})=>
     createPortal(<GlassLayer material={tinted?'tinted':'clear'} surface={face} trigger="[data-glass-target]"
-      backdrop={backdrop} except={except} live={false} swell={!still} pull={!still} />,skin,key)));
+      backdrop={backdrop} except={except} live={false} swell={!still&&!native} pull={!still&&!native}
+      darkSurface={native&&face==='hybrid'?'liquid':undefined}
+      optics={native?{dark:{tint:.84}}:undefined} />,skin,key)));
 }
 function remove(el){
   const item=surfaces.get(el);
@@ -62,7 +66,9 @@ function mount(el){
   watch.observe(skin,{attributes:true,attributeFilter:['data-glass-ready']});
   el.setAttribute('data-glass-target','');
   el.prepend(skin);
-  surfaces.set(el,{key:String(++serial),skin,still,tinted,face,watch});
+  // The native music host already moves its label and backing as a unit.
+  // A second, full button swell would stretch and illuminate the face twice.
+  surfaces.set(el,{key:String(++serial),skin,still,tinted,face,watch,native:!!document.getElementById('player')});
   paint();
 }
 function activate(){
@@ -121,8 +127,12 @@ window.dmGlass={
     }catch{return false}
   }
 };
-document.addEventListener('pointerover',intent,{passive:true,capture:true});
-document.addEventListener('pointerdown',intent,{passive:true,capture:true});
+// Native music controls already dispatch intent and own the renderer
+// failure policy. A second listener would remount a failed lens.
+if(!document.getElementById('player')){
+  document.addEventListener('pointerover',intent,{passive:true,capture:true});
+  document.addEventListener('pointerdown',intent,{passive:true,capture:true});
+}
 document.addEventListener('visibilitychange',sync);
 window.addEventListener('pagehide',clear);
 reduce.addEventListener('change',sync);
@@ -130,4 +140,4 @@ navigator.connection?.addEventListener?.('change',sync);
 // A retained lens is only a rendering cache. Never keep old account surfaces.
 window.addEventListener('dm:glass-clear',clear);
 const current=document.querySelector('[data-glass]:hover,[data-glass]:active');
-if(current)show(current);
+if(current&&!document.getElementById('player'))show(current);
