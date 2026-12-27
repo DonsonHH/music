@@ -43,6 +43,15 @@ const paneSize=new ResizeObserver(()=>{
 });
 paneSize.observe(pane);
 
+// Some engines consider a partially visible row focused even when the
+// fixed player covers its lower half. Respect the pane's scroll padding
+// and reveal the visible control around a slider's hidden native input.
+$('content').addEventListener('focusin',({target})=>{
+  if(!target.matches(':focus-visible'))return;
+  const control=target.closest('dm-widget,.liquidRange,.switchGlass')||target;
+  control.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+});
+
 // The horizontal gesture is restricted to the drawer. Vertical list scrolling,
 // button taps and the system back gesture at the viewport edge remain native.
 let railSwipe;

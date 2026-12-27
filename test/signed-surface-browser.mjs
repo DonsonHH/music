@@ -132,6 +132,37 @@ async function layout(){
   }
   await page.close();
 }
+async function focusClearance(){
+  const page=await open('dark',false);
+  await page.setViewportSize({width:568,height:320});
+  async function step(key){
+    await page.keyboard.press(key);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const box=await page.evaluate(()=>{
+      const el=document.activeElement;
+      if(!el.closest('main'))return null;
+      const node=el.closest('dm-widget,.liquidRange,.switchGlass')||el;
+      const r=node.getBoundingClientRect(),header=document.querySelector('header'),dock=document.querySelector('#player');
+      return {label:el.getAttribute('aria-label')||el.className,top:r.top-header.getBoundingClientRect().bottom,
+        bottom:dock.getBoundingClientRect().top-r.bottom};
+    });
+    if(!box)return false;
+    assert(box.top>=-1&&box.bottom>=-1,`${key} focused control behind a fixed bar: ${JSON.stringify(box)}`);
+    return true;
+  }
+  await page.locator('#account [data-do=preferences]').click();
+  const tab=page.locator('[data-do="tab:appearance"]');
+  await tab.hover();await waitForOptics(page);await tab.click();await tab.focus();
+  for(let i=0;i<7;i++)assert(await step('Tab'));
+  const query=page.locator('#query');
+  await query.fill('海风');await query.press('Enter');
+  const first=page.locator('.sourceChip').first();
+  await first.waitFor();await first.focus();
+  for(const key of ['Tab','Shift+Tab'])for(let i=0;i<12;i++)assert(await step(key));
+  assert(await first.evaluate(e=>document.activeElement===e));
+  console.log(engine,'settings and search keyboard focus clear of both fixed bars');
+  await page.close();
+}
 async function fields(){
   const page=await open('dark',false),query=page.locator('#query');
   await query.hover();await query.click();
@@ -544,6 +575,7 @@ async function popovers(){
 try{
   const run=key=>!process.env.CASES||process.env.CASES.split(',').includes(key);
   if(run('layout'))await layout();
+  if(run('focus'))await focusClearance();
   if(run('optics'))for(const theme of ['dark','light'])await optics(theme);
   if(run('action'))await action();
   if(run('session'))await sessionActions();
