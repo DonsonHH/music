@@ -70,7 +70,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
 #controls :is([data-do=prev],[data-do=next]) svg{width:25px;height:25px}
 #player .ic:active{transform:none}
 #player .volumeBox .ic{width:32px}
-#player #seek{height:22px;margin:0;touch-action:none}
+#player #seek{height:24px;margin:0;touch-action:none}
 .timeline{gap:11px;font-variant-numeric:tabular-nums}
 .timeline time{min-width:30px;font-size:11px;text-align:center;color:var(--muted)}
 #seek{--track:linear-gradient(to right,var(--accent) var(--pct),#908da64d var(--pct)) center/100% 4px no-repeat}
@@ -91,15 +91,15 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   #now{gap:3px}#now .open{gap:9px}#now .mini img{width:48px;height:48px}
 }
 @media(max-width:759px){
-  :root{--dockInset:12px;--dockHeight:68px;--dockBottom:max(12px,env(safe-area-inset-bottom))}
-  #player{grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding:0 10px 3px;border-radius:var(--r-lg)}
+  :root{--dockInset:12px;--dockHeight:74px;--dockBottom:max(12px,env(safe-area-inset-bottom))}
+  #player{grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding:0 10px 9px;border-radius:var(--r-lg)}
   #now .mini img{width:42px;height:42px;border-radius:var(--r-sm)}
   #now .open strong{font-size:14px}#now .open small{font-size:11.5px}
   #now .currentSource,#now>.ic,.idleMusic{display:none}
   body:not(.immersive) #controls :is([data-do=shuffle],[data-do=loop]),body:not(.immersive) #tools [data-do=lyricView]{display:none}
-  body:not(.immersive) .timeline{position:absolute;bottom:-1px;left:42px;right:42px}
+  body:not(.immersive) .timeline{position:absolute;bottom:-5px;left:42px;right:42px}
   body:not(.immersive) .timeline time{display:none}
-  body:not(.immersive) #player #seek{height:16px;--track:linear-gradient(to right,var(--accent) var(--pct),#9893ac42 var(--pct)) center/100% 3px no-repeat}
+  body:not(.immersive) #player #seek{height:24px;--track:linear-gradient(to right,var(--accent) var(--pct),#9893ac42 var(--pct)) center/100% 3px no-repeat}
   #controls,#tools{gap:1px}
   #controls .ic,#tools .ic{width:36px;height:42px}
   #controls .mainPlay svg{width:24px;height:24px}

@@ -99,8 +99,10 @@ async function review(width,height,storageState,extra=false){
   }
   let step='load';
   try{
-    const response=await page.goto(url,{waitUntil:'commit'});assert(response.ok());
-    await page.locator('.browseCompact .card').nth(5).waitFor({state:'attached'});
+    const response=await page.goto(url,{waitUntil:'domcontentloaded'});assert(response.ok());
+    // Await the rendered list in its own document. A card may be replaced
+    // when late artwork arrives, especially while WebKit adopts a handle.
+    await page.waitForFunction(()=>document.querySelectorAll('#browseHome .browseCompact .card').length>=6);
     assert.notEqual(await page.evaluate(()=>document.readyState),'loading');
     const audio=page.locator('audio');
     assert(await audio.evaluate(a=>{a.volume=1;return a.volume===0}));

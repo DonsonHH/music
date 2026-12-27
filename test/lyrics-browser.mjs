@@ -49,7 +49,7 @@ async function open(width,height,{font=100,motion=85,reduce=false,dpr=1,lrc=time
   });
   await page.addInitScript(({key,font,motion})=>localStorage.setItem(key,JSON.stringify({font,motion})),
     {font,motion,key:bright?'dm.owner.preferences':'dm.visitor.preferences'});
-  await page.goto(base,{waitUntil:'commit'});
+  await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#now .open').click();
   await page.locator('#verses .active,#verses p').first().waitFor({state:'attached'});
   assert(await page.locator('audio').evaluate(a=>{a.volume=1;return a.volume===0}));

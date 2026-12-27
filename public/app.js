@@ -196,7 +196,7 @@ function shell(){
   $('nav').innerHTML+=discoveryNav();
   $('query').maxLength=owner?2000:100;
   updatePlaceholder();
-  $('query').setAttribute('aria-label',owner?'搜歌曲、歌单、专辑或粘贴链接':$('query').placeholder);
+  $('query').setAttribute('aria-label',owner?'搜歌曲、歌单、专辑或粘贴链接':'搜索歌曲、歌手或专辑');
   $('playlistNav').innerHTML=`<div class="sectionLabel">歌单${btn('create','新建歌单','plus',17)}</div>`+
     [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('')+
     (owner&&!lists.length?'<button class="firstList" data-do="create">创建第一张歌单</button>':'');
@@ -210,7 +210,8 @@ function shell(){
     `<button class="profile" data-do="account" aria-label="${owner?'账号菜单':'登录'}"><span>${owner?esc([...viewer.name][0]):icon('user',17)}</span><b>${owner?esc(viewer.name):'登录'}</b></button>`;
 }
 function updatePlaceholder(){
-  $('query').placeholder=innerWidth<=360?'搜索音乐':owner?(innerWidth<=460?'搜音乐或粘贴链接':'搜歌曲、歌单、专辑或粘贴链接'):'搜索歌曲、歌手或专辑';
+  $('query').placeholder=innerWidth<=360?'搜索音乐':owner?(innerWidth<=425?'搜歌或贴链接':innerWidth<=530?'搜音乐或粘贴链接':'搜歌曲、歌单、专辑或粘贴链接'):
+    innerWidth<=425?'搜歌名或歌手':'搜索歌曲、歌手或专辑';
 }
 window.addEventListener('resize',updatePlaceholder);
 function go(target,index){

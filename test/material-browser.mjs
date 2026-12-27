@@ -57,8 +57,23 @@ async function check(width,mode){
     if(mode==='layout'){
       await shot('home');
       await heights('header #search,header .ic,header .profile',48);
+      const fitsQuery=async()=>expect(await page.locator('#query').evaluate(field=>{
+        const ctx=document.createElement('canvas').getContext('2d'),style=getComputedStyle(field);
+        ctx.font=style.fontSize+' '+style.fontFamily;
+        return ctx.measureText(field.placeholder).width<=field.clientWidth+1;
+      }),'the search hint must fit in the editable area');
+      await fitsQuery();
       await heights('main .heroActs button',48);
       await heights('#controls button',40);
+      const seekRoom=await page.evaluate(()=>{
+        const area=document.querySelector('#seek').getBoundingClientRect();
+        const overlap=[...document.querySelectorAll('#now button,#controls button,#tools button')].filter(b=>{
+          const r=b.getBoundingClientRect();
+          return r.width&&r.right>area.left&&r.left<area.right&&Math.min(r.bottom,area.bottom)-Math.max(r.top,area.top)>.5;
+        }).map(b=>b.dataset.do);
+        return {height:area.height,visible:area.bottom<=innerHeight,overlap};
+      });
+      expect(seekRoom.height>=24&&seekRoom.visible&&!seekRoom.overlap.length,'seek target stays clear of transport '+JSON.stringify(seekRoom));
       expect(await page.locator('.dots button').evaluateAll(items=>items.every(el=>el.offsetWidth>=24&&el.offsetHeight>=24)),
         'carousel positions have individual hit areas');
       if(width<=759){
@@ -73,6 +88,7 @@ async function check(width,mode){
       await click('#account [data-do=preferences]');
       await page.locator('.prefTabs').waitFor();
       await shot('settings');
+      await fitsQuery();
       await heights('.prefTabs',48);
       await heights('main .glassChoice,main .prefLevel',48);
       expect(await page.locator('[data-do=resetPrefs]').evaluate(el=>el.offsetHeight>=32),'reset is a compact control');
