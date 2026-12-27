@@ -160,7 +160,35 @@ async function alternatives(){
     console.log(engine,'reset dropped alternatives and an oversized image was rejected permanently');
   }finally{await page.close()}
 }
+async function transientCollections(){
+  const {page,errors}=await library(route=>route.fulfill({body:art,contentType:'image/webp'}));
+  try{
+    const tries={};
+    await page.route('**/api/explore-cover/*',route=>{
+      const key=new URL(route.request().url()).pathname.split('/').at(-1);
+      tries[key]=(tries[key]||0)+1;
+      if(key==='missing')return route.fulfill({status:404});
+      if(key==='busy'||tries[key]===1)return route.fulfill({status:503});
+      assert.equal(route.request().headers()['x-music-user'],'owner');
+      return route.fulfill({body:art,contentType:'image/webp'});
+    });
+    await page.route('**/api/explore?*',route=>{
+      const op=new URL(route.request().url()).searchParams.get('op');
+      const items=op==='mine'?['transient','busy','missing'].map(id=>({id,source:'qq',type:'playlist',
+        title:'演示歌单 '+id,cover:'/api/explore-cover/'+id,count:2})):[];
+      return route.fulfill({json:{items,tracks:[]}});
+    });
+    await page.reload();await page.click('#nav [data-view=home]');
+    await page.locator('.browseCompact .card').first().waitFor();
+    await page.waitForFunction(()=>document.querySelector('.browseCompact img[data-cover-url$="/transient"]')?.naturalWidth>0,null,{timeout:5200});
+    await page.waitForTimeout(1100);
+    assert.deepEqual(tries,{transient:2,busy:2,missing:1});
+    assert.deepEqual(errors,[]);
+    console.log(engine,'one retry for visible busy collection art, none on missing images');
+  }finally{await page.close()}
+}
 try{
+  await transientCollections();
   await sharedSleeve();
   await alternatives();
   await pressure(art);

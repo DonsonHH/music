@@ -18,6 +18,7 @@ const coverQueue=(()=>{
   }
   function reset(){
     for(const key of cache.keys())discard(key);
+    for(const item of waiting.values())clearTimeout(item.retry);
     waiting.clear();
     for(const ctl of running.values())ctl.abort();
     visibility.disconnect();
@@ -68,6 +69,16 @@ const coverQueue=(()=>{
     try{
       const r=await fetch(key,{signal:ctl.signal,priority:'low',credentials:'same-origin',
         headers:{'X-Music-User':viewer?.id||'guest'}});
+      // A brief gateway error must not pin a visible playlist to the
+      // placeholder for the entire missing-art cooldown. One retry joins
+      // the normal low-priority queue, never a parallel load or a hot loop.
+      const pending=waiting.get(key);
+      if(!ctl.signal.aborted&&pending&&!pending.retried&&key.startsWith('/api/explore-cover/')&&
+         [502,503,504].includes(r.status)&&!r.headers.has('retry-after')){
+        pending.retried=true;
+        pending.retry=setTimeout(()=>{pending.retry=0;if(waiting.get(key)===pending)schedule()},850);
+        await r.body?.cancel();return;
+      }
       if(!r.ok||!/^image\/(jpeg|png|webp|gif|avif)\b/i.test(r.headers.get('content-type')||'')||
          Number(r.headers.get('content-length'))>maximum){await r.body?.cancel();throw Error()}
       const blob=await r.blob();
@@ -107,9 +118,9 @@ const coverQueue=(()=>{
     let slots=limit-running.size,free=maximum;
     for(const item of cache.values())if(item.images.size){slots--;free-=item.size}
     for(const key of running.keys())free-=waiting.get(key)?.bytes||0;
-    for(const [key,{bytes}] of waiting){
+    for(const [key,{bytes,retry}] of waiting){
       if(slots<=0||running.size>=3)break;
-      if(running.has(key)||bytes>free)continue;
+      if(retry||running.has(key)||bytes>free)continue;
       slots--;free-=bytes;
       const ctl=new AbortController();
       running.set(key,ctl);fetchCover(key,ctl);
@@ -153,7 +164,7 @@ const coverQueue=(()=>{
         if(img.closest('#now')&&cache.get(key)?.images.has(img))continue;
         release(img);
         waiting.get(key)?.images.delete(img);
-        if(waiting.get(key)?.images.size===0){waiting.delete(key);running.get(key)?.abort()}
+        if(waiting.get(key)?.images.size===0){clearTimeout(waiting.get(key).retry);waiting.delete(key);running.get(key)?.abort()}
         continue;
       }
       if(!waiting.has(key))waiting.set(key,{images:new Set(),bytes:1});
@@ -179,8 +190,19 @@ const coverQueue=(()=>{
       for(const [key,{images}] of waiting){
         for(const img of images)if(!img.isConnected)images.delete(img);
         if(!images.size){
+          // Home sections resolve independently, replacing the same visible
+          // card before IntersectionObserver has delivered its new entry.
+          // Keep the outstanding request and retry budget across that gap.
+          const same=document.querySelector('img[data-cover-url="'+CSS.escape(key)+'"]');
+          if(same){
+            const r=same.getBoundingClientRect();
+            if(r.width&&r.height&&r.top<innerHeight+100&&r.bottom>-100&&r.left<innerWidth&&r.right>0){
+              images.add(same);continue;
+            }
+          }
+          clearTimeout(waiting.get(key)?.retry);
           waiting.delete(key);
-          if(!document.querySelector('img[data-cover-url="'+CSS.escape(key)+'"]'))running.get(key)?.abort();
+          if(!same)running.get(key)?.abort();
         }
       }
       schedule();
