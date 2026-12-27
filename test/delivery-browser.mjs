@@ -55,6 +55,7 @@ try{
   await page.waitForSelector('.hero');
   const first=await page.locator('main .card .art').first().boundingBox();
   const last=await page.locator('main .card .art').last().boundingBox();
+  console.log(engine,width,'cover delta',Number((first.y-firstCover.y).toFixed(2)),Number((last.y-lastCover.y).toFixed(2)));
   for(const field of ['x','y','width','height'])for(const [ready,preview] of [[first,firstCover],[last,lastCover]])
     assert(Math.abs(ready[field]-preview[field])<2,width+'px, no cover jump at '+field);
   assert.equal(await page.locator('#guestArt,#pendingClient').count(),0);

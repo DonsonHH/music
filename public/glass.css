@@ -40,6 +40,8 @@ body.still dm-skin{display:none}
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 /* Small actions have a real target even when the visible glyph is tiny. */
 button.link{min-height:32px;border-radius:16px}
+/* Reserve the compact action's height before the guest shell hydrates. */
+#guestArt .heading{min-height:32px}
 button.link:is([data-do=resetPrefs],.switchAuth,.retryLevels,[data-do=rematch]){
   background:var(--button-clear);box-shadow:var(--button-edge);padding-inline:14px
 }

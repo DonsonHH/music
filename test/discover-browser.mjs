@@ -20,7 +20,7 @@ function host(){
   const prefs={clean:true,short:true},prefName=()=>'mock';
   const save=()=>{},toast=message=>$('notice').textContent=message;
   const setSurface=(el,open,finish)=>{if(!el)return;el.hidden=!open;if(!open)finish?.()};
-  const syncSearch=()=>{},moveIndicator=()=>{};
+  const syncSearch=()=>{},moveIndicator=()=>{},canAnimate=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
   // choices module
   const canDownload=()=>$('download').checked;
   const musicBatch=(action,ids,title)=>{$('commands').textContent=JSON.stringify({action,ids,title})};
@@ -127,6 +127,7 @@ async function check(width){
     assert.equal(calls.at(-1).short,'0');await fits();
     await search('重试');await main.getByText('暂时无法获取').waitFor();await act('retry');await tracks(2);
     await main.locator('[data-browse-source]').click();await page.getByRole('option',{name:'Spotify',exact:true}).click();
+    assert.deepEqual(errors,[],'the source choice should close cleanly before dispatching its change');
     await main.getByText('Spotify 匿名服务暂不可用').waitFor();assert(!/没有找到/.test(await main.innerText()));
     const provider=main.locator('[data-browse-source]');
     assert(await provider.evaluate(el=>el===document.activeElement),'platform retains focus through a network response');
