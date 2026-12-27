@@ -31,7 +31,9 @@ const tailwind=await require('tailwindcss').compile(
   read(join(deps,'tailwindcss','theme.css')).replace('@theme default','@theme inline')+
   // The app sets 15px on :root. Keep the kit's four-pixel spacing scale
   // independent of that typography, including the icon and the droplet.
-  '\n@theme inline { --spacing: 4px; --text-sm: 14px; }\n:is(.platformCheck,.confirmSlide,dm-widget) { @tailwind utilities; }');
+  '\n@theme inline { --spacing: 4px; --text-sm: 14px; }'+
+  '\n@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));'+
+  '\n:is(.platformCheck,.confirmSlide,dm-widget) { @tailwind utilities; }');
 const tokens=actionSource.replace(/\/\/[^\n]*/g,'').split(/[\s`'"${}]+/);
 const utilities=tailwind.build([...tokens,'bg-violet-200','text-violet-950','bg-rose-600','text-white']);
 const actionCSS=require('esbuild').transformSync(utilities,{loader:'css',minify:true,target:'es2022'}).code;

@@ -194,6 +194,7 @@ dm-widget.levelWidget{flex:1}
 .levelWidget [data-theme],.levelWidget>div{min-width:0;width:100%}
 .levelWidget:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px;border-radius:20px}
 dm-widget :is([role=checkbox],[role=switch]){padding:0;border:none;box-shadow:none;background:transparent}
+dm-widget.tickWidget [role=switch]{touch-action:pan-y pinch-zoom}
 dm-widget canvas{max-width:none}
 .browseTools{gap:var(--glass-gap);align-items:center}
 main .glassChoice,main .prefLevel,main .browseTools .browseFilter,main .browseTools .ic,
@@ -314,9 +315,11 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
 }
 @media(prefers-reduced-motion:reduce){.hero .dots button:before{transition:none}}
 @media(max-width:759px){
+  body:not(.immersive) #player{column-gap:var(--glass-gap)}
   body:not(.immersive) #player #controls{gap:0}
   body:not(.immersive) #player #tools{gap:var(--glass-gap)}
-  #content .track .sourceChip{height:40px}
+  #content .track .sourceChip,#content .track>.ic{height:40px;min-height:40px}
+  #content .track>.ic{min-width:36px}
 }
 @media(max-width:560px){
   body{--head:60px}
@@ -335,6 +338,12 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
   #content .browseTools{row-gap:8px}
   #content .prefTabs button{padding-inline:6px}
   body.immersive #player #controls{gap:7px;padding-inline:6px}
+}
+@media(max-width:359px){
+  /* On a narrow dock keep the title and the chosen tier. The full format
+     and bitrate remain in the quality popover and accessible name. */
+  body:not(.immersive) #tools .qualityBadge small{display:none}
+  body:not(.immersive) #tools .qualityBadge{padding-inline:4px;min-width:40px}
 }
 @media(max-width:379px){
   header #arrows .ic,header #arrows [data-do=back]:not(:disabled),header #account .ic,header #account .profile{width:38px}

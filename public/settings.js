@@ -600,7 +600,16 @@ function enhanceFields(){
   });
 }
 window.addEventListener('dm:glass-ready',enhanceFields);
-document.addEventListener('dm:redraw-range',e=>drawSlider(e.target),true);
+document.addEventListener('dm:redraw-range',e=>{
+  const input=e.target,key=input.dataset.pref;
+  if(!['font','motion','offset'].includes(key)||leaving)return;
+  // An opt-out at zero may be a preview from an interrupted gesture.
+  // Restore the last value actually applied, never save across profiles.
+  input.value=String(prefs[key]);
+  const out=input.closest('.adjust')?.querySelector('output');
+  if(out)out.textContent=displayValue(key);
+  drawSlider(input);
+},true);
 function changePref(target){
   const k=target.dataset.pref;if(!k)return;
   if(k==='sleep'){

@@ -29,9 +29,14 @@ const auth=await pw.request.newContext();
 const signed=await auth.post(origin+'/api/login',{headers:{origin,'x-donson':'1'},data:{username:'demo',password}});
 assert(signed.ok());
 const storageState=await auth.storageState();await auth.dispose();
+async function waitForOptics(page){
+  await page.waitForFunction(()=>window.testNative||!window.WebGL2RenderingContext||!window.OffscreenCanvas||
+    window.dmGlass&&window.dmGlass.status!=='waiting',null,{timeout:22000});
+}
 async function open(theme,reduce){
   const page=await browser.newPage({storageState,viewport:{width:1440,height:900},colorScheme:theme,reducedMotion:reduce?'reduce':'no-preference'});
   page.setDefaultTimeout(18000);
+  await page.addInitScript(()=>addEventListener('dm:lens-unavailable',()=>{window.testNative=true}));
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'&&/content security policy/i.test(m.text()))errors.push('blocked by CSP')});
   await page.route('**/*',r=>{
@@ -104,6 +109,14 @@ async function layout(){
   }
   for(const width of [1440,971,760,679,390,320]){
     await page.setViewportSize({width,height:820});
+    const spacing=await page.evaluate(()=>{
+      const box=sel=>document.querySelector(sel).getBoundingClientRect();
+      const row=document.querySelector('.track:has(.sourceChip)');
+      return {gap:box('#tools .qualityBadge').left-box('#controls').right,
+        title:box('#now .open .meta').width,
+        heights:[...new Set([...row.querySelectorAll(':scope > button:not(.rowPlay)')].filter(e=>e.offsetWidth).map(e=>e.offsetHeight))]};
+    });
+    check(spacing.gap>=7.5&&spacing.heights.length===1&&spacing.title>=32,width+' toolbar spacing '+JSON.stringify(spacing));
     await page.locator('#tools [data-do=queue]').click();await page.locator('#queue .queueCap').waitFor();
     await height('#queue .queueCap>.ic,#queue .queueModes button',40);
     await page.keyboard.press('Escape');await page.locator('#queue').waitFor({state:'hidden'});
@@ -113,9 +126,8 @@ async function layout(){
 async function fields(){
   const page=await open('dark',false),query=page.locator('#query');
   await query.hover();await query.click();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
-  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   await query.fill('海风与蓝色公路');
   if(ready)await page.locator('#search[data-glass-mounted] dm-skin>[data-glass-drop]').waitFor({state:'attached',timeout:3000});
   await page.waitForTimeout(460);await photo(page,'find');
@@ -163,9 +175,8 @@ async function removeLocal(){
   await click('#nav [data-view=library]');
   const more=page.locator('main [data-do="more:file-example"]');
   await more.hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
-  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   const show=async()=>{
     await more.click();await click('[data-do="remove:file-example"]');
     await page.locator('.removalActions').waitFor();
@@ -238,9 +249,8 @@ async function optics(theme){
   const settings=page.locator('#account [data-do=preferences]');
   await settings.click();const button=page.locator('[data-pref=priority]');await button.waitFor();
   await button.hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:22000});
-  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   if(ready)await page.locator('[data-pref=priority][data-glass-mounted]').waitFor();
   const ratios=[await contrast(button)];
   await page.mouse.down();await page.waitForTimeout(145);
@@ -269,8 +279,7 @@ async function cancelDrag(){
   const from=bar.locator('[data-browse-kind=song]'),to=bar.locator('[data-browse-kind=album]');
   const submitted=[];
   page.on('request',r=>{if(new URL(r.url()).searchParams.get('op')==='search')submitted.push('search')});
-  await from.hover();await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  await from.hover();await waitForOptics(page);
   await page.waitForTimeout(300);
   for(const vertical of [true,false]){
     const a=await from.boundingBox(),b=await to.boundingBox();
@@ -291,9 +300,8 @@ async function action(){
   await page.locator('#account [data-do=preferences]').click();
   const account=page.locator('[data-do="tab:accounts"]');
   await account.hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:22000});
-  const mounted=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const mounted=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   if(mounted)await page.locator('.prefTabs>canvas').waitFor({state:'attached',timeout:3000});
   await account.click();
   const probe=page.locator('[data-do=refreshAccounts]');
@@ -338,7 +346,7 @@ async function sessionActions(){
   const press=sel=>page.locator(sel).first().click();
   const settings='[data-do="tab:accounts"]',button=page.locator('[data-do=refreshAccounts]');
   await press('#account [data-do=preferences]');await page.locator(settings).hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||!window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:22000});
+  await waitForOptics(page);
   await press(settings);await page.locator('[data-do="unlink:qq"]').waitFor();
   const gate=Promise.withResolvers(),start=Promise.withResolvers(),calls=[];
   await page.route('**/api/platform',async r=>{
@@ -383,9 +391,8 @@ async function settingsControls(){
   const press=sel=>page.locator(sel).first().click();
   await press('#account [data-do=preferences]');
   await page.locator('[data-do="tab:appearance"]').hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
-  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   await press('[data-do="tab:appearance"]');
   if(ready){
     await page.locator('dm-widget[data-setting=font] canvas').first().waitFor({state:'attached',timeout:3200});
@@ -416,7 +423,17 @@ async function settingsControls(){
     for(let i=0;i<5;i++)await font.press('ArrowRight');
     await page.locator('[data-value=font]').filter({hasText:'105%'}).waitFor();
   }
+  await toggle.press('ArrowRight');
+  assert.equal(await page.locator('audio').getAttribute('src'),null,'an arrow on a switch must not skip to a different song');
   await toggle.press('Space');assert(await toggle.isChecked());
+  if(ready){
+    const b=await toggle.boundingBox();
+    assert.match(await toggle.evaluate(el=>getComputedStyle(el).touchAction),/pan-y/);
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+    await page.mouse.move(b.x+b.width/2,b.y+105,{steps:9});await page.mouse.up();
+    await page.waitForTimeout(130);
+    assert(await toggle.isChecked(),'a vertical swipe starting on the switch must not change it');
+  }
   await page.locator('.iconPref').getByText('彩色平台图标',{exact:true}).click();
   assert(!await toggle.isChecked(),'clicking the visible switch caption toggles once');
   await toggle.press('Space');assert(await toggle.isChecked());
@@ -428,6 +445,27 @@ async function settingsControls(){
   await page.emulateMedia({reducedMotion:'no-preference'});
   if(ready)await page.locator('dm-widget[data-setting=font] canvas').waitFor({state:'attached',timeout:2900});
   const motion=page.getByRole('slider',{name:'动态光影'});
+  if(ready){
+    await motion.press('End');await page.waitForTimeout(380);
+    const track=page.locator('dm-widget[data-setting=motion]');
+    await track.scrollIntoViewIfNeeded();const b=await track.boundingBox();
+    const y=b.y+b.height/2;
+    await page.mouse.move(b.x+b.width-15,y);await page.mouse.down();
+    await page.mouse.move(b.x-15,y,{steps:15});await page.waitForTimeout(140);
+    await page.mouse.move(b.x+b.width*.65,y,{steps:16});await page.mouse.up();
+    await page.waitForTimeout(160);
+    assert(+await motion.inputValue()>=55,'crossing zero mid-drag must not detach the active thumb');
+    await page.mouse.move(b.x+b.width*.65,y);await page.mouse.down();
+    await page.mouse.move(b.x-12,y,{steps:14});
+    await page.locator('[data-value=motion]').filter({hasText:/^0%$/}).waitFor();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await track.waitFor({state:'detached'});await page.mouse.up();
+    const applied=await page.evaluate(()=>Number(document.body.style.getPropertyValue('--glow'))*100);
+    assert.equal(+await motion.inputValue(),Math.round(applied),'an interrupted motion preview must match the applied value');
+    assert.equal(await page.locator('[data-value=motion]').innerText(),Math.round(applied)+'%');
+    await page.locator('#query').focus();
+    await page.emulateMedia({reducedMotion:'no-preference'});await track.waitFor({state:'attached'});
+  }
   await motion.press('Home');await page.locator('dm-widget').first().waitFor({state:'detached'});
   assert.equal(await motion.inputValue(),'0');
   assert(await motion.evaluate(el=>el===document.activeElement),'turning off motion cannot discard keyboard focus');
@@ -441,6 +479,10 @@ async function settingsControls(){
   assert.equal(await filter.count(),1);assert(await filter.isChecked());
   await filter.press('Space');await page.waitForTimeout(360);
   assert(!await filter.isChecked());
+  assert(await filter.evaluate(el=>el===document.activeElement),'an asynchronous search refresh retains filter focus');
+  await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');await page.waitForTimeout(360);
+  assert(await filter.isChecked()&&await filter.evaluate(el=>el===document.activeElement));
+  assert.equal(await page.locator('audio').getAttribute('src'),null,'filter navigation never starts playback');
   await photo(page,'filters');
   await page.locator('[data-do="browse:select"]').click();
   assert(await filter.isDisabled());
@@ -453,9 +495,8 @@ async function popovers(){
   const press=sel=>page.locator(sel).first().click();
   const probe=page.locator('[data-pref=priority]');
   await press('#account [data-do=preferences]');await probe.hover();
-  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
-    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
-  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await waitForOptics(page);
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
   const surface=async(selector,kind)=>{
     const el=page.locator(selector);await el.waitFor();
     if(ready)assert.equal(await el.evaluate(p=>p.parentElement.dataset.opening),kind);

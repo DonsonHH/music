@@ -492,6 +492,7 @@ const discovery=(()=>{
     }
     list.classList.toggle('choosing',enabled);
     for(const input of $('content').querySelectorAll('[data-discovery-filter],.browseFilter'))input.disabled=enabled;
+    if(!enabled&&filterOpen&&typeof enhanceFields==='function')enhanceFields();
     if(enabled)selectRows(e);
     else for(const control of list.querySelectorAll('[data-track-select]'))control.remove();
     bar.outerHTML=batchBar(e);
@@ -581,6 +582,8 @@ const discovery=(()=>{
     syncSearch();
     cards=[];
     const focused=document.activeElement;
+    const priorFilter=sameView&&focused?.dataset.discoveryFilter;
+    const filterTrigger=sameView&&focused?.matches('.browseFilter');
     const track=sameView&&focused?.closest('.browseRows .track')?.dataset.track;
     const platform=focused?.matches('[data-browse-source]')?focused:null;
     const tabs=$('content').querySelector('.browseTabs');
@@ -608,6 +611,11 @@ const discovery=(()=>{
     }
     if(e?.selecting||e?.batch)for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],[data-discovery-filter],.browseFilter'))b.disabled=true;
     if(filterOpen&&typeof enhanceFields==='function')enhanceFields();
+    if(document.activeElement===document.body&&(priorFilter||filterTrigger)){
+      const next=filterTrigger?$('content').querySelector('.browseFilter'):
+        [...$('content').querySelectorAll('[data-discovery-filter]')].find(el=>el.dataset.discoveryFilter===priorFilter);
+      if(next&&!next.disabled)next.focus({preventScroll:true});
+    }
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
       const field=$('withinCollection');
       field.focus({preventScroll:true});field.setSelectionRange(focused.selectionStart,focused.selectionEnd);
@@ -773,9 +781,7 @@ const discovery=(()=>{
   });
   function changeFilter(key,enabled){
     if(!owner||leaving||!active||active.selecting||active.batch||!['clean','short','merge'].includes(key))return;
-    const previous=document.activeElement?.closest('[data-discovery-filter]')?.dataset.discoveryFilter;
     prefs[key]=enabled;save(prefName(),prefs);render();
-    if(previous===key)$('content').querySelector('[data-discovery-filter="'+key+'"]')?.focus({preventScroll:true});
   }
   $('content').addEventListener('change',event=>{
     if(!owner||leaving||!active)return;

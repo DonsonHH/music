@@ -9,10 +9,48 @@ import {Checkbox} from '../vendor/liquid-glass/controls/Checkbox';
 const items=new Map();
 const inputSelector='input[data-pref],input[data-discovery-filter]';
 const domain=['colorMarks','coverProgress','dockLyrics','short','clean','fallback','merge','font','offset','motion'];
+function keepSwitchOnScroll(slot,control){
+  let press,cancelled=false;
+  // A click on the caption is forwarded by the outer label. That is a
+  // fresh gesture, even if the last pointer was released off the switch.
+  slot.closest('label').addEventListener('pointerdown',()=>{cancelled=false},{capture:true,signal:items.get(slot).events.signal});
+  slot.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button)return;
+    press={id:e.pointerId,x:e.clientX,y:e.clientY};cancelled=false;
+  },true);
+  slot.addEventListener('pointermove',e=>{
+    if(e.pointerId!==press?.id)return;
+    const dx=Math.abs(e.clientX-press.x),dy=Math.abs(e.clientY-press.y);
+    if(dy<9||dy<=dx&&dy<36)return;
+    press=null;cancelled=true;
+    // Forward the same cancellation a touch scroll sends. A captured
+    // pointer can otherwise deliver a tap after leaving the settings row.
+    control.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType}));
+    if(control.hasPointerCapture(e.pointerId))control.releasePointerCapture(e.pointerId);
+  },true);
+  slot.addEventListener('click',e=>{
+    if(cancelled&&e.detail){e.stopImmediatePropagation();e.preventDefault()}
+    cancelled=false;
+  },true);
+  slot.addEventListener('pointerup',()=>{press=null},true);
+}
+function keepMotionDrag(slot,entry,onInput){
+  const {input}=entry;
+  slot.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)entry.pointer=e.pointerId},true);
+  const release=e=>{
+    if(entry.pointer!==e.pointerId)return;
+    entry.pointer=null;
+    // Let the range controller finish the gesture before zero disables
+    // the renderer. Until release a listener can still drag back up.
+    queueMicrotask(()=>{if(slot.isConnected&&input.value==='0')onInput(input)});
+  };
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])slot.addEventListener(type,release,true);
+}
 function release(slot){
   const entry=items.get(slot);
   if(!entry)return;
   const {root,source,input,control}=entry;
+  entry.events.abort();
   const focused=slot.contains(document.activeElement);
   items.delete(slot);
   if(control)input.disabled=!!control.disabled;
@@ -36,12 +74,15 @@ function mount(input,onInput){
   const slot=document.createElement('dm-widget');
   slot.dataset[filter?'filter':'setting']=key;slot.className=range?'levelWidget':'tickWidget';
   const root=createRoot(slot,{onUncaughtError:()=>queueMicrotask(()=>release(slot))});
-  const entry={source,input,root};
+  const entry={source,input,root,events:new AbortController()};
   items.set(slot,entry);
   source.replaceWith(slot);
   const change=value=>{
     if(!slot.isConnected||entry.control?.disabled||!items.has(slot))return;
     if(range)input.value=String(value);else input.checked=value;
+    if(key==='motion'&&entry.pointer!=null&&value===0){
+      row.querySelector('output').textContent='0%';return;
+    }
     // The opt-out slider may remove its own renderer. Finish the current
     // control's event before unmounting it and restoring keyboard focus.
     if(key==='motion')queueMicrotask(()=>{if(slot.isConnected)onInput(input)});
@@ -58,6 +99,8 @@ function mount(input,onInput){
     if(!control)return release(slot);
     control.setAttribute('aria-label',label);
     control.dataset[filter?'discoveryFilter':'pref']=key;
+    if(key==='motion')keepMotionDrag(slot,entry,onInput);
+    if(!range&&!filter)keepSwitchOnScroll(slot,control);
     if(range)slot.addEventListener('pointerdown',()=>control.focus({preventScroll:true}),true);
   }catch{release(slot)}
 }
