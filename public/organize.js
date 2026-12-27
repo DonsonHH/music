@@ -1,9 +1,19 @@
 // The queue belongs to the current listening session. No search terms, private
 // track references or pending operations are written to browser storage.
 const queuePanel=$('queue');
-function confirmRemoval(title,message,action,label){
+function confirmRemoval(title,message,command,label){
   popup(title,'<p class="removalText">'+esc(message)+'</p><div class="removalActions">'+
-    '<button class="pill" autofocus data-do="close">取消</button>'+pill(action,label,'trash','destructive')+'</div>');
+    '<button class="pill" autofocus data-do="close">取消</button>'+pill(command,label,'trash','destructive')+'</div>');
+  // This is the one removal that also deletes a physical audio copy.
+  // A playlist edit or removing an online pointer remains a normal dialog.
+  const [op,id]=command.split(':');
+  if(op==='confirmRemove'&&get(id)?.source==='local'&&effectsAllowed()){
+    const trigger=modal.querySelector('.removalActions .destructive');
+    window.dmGlass?.confirmLocal?.(trigger,async()=>{
+      if(!owner||leaving||!isShown(modal)||!trigger.isConnected||get(id)?.source!=='local')throw Error();
+      await action(command);
+    });
+  }
 }
 let removedSong;
 function syncNext(id){

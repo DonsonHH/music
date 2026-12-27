@@ -75,7 +75,9 @@ mkdir -p private/visitor/data/downloads private/owner/data/downloads
 
 滑杆光影由 `lens.js` 绘制。指针接触玻璃控件后，页面才请求带 SRI 的同源 `optics.js`。原生操作不等渲染器。光学层在工作线程预热用到的着色器，最多保留 12 个装饰节点。原生滑杆的局部光影独立限为 6 个对象。支持的浏览器会在本机短暂绘制背景和登录过渡，跳过授权表单、二维码、歌词、账号表和故障表，不保存、上传截图或请求第三方脚本。无硬件支持、驱动准备失败、启用减少动态效果或强制色彩时保留基础控件。
 
-仓库已包含生成的光学脚本，无需在服务器上安装 React。更新前请查看 [上游来源和校验值](../vendor/liquid-glass/source.json)。开发机安装定义的依赖后运行 `node deploy/build-glass.mjs`，随后加 `--check` 验证产物。构建时关闭本站不需要的两组通用着色器预编译，并在背景复制入口排除敏感区域及内联 SVG。保留上游光学公式、来源文件及许可，不放宽页面安全策略。
+仓库已包含生成的光学脚本，无需在服务器上安装 React。更新前请查看 [上游来源和校验值](../vendor/liquid-glass/source.json)。在独立的 React 19 与 Tailwind 4 项目中按[官方安装说明](https://liquidglass.onemorethink.dev/docs/installation)运行 `npx shadcn@4.24.1 add https://liquidglass.onemorethink.dev/r/liquid-glass.json`。核对需要的文件与固定提交，保留上游源文件和许可。界面适配集中在 `deploy/optics.jsx` 和 `deploy/music-popup.jsx`。
+
+开发机安装仓库声明的依赖后运行 `node deploy/build-glass.mjs`，随后加 `--check` 验证产物。UI SDK 和 Tailwind 用于构建异步按钮与滑动确认，工具类只作用在对应的局部容器内。构建时跳过两组可能阻塞显卡驱动的通用预编译，保留按需编译与上游光学公式。背景采样通过 `data-glass-skip` 排除敏感区域与内联 SVG，保持现有页面安全策略。
 
 ## 测试
 
@@ -91,6 +93,7 @@ node test/packed-client.mjs
 # 所有浏览器回归默认静音，覆盖独立页面及后台换源播放器
 node test/browser.mjs
 node test/settings-browser.mjs
+node test/signed-surface-browser.mjs
 node test/review-browser.mjs
 node test/discover-browser.mjs
 node test/members-browser.mjs

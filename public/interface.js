@@ -234,7 +234,7 @@ document.addEventListener('change',e=>{
   if(e.target.matches('.switchGlass input'))setDrop(e.target);
 },true);
 
-const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card,#verses button),.choiceOption,.glassChoice';
+const motionTarget='button:not(:disabled):not(.rowPlay,.open,.bigCover,.browseDisc,.brand,.card,#verses button,.platformCheck [data-glass-host],[data-lens-tabs] button),.choiceOption,.glassChoice';
 const lightTarget=motionTarget+',.card,.browseConnect,.browseWarning,.browseFeature,.prefHead,.prefRow,.collectionTop,.remoteAlbum,.platformLine,#search,dialog input';
 // A shared surface for related controls. Stay under the renderer's six
 // active targets and avoid any WebGL work per song or per table row.

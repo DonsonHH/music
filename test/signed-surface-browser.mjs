@@ -33,11 +33,13 @@ async function open(theme,reduce){
   const page=await browser.newPage({storageState,viewport:{width:1440,height:900},colorScheme:theme,reducedMotion:reduce?'reduce':'no-preference'});
   page.setDefaultTimeout(18000);
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error'&&/content security policy/i.test(m.text()))errors.push('blocked by CSP')});
   await page.route('**/*',r=>{
     const u=new URL(r.request().url()),p=u.pathname;
     if(![origin,'null'].includes(u.origin)||p.startsWith('/api/audio/')){errors.push('unexpected request');return r.abort()}
     if(p==='/api/explore')return r.fulfill({json:{items:[],tracks:u.searchParams.get('op')==='search'?records:[],warnings:[]}});
     if(p==='/api/platform')return r.fulfill({json:{checked:true,platforms:{qq:{bound:true,playback:'available',probeKbps:320}}}});
+    if(p.startsWith('/api/quality/'))return r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high','lossless']}});
     return r.continue();
   });
   await page.goto(origin,{waitUntil:'commit'});await page.locator('#browseHome').waitFor();
@@ -97,6 +99,94 @@ async function layout(){
   }
   await page.close();
 }
+async function fields(){
+  const page=await open('dark',false),query=page.locator('#query');
+  await query.hover();await query.click();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  await query.fill('海风与蓝色公路');
+  if(ready)await page.locator('#search[data-glass-mounted] dm-skin>[data-glass-drop]').waitFor({state:'attached',timeout:3000});
+  await page.waitForTimeout(460);await photo(page,'find');
+  const clear=page.locator('#clearSearch');
+  assert(await clear.evaluate(b=>{
+    const r=b.getBoundingClientRect(),field=b.closest('form').getBoundingClientRect();
+    return Math.abs(r.y+r.height/2-field.y-field.height/2)<1;
+  }),'search clear glyph is centred on its droplet');
+  await clear.click();assert.equal(await query.inputValue(),'');assert(await query.evaluate(b=>b===document.activeElement));
+  await query.press('Escape');
+  const create=page.locator('#rail [data-do=create]').first();await create.click();
+  const form=page.locator('#newList'),name=form.locator('[name=name]');
+  await name.hover();await name.fill('云端的风');
+  if(ready)await page.locator('#newList .fieldGlass[data-glass-mounted] dm-skin>[data-glass-drop]').waitFor({state:'attached',timeout:3000});
+  await page.waitForTimeout(450);await photo(page,'name');
+  await form.locator('.fieldClear').click();assert.equal(await name.inputValue(),'');
+  await page.keyboard.press('Escape');await form.waitFor({state:'hidden'});
+  await page.locator('#nav [data-view=library]').click();
+  const actions=page.locator('.subactions');
+  assert.equal(await actions.getAttribute('role'),'toolbar');
+  assert.equal(await actions.locator('button[tabindex="0"]').count(),1);
+  assert.equal(await actions.locator('button').evaluateAll(els=>els.filter(b=>!b.getAttribute('aria-label')||b.innerText.trim()).length),0);
+  await actions.locator('[tabindex="0"]').focus();await page.keyboard.press('End');
+  assert(await actions.locator('[data-do=findSongs]').evaluate(b=>b===document.activeElement));
+  await page.close();
+}
+async function removeLocal(){
+  const page=await open('dark',false),click=sel=>page.locator(sel).first().click();
+  let removes=0,decline=true;
+  await page.route('**/api/library',async route=>{
+    const result=await route.fetch(),library=await result.json();
+    library.tracks=[{...sample,id:'file-example',source:'local',saved:true,cover:'/art/morning.webp'}];
+    await route.fulfill({response:result,json:library});
+  });
+  await page.route('**/api/track',async route=>{
+    assert.equal(route.request().postDataJSON().action,'remove');
+    assert.equal(route.request().postDataJSON().id,'file-example');
+    removes++;
+    if(decline)return route.fulfill({status:409,json:{error:'现在无法移除'}});
+    await route.fulfill({json:{ok:true}});
+  });
+  await page.reload();await page.locator('#browseHome').waitFor();
+  await click('#nav [data-view=library]');
+  const more=page.locator('main [data-do="more:file-example"]');
+  await more.hover();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  const show=async()=>{
+    await more.click();await click('[data-do="remove:file-example"]');
+    await page.locator('.removalActions').waitFor();
+    assert.equal(removes,0);
+  };
+  await show();
+  const thumb=page.locator('dialog [role=slider],dialog input[type=range]').first();
+  if(ready){
+    await thumb.waitFor({state:'attached',timeout:2800});
+    await page.waitForTimeout(550);await photo(page,'slide');
+    const track=page.locator('.confirmSlide [data-glass-value]');
+    const r=await track.boundingBox();
+    await page.mouse.move(r.x+24,r.y+r.height/2);await page.mouse.down();
+    await page.mouse.move(r.x+r.width*.52,r.y+r.height/2,{steps:6});await page.mouse.up();
+    await page.waitForTimeout(560);
+    assert.equal(removes,0,'a partial slide cannot remove a local file');
+  }
+  await page.keyboard.press('Escape');await page.locator('dialog[open]').waitFor({state:'detached'});
+  await show();
+  if(ready){
+    await page.waitForTimeout(400);
+    const r=await page.locator('.confirmSlide [data-glass-value]').boundingBox();
+    await page.mouse.move(r.x+24,r.y+r.height/2);await page.mouse.down();
+    await page.mouse.move(r.x+r.width-22,r.y+r.height/2,{steps:15});await page.mouse.up();
+    await page.getByText('滑动重试',{exact:true}).first().waitFor({state:'attached'});
+    assert.equal(removes,1);assert(await page.locator('#modal').isVisible());
+    await page.waitForTimeout(720);decline=false;
+    await thumb.focus();await page.keyboard.down('Enter');
+    try{await page.waitForFunction(()=>!document.querySelector('dialog[open]'),null,{timeout:4200})}
+    finally{await page.keyboard.up('Enter')}
+  }else{decline=false;await click('[data-do="confirmRemove:file-example"]')}
+  assert.equal(removes,ready?2:1);
+  await page.close();console.log(engine,'local copy removal, cancel and deliberate confirmation passed');
+}
 // Sample the painted, text-free band inside the control. The canvas can
 // contain a bright backdrop even when CSS reports a transparent background.
 async function contrast(button){
@@ -143,9 +233,104 @@ async function optics(theme){
   }
   await page.close();
 }
+async function action(){
+  const page=await open('dark',false);
+  await page.locator('#account [data-do=preferences]').click();
+  const account=page.locator('[data-do="tab:accounts"]');
+  await account.hover();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.OffscreenCanvas||!window.WebGL2RenderingContext,null,{timeout:22000});
+  const mounted=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  if(mounted)await page.locator('.prefTabs>canvas').waitFor({state:'attached',timeout:3000});
+  await account.click();
+  const probe=page.locator('[data-do=refreshAccounts]');
+  await page.locator('[data-do="unlink:qq"]').waitFor();
+  if(mounted)await page.locator('[data-do=refreshAccounts][data-state=idle]').waitFor({timeout:4000});
+  await probe.scrollIntoViewIfNeeded();await page.waitForTimeout(620);await photo(page,'check-idle');
+  let runs=0,release=Promise.withResolvers();
+  await page.route('**/api/platform',async r=>{
+    assert.equal(r.request().postDataJSON().action,'status');
+    runs++;await release.promise;
+    await r.fulfill({json:{checked:runs===2,platforms:{qq:{bound:true,playback:'available',probeKbps:320}}}});
+  });
+  await probe.focus();await page.keyboard.press('Enter');
+  await page.locator('[data-do=refreshAccounts][aria-busy=true]').waitFor();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(520);await photo(page,'check-pending');
+  if(mounted){
+    assert(await probe.locator('[data-glass-spin]').isVisible(),'the async component owns its spinner');
+    assert(await probe.evaluate(b=>getComputedStyle(b).opacity==='1'&&getComputedStyle(b,'::before').content==='none'),
+      'pending feedback cannot be dimmed or doubled by a second loader');
+  }
+  assert.equal(runs,1);assert(await probe.evaluate(b=>b===document.activeElement));
+  release.resolve();await page.locator('.prefError').waitFor();
+  if(mounted)await probe.locator('[role=status]').filter({hasText:'重新检查'}).waitFor({state:'attached'});
+  await probe.click();
+  if(mounted){
+    await page.locator('[data-do=refreshAccounts][data-state=success]').waitFor();
+    assert.match(await probe.locator('[role=status]').textContent(),/检查完成/);
+    assert.equal(await probe.locator('[data-glass-draw]').count(),1);
+    await page.waitForTimeout(620);
+    assert.deepEqual(await probe.evaluate(b=>[getComputedStyle(b).opacity,b.offsetHeight]),['1',40]);
+  }else await probe.locator('svg').waitFor();
+  assert.equal(runs,2);assert(!await page.locator('.prefError').count());
+  await photo(page,'check-success');
+  await page.locator('[data-do="tab:profile"]').click();
+  assert.equal(await probe.count(),0);
+  console.log(engine,'platform probe',mounted?'GlassActionButton':'native','failure, retry, success and cleanup passed');
+  await page.close();
+}
+async function popovers(){
+  const page=await open('dark',false);
+  const press=sel=>page.locator(sel).first().click();
+  const probe=page.locator('[data-pref=priority]');
+  await press('#account [data-do=preferences]');await probe.hover();
+  await page.waitForFunction(()=>window.dmGlass&&window.dmGlass.status!=='waiting'||
+    !window.WebGL2RenderingContext||!window.OffscreenCanvas,null,{timeout:22000});
+  const ready=await page.evaluate(()=>window.dmGlass?.status==='ready');
+  const surface=async(selector,kind)=>{
+    const el=page.locator(selector);await el.waitFor();
+    if(ready)assert.equal(await el.evaluate(p=>p.parentElement.dataset.opening),kind);
+    await page.waitForTimeout(510);await photo(page,'popup-'+kind);
+    const geo=await el.evaluate(p=>{
+      const b=p.getBoundingClientRect(),d=document.querySelector('#player').getBoundingClientRect();
+      return [getComputedStyle(p).opacity,b.left,b.right<=innerWidth+1,b.top,b.bottom-d.top,p.scrollHeight,p.clientHeight];
+    });
+    console.log(engine,kind,geo);
+    assert(+geo[0]>.95&&geo[1]>=0&&geo[2]&&geo[3]>=0&&geo[4]<1);
+  };
+  await probe.click();await surface('.glassOptions','stretch');
+  await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
+  await page.locator('.glassOptions').waitFor({state:'detached'});
+  assert.equal(await probe.getAttribute('value'),'qq');
+  await press('[data-pref=quality]');await surface('#qualityMenu','morph');
+  await press('#qualityMenu [data-do=speed]');
+  assert.equal(await page.locator('#qualityLevel').getAttribute('aria-label'),'播放倍速');
+  await page.keyboard.press('Escape');
+  await page.locator('#qualityMenu').waitFor({state:'hidden'});
+  await press('#tools .qualityBadge');
+  await page.locator('#qualityLevel').waitFor();
+  await page.waitForTimeout(400);
+  if(ready)assert.equal(await page.locator('#qualityMenu').evaluate(el=>el.parentElement.dataset.opening),'morph','the mini player retains its popover');
+  await page.locator('#qualityLevel').press('End');await page.locator('#qualityLevel').press('Enter');
+  if(ready)await page.waitForFunction(()=>document.querySelector('#tools .qualityBadge dm-bridge')!==null,null,{timeout:1400});
+  await page.keyboard.press('Escape');await page.locator('#qualityMenu').waitFor({state:'hidden'});
+  const query=page.locator('#query');await query.fill('海风');await query.press('Enter');
+  const chip=page.locator('.sourceChip').first();await chip.click();
+  await surface('#sourcePicker','grow');await page.keyboard.press('Escape');
+  await page.locator('#sourcePicker').waitFor({state:'hidden'});
+  assert(await chip.evaluate(b=>b===document.activeElement));
+  assert.equal(await page.locator('dm-popup,dm-bridge').count(),0);
+  await page.close();
+}
 try{
-  if(process.env.CASES!=='optics')await layout();
-  if(process.env.CASES!=='layout')for(const theme of ['dark','light'])await optics(theme);
+  const run=key=>!process.env.CASES||process.env.CASES.split(',').includes(key);
+  if(run('layout'))await layout();
+  if(run('optics'))for(const theme of ['dark','light'])await optics(theme);
+  if(run('action'))await action();
+  if(run('popovers'))await popovers();
+  if(run('fields'))await fields();
+  if(run('slide'))await removeLocal();
   assert.deepEqual(errors,[]);assert.deepEqual(issues,[]);
   console.log(engine,'signed controls, focus, optical contrast and player access passed');
 }finally{await browser.close();server.closeAllConnections();server.close();await rm(folder,{recursive:true,force:true})}

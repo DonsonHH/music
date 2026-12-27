@@ -16,37 +16,40 @@ for(const [file,sha] of Object.entries(origin.files)){
   if(createHash('sha256').update(read(join(vendor,file))).digest('hex')!==sha)
     throw Error('Review the pinned Liquid Glass source before replacing '+file);
 }
-for(const name of ['react','react-dom','scheduler','esbuild']){
-  if(require(name+'/package.json').version!==expected[name])throw Error('Unexpected build dependency '+name);
+const components=['react','react-dom','scheduler','@ui-sdk/core','@ui-sdk/react','tailwindcss'];
+for(const name of [...components,'esbuild']){
+  if(JSON.parse(read(join(deps,name,'package.json'))).version!==expected[name])throw Error('Unexpected build dependency '+name);
 }
 const licenses=new Set(['Liquid Glass UI · '+origin.upstream+' @ '+origin.ref,read(join(vendor,'LICENSE')),
   read(join(vendor,'glass-surface.tsx')).split('//   MIT License')[1].split('import {')[0].trim().replace(/^\/\/ ?/gm,'').trim(),
-  ...['react','react-dom','scheduler'].map(n=>read(join(deps,n,'LICENSE')))]);
-// These native hosts use only the face and light programs. Unused universal
-// programs can occupy a shared ANGLE driver for seconds, even in a Worker.
-// Disable only that speculative schedule. All requested programs, optical
-// equations and the vendored sources retain their upstream definitions.
+  ...components.map(n=>read(join(deps,n,'LICENSE')))]);
+// Scope the registry component's utilities to the action and confirmation. No
+// Tailwind preflight or global utility classes can restyle the native player.
+const actionSource=['glass-action-button.tsx','glass-slide-to-confirm.tsx'].map(n=>read(join(vendor,n))).join('\n');
+const tailwind=await require('tailwindcss').compile(
+  read(join(deps,'tailwindcss','theme.css')).replace('@theme default','@theme inline')+
+  // The app sets 15px on :root. Keep the kit's four-pixel spacing scale
+  // independent of that typography, including the icon and the droplet.
+  '\n@theme inline { --spacing: 4px; --text-sm: 14px; }\n:is(.platformCheck,.confirmSlide) { @tailwind utilities; }');
+const tokens=actionSource.replace(/\/\/[^\n]*/g,'').split(/[\s`'"${}]+/);
+const utilities=tailwind.build([...tokens,'bg-violet-200','text-violet-950','bg-rose-600','text-white']);
+const actionCSS=require('esbuild').transformSync(utilities,{loader:'css',minify:true,target:'es2022'}).code;
+if(!actionCSS.includes('.h-10')||!actionCSS.includes('.platformCheck'))throw Error('Missing action button utilities');
+// Do not rewrite components, shader code or the DOM snapshotter. Omit only
+// the two speculative universal preloads from the web bundle. They block
+// Chrome's shared ANGLE driver, even when the page has no animated surface.
 const engine=read(join(vendor,'engine.ts'));
-const last='const LAST = [EVERY, EVERY & ~FACED]';
-if(engine.split(last).length!==2)throw Error('Review the glass precompile schedule');
-// Inline SVG copies use data URLs upstream. Skip them in the decorative
-// snapshot, alongside personal content. The live DOM stays unobscured and
-// the existing media/image/script policies remain in force.
-const snapshot=read(join(vendor,'dom-snapshot.ts'));
-const guard='if (skip?.(element)) return';
-if(snapshot.split(guard).length!==2)throw Error('Review the glass snapshot boundary');
+const preloads='const LAST = [EVERY, EVERY & ~FACED]';
+if(engine.split(preloads).length!==2)throw Error('Review upstream precompile schedule');
 const built=await require('esbuild').build({
-  plugins:[{name:'only-requested-glass',setup(build){
+  plugins:[{name:'on-demand-programs',setup(build){
     build.onLoad({filter:/[/\\]liquid-glass[/\\]engine\.ts$/},()=>({
-      contents:engine.replace(last,'const LAST: number[] = []'),loader:'ts',resolveDir:vendor
-    }));
-    build.onLoad({filter:/[/\\]liquid-glass[/\\]dom-snapshot\.ts$/},()=>({
-      contents:snapshot.replace(guard,"if (skip?.(element) || element.matches('svg,dialog,form,input,textarea,video,audio,iframe,#rows,#events,#verses,#qrFrame,.profile,[data-glass-skip]')) return"),
-      loader:'ts',resolveDir:vendor
+      contents:engine.replace(preloads,'const LAST: number[] = []'),loader:'ts',resolveDir:vendor
     }));
   }}],
   absWorkingDir:root,entryPoints:['deploy/optics.jsx'],jsx:'automatic',nodePaths:[deps],bundle:true,platform:'browser',
-  define:{'process.env.NODE_ENV':'"production"'},format:'iife',charset:'utf8',target:['es2022'],minify:true,
+  define:{'process.env.NODE_ENV':'"production"',MUSIC_ACTION_CSS:JSON.stringify(actionCSS)},
+  format:'iife',charset:'utf8',target:['es2022'],minify:true,
   legalComments:'inline',banner:{js:'/*!\n'+[...licenses].join('\n')+'\n*/'},write:false
 });
 if(built.warnings.length)throw Error('Review compiler warnings');

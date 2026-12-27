@@ -42,7 +42,10 @@ try{
     await panel.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
     // The panel's spring outlasts its CSS entry transition. Sampling the
     // stops before both settle would compare them in different coordinates.
-    await wait(()=>getComputedStyle(document.querySelector('#qualityMenu')).scale==='none');
+    await wait(()=>{
+      const p=document.querySelector('#qualityMenu'),style=getComputedStyle(p);
+      return style.scale==='none'&&+style.opacity>.99&&!p.closest('[data-glass-arriving]');
+    });
   };
   await page.goto('http://127.0.0.1:'+app.address().port,{waitUntil:'domcontentloaded',timeout:60000});
   await badge.click();await panel.waitFor();
@@ -216,7 +219,7 @@ try{
     });
     const p=await thumb.boundingBox();
     await page.mouse.move(p.x+p.width/2,p.y+p.height/2);await page.mouse.down();
-    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#qualityMenu')).backdropFilter==='none',
+    await page.waitForFunction(()=>document.body.classList.contains('lightQuality')&&getComputedStyle(document.querySelector('#qualityMenu')).backdropFilter==='none',
       null,{timeout:2700});
     await page.mouse.move(points[1],middle,{steps:15});await page.mouse.up();
     assert.equal(await slider.getAttribute('aria-valuetext'),'高品质');
@@ -262,6 +265,11 @@ try{
   assert.equal(await automatic.getAttribute('aria-pressed'),'true');
   assert.equal(await panel.locator('#qualityTitle').textContent(),'自动');
   assert.match(await slider.getAttribute('aria-valuetext'),/标准.*确认/,'automatic is a separate action, never a selectable position');
+  assert.match(await slider.getAttribute('aria-valuetext'),/^自动/);
+  assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'0','auto has no selected manual stop');
+  await slider.press('ArrowRight');
+  assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'1','a keyboard preview reveals the exact stop');
+  assert.equal(await automatic.getAttribute('aria-pressed'),'true','a preview has not changed playback');
   assert.equal(await page.locator('audio').getAttribute('src'),null,'neither the inspection nor selecting a tier starts an idle song');
   await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();
   assert.equal(await slider.count(),0,'a single available tier is an action, not a fake range');

@@ -1,12 +1,31 @@
 // Native hosts use the upstream GlassLayer as a replaceable first paint.
 // No runtime, backdrop capture or network is required for the actual actions.
 const segmentRail='.prefTabs,.browseTabs,#browsePicker';
-const nativeBars='#arrows,#account,#controls,.pager,.queueModes';
+const nativeBars='#arrows,#account,#controls,.pager,.queueModes,.subactions';
 // Batch actions have their own selection-aware keyboard handler.
 const actionBars=nativeBars+',.browseActions';
 const focusBars=nativeBars+','+segmentRail;
 const glassFields='#search,.insetSearch,.fieldGlass';
 const passiveGlass=glassFields+','+segmentRail;
+// A changing bitrate, provider or label must not detach the canvas of a
+// popover that the listener is still using. Only replace the visible label.
+function updateGlassLabel(el,html){
+  const fragment=document.createElement('template');fragment.innerHTML=html;
+  for(const node of [...el.childNodes])if(!node.matches?.('dm-skin,dm-bridge'))node.remove();
+  el.append(fragment.content);
+}
+// Keep the travelling lens and keyboard position while a tab's content
+// changes. A change in available actions (including sign-out) gets a new bar.
+function retainSegments(previous,fresh){
+  if(!previous||!fresh)return;
+  const entries=[...previous.querySelectorAll('button')],next=fresh.querySelectorAll('button');
+  if(entries.length!==next.length||entries.some((b,i)=>b.dataset.do!==next[i].dataset.do||b.textContent!==next[i].textContent))return;
+  entries.forEach((b,i)=>{
+    const state=next[i].getAttribute('aria-checked');
+    if(b.getAttribute('aria-checked')!==state)b.setAttribute('aria-checked',state);
+  });
+  fresh.replaceWith(previous);
+}
 const glassControls=(()=>{
   const panel=actionBars+','+passiveGlass;
   const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,#lyricSource,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
@@ -139,11 +158,11 @@ function tabStop(bar,target){
   const next=entries.find(el=>el===target)||entries.find(el=>el.getAttribute('aria-checked')==='true'&&bar.matches(segmentRail))||
     entries.find(el=>el.tabIndex===0&&el.hasAttribute('tabindex'))||entries.find(el=>el.matches('.mainPlay'))||entries[0];
   for(const b of bar.querySelectorAll(':scope > button')){
-    if(b.tabIndex!==(b===next?0:-1))b.tabIndex=b===next?0:-1;
+    if(!b.hasAttribute('tabindex')||b.tabIndex!==(b===next?0:-1))b.tabIndex=b===next?0:-1;
   }
   if(!bar.getAttribute('role'))bar.setAttribute('role',bar.matches(segmentRail)?'radiogroup':'toolbar');
   if(!bar.getAttribute('aria-label'))bar.setAttribute('aria-label',barLabels[bar.id]||
-    (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':'队列操作'));
+    (bar.matches('.prefTabs')?'设置分类':bar.matches(segmentRail)?'搜索类型':bar.matches('.pager')?'切换推荐':bar.matches('.subactions')?'列表操作':'队列操作'));
   return next;
 }
 // The same toolbar exposes fewer actions in the compact dock. No mutation of

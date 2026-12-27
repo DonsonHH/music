@@ -134,10 +134,10 @@ body.still :is(.control-light,.control-pulse,.rail-tracker),[inert] .rail-tracke
 body :is(#nav,#playlistNav,#sideFoot,.prefTabs,.browseTabs,#browsePicker) button:has(.movingHighlight){isolation:isolate;background:none;box-shadow:none}
 body :is(.prefTabs,.browseTabs,#browsePicker) button{position:relative}
 body.light .movingHighlight{background:linear-gradient(135deg,#dfd5fb,#ece4ff)}
-button[aria-busy=true]{cursor:progress;opacity:1;gap:10px}
-button[aria-busy=true]::before,[aria-busy=true] .matchNote::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
+button[aria-busy=true]:not([data-glass-host]){cursor:progress;opacity:1;gap:10px}
+button[aria-busy=true]:not([data-glass-host])::before,[aria-busy=true] .matchNote::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
   border-color:currentColor color-mix(in srgb,currentColor 35%,transparent) transparent currentColor;animation:turn .68s linear infinite}
-button[aria-busy=true] svg{display:none}
+button[aria-busy=true]:not([data-glass-host]) svg{display:none}
 .taskDone{display:inline-flex;vertical-align:middle;flex:none;color:var(--accent)}
 #notice .taskDone,[data-do=refreshAccounts] .taskDone{margin-right:6px}
 dialog form input[aria-invalid=true]{border-color:#ff889e;box-shadow:0 0 0 3px #ff54751c}

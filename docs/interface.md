@@ -15,7 +15,16 @@
 
 网页保留原生按钮、滑杆和可编辑字段。指针悬停或按下时，控件会轻微膨起，拉远后回弹。开关和分段选项能拖动预览，弹层沿触发点展开和收起。登录或注册成功时，支持的设备可以使用[整页过渡](https://liquidglass.onemorethink.dev/docs/sweep)。日常切页、切歌、键盘和减少动态效果模式下优先及时响应。
 
-[固定版本的光学层](https://github.com/bilalgursen/liquid-glass/tree/2107a389cc0afecacc98e94c3ebb935123eea4d9)由 React 挂载在独立的装饰节点内，不接收点击，也不接管表单或播放。打包与资源校验见[自托管指南](hosting.md)。控件在光学层启动前、无硬件支持或脚本加载失败时，仍可使用 CSS、原生表单和系统键盘操作。
+[固定版本的组件](https://github.com/bilalgursen/liquid-glass/tree/2107a389cc0afecacc98e94c3ebb935123eea4d9)按用途启用。歌曲行、编辑框、播放器和键盘导航仍由网站管理。光学层尚未就绪或不可用时，原生控件仍可工作。打包与校验见[自托管指南](hosting.md)。
+
+| 使用场景 | 交互 |
+| --- | --- |
+| 播放、队列、列表操作 | 同组图标共享一个外框。Tab 进入整组，方向键和 Home、End 在组内移动，回车执行。 |
+| 搜索类型、设置分栏 | 用 [GlassLens](https://liquidglass.onemorethink.dev/docs/tabs) 显示选中位置。搜索框中预选类型不会自动提交关键词。 |
+| 设置里的单选列表、音质详情、同曲音源 | 使用 [GlassPopup](https://liquidglass.onemorethink.dev/docs/select) 的三种展开方式。列表从选择框拉开，音质面板从按钮展开，音源菜单朝可用空间弹出。 |
+| 检查授权与音质 | [GlassActionButton](https://liquidglass.onemorethink.dev/docs/action-button) 在检查期间保留焦点并阻止重复提交。完成只表示检查已运行，各平台结果以对应行显示为准。 |
+| 删除本地音频副本 | 启用 [Slide to Confirm](https://liquidglass.onemorethink.dev/docs/slide-to-confirm) 时，拖动到末端或在滑杆上长按回车确认。部分滑动不会提交。普通歌单编辑沿用对话框。 |
+| 歌词和播放键 | 手动浏览歌词时，第一次 Esc 回到当前行，第二次才收起播放器。若有浮层，先关闭浮层。 |
 
 [沉浸歌词](lyrics.md)参考 [YAQMC 的歌词视图](https://github.com/YAQMC/YAQMC/blob/91cbe3e0fa2b8cd2b6024f1f5a5d4f357c5ef7e1/src/components/lyrics-scene/LyricsViewport.tsx)对层次、定位和减少动态效果的处理。按已有行时间戳同步，不推测逐字时间。
 

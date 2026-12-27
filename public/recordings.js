@@ -76,7 +76,7 @@ function paintLyricSource(){
     const note=sourcePicker.querySelector('[data-choice=auto] small');
     if(note)note.textContent=autoLyricLabel(current.id);
   }
-  trigger.innerHTML=icon('lyrics',16)+platformBadge(source,label)+icon('down',14);
+  updateGlassLabel(trigger,icon('lyrics',16)+platformBadge(source,label)+icon('down',14));
   trigger.title='切换歌词源，当前'+label;
   trigger.setAttribute('aria-label',trigger.title);
 }
@@ -178,6 +178,7 @@ function showSources(button){
   setSurface(sourcePicker,true);anchor?.setAttribute('aria-expanded','true');
   if(groupFor(id).length<=1)matchSources(sourceSheet);
   else drawSourceSheet();
+  connectSurface(anchor,sourcePicker,'grow');
   (sourcePicker.querySelector('[aria-pressed=true]')||sourcePicker.querySelector('.sourceOption'))?.focus({preventScroll:true});
 }
 window.addEventListener('resize',placeSource);

@@ -34,12 +34,29 @@ body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
 body [data-glass-mounted]{box-shadow:none!important;background:transparent!important;border-color:transparent!important}
 /* Keep white and secondary labels readable during the brightest press.
    Only the optical backing is blended, never the control or its content. */
-body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted]){
+body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]){
   background:color-mix(in srgb,var(--glass-tint) 78%,transparent)!important
 }
-body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted])>dm-skin[data-glass-ready]{opacity:.62}
+body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted])>dm-skin[data-glass-ready]{opacity:.62}
 body #search[data-glass-mounted]:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 body.still dm-skin{display:none}
+/* Portal frames are only present while the kit owns a menu transition.
+   The scroller stays inside; its keyboard and form identity do not change. */
+dm-popup{position:fixed;display:block;width:max-content;max-width:calc(100vw - 16px);pointer-events:none}
+dm-bridge{position:absolute;inset:0;display:block;isolation:isolate;pointer-events:none;
+  z-index:-1;border-radius:inherit;background-color:var(--glass-tint,var(--bg))}
+dm-bridge[data-glass-ready]{background:transparent}
+button:has(>dm-bridge){position:relative;isolation:isolate}
+button:has(>dm-bridge)>dm-skin,button.glassChoice:has(>dm-bridge)::after{display:none}
+body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#sourcePicker){
+  position:relative;inset:auto!important;z-index:auto;transform:none;scale:none;
+  transition:none;pointer-events:auto;box-shadow:none;background:transparent;
+  backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent
+}
+body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#sourcePicker){
+  opacity:var(--glass-out,0)
+}
+body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   dm-skin{display:none}
 }
@@ -70,7 +87,7 @@ button.link:focus-visible{outline-offset:1px}
 @media(hover:hover) and (pointer:fine){
   .track .ic:hover,.queueCap .ic:hover,.stageMeta button:hover,button.link:hover{background:var(--button-clear);box-shadow:var(--button-edge)}
 }
-button:disabled,button[aria-disabled=true]{cursor:not-allowed;opacity:.4}
+button:disabled,button[aria-disabled=true]:not([data-glass-host],[aria-busy=true]){cursor:not-allowed;opacity:.4}
 button:focus-visible,[role=combobox]:focus-visible,summary:focus-visible{
   outline:2px solid var(--accent);outline-offset:2px
 }
@@ -97,6 +114,21 @@ header #arrows .ic svg,header #account .ic svg{width:19px;height:19px}
 header #search{height:var(--field-height);padding-inline:16px 12px;border-radius:var(--r-pill)}
 #search.hasQuery{padding-inline-end:46px}
 #search #clearSearch{height:32px;width:32px;right:7px}
+dm-skin>[data-glass-drop]{position:absolute;right:0;top:0;width:48px;height:48px;pointer-events:none}
+body #search[data-glass-mounted],body .fieldGlass[data-glass-mounted],
+body #modal form .fieldGlass[data-glass-mounted] input:not([type=hidden]){
+  box-shadow:none!important;background:transparent!important
+}
+#search[data-glass-mounted].hasQuery,#modal form .fieldGlass.filled[data-glass-mounted] input:not([type=hidden]){padding-inline-end:70px}
+#search[data-glass-mounted] #clearSearch,.fieldGlass[data-glass-mounted] .fieldClear{
+  width:46px;height:46px;right:0;bottom:0;background:transparent;box-shadow:none
+}
+#search[data-glass-mounted] #clearSearch{top:50%;bottom:auto}
+#search[data-glass-mounted] #clearSearch:focus-visible,.fieldGlass .fieldClear:focus-visible{outline-offset:-4px}
+@media(max-width:560px){
+  #search[data-glass-mounted].hasQuery{padding-inline-end:61px}
+  #search.hasQuery>[data-icon=search]{display:none}
+}
 .railTools{gap:var(--glass-gap)}
 #rail .railTools button,#rail .railTools .quickTheme{height:48px;padding:0 12px;border-radius:var(--r-pill)}
 #rail .sectionLabel .ic{width:32px;height:32px}
@@ -109,6 +141,20 @@ header #search{height:var(--field-height);padding-inline:16px 12px;border-radius
 }
 :is(.prefTabs,.browseTabs,#browsePicker) button{height:40px;min-height:0;border-radius:20px}
 .tabLens{border-radius:20px}
+[data-lens-tabs] [data-glass-highlight]{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--chip);z-index:-1}
+[data-lens-tabs][data-glass-moving] [data-glass-highlight]{opacity:0}
+:is(.prefTabs,.browseTabs,#browsePicker)[data-glass-moving] button[aria-checked=true]{background:transparent;box-shadow:none}
+.platformCheck{display:inline-flex;align-items:center;isolation:isolate;min-height:40px;max-width:100%}
+.platformCheck>.link{min-height:40px;padding:0 16px;border-radius:20px;background:var(--tint);color:var(--tintInk);box-shadow:var(--glassLip)}
+.prefBottom .platformCheck button[data-glass-host]{color:#201530}
+.prefBottom .platformCheck button[data-state=pending]{cursor:progress}
+.prefBottom .platformCheck button:is([data-state=pending],[data-state=success]){opacity:1}
+.removalActions:has(.confirmSlide){flex-wrap:wrap}
+.removalActions:has(.confirmSlide)>.pill{min-height:48px}
+.confirmSlide{flex:1 0 100%;min-width:0;position:relative}
+.confirmSlide>[data-glass-host]{color:var(--font);background:var(--button-clear);box-shadow:var(--button-edge)}
+.confirmSlide input[type=range]{appearance:auto}
+.confirmSlide:focus-within{outline:2px solid var(--accent);outline-offset:1px;border-radius:var(--r-pill)}
 .browseTools{gap:var(--glass-gap);align-items:center}
 main .glassChoice,main .prefLevel,main .browseTools .browseFilter,main .browseTools .ic,
 dialog .glassChoice,.prefRow .glassChoice{height:48px;min-height:48px;border-radius:24px}
@@ -191,6 +237,14 @@ body.still .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-pos
 }
 #content .subactions>.ic,#player #now>.ic,#player .volumeBox>.ic{width:40px;height:40px;flex:none}
 #content .subactions>.pill{min-height:40px}
+#content .subactions:not(:empty){
+  position:relative;isolation:isolate;width:fit-content;max-width:100%;border-radius:24px;
+  background:var(--button-clear);box-shadow:var(--button-edge),var(--button-drop);
+  gap:0;padding:4px;align-items:center
+}
+#content .subactions>button:not(.primary){background:none;box-shadow:none}
+#content .subactions>button:not(.primary):hover{background:var(--chip)}
+#content .subactions>button:focus-visible{outline-offset:-3px}
 #content .browseActions .glyphAction:not(.primary):not(:disabled):hover,
 #content .browseActions .glyphAction:not(.primary){background:none;box-shadow:none}
 #content .browseActions .glyphAction:focus-visible,#player #controls .ic:focus-visible,

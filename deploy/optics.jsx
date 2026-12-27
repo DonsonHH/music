@@ -1,7 +1,11 @@
-// The optical layer owns only the canvas in each dm-skin. The app owns the
-// native controls, focus, forms, accessible names, gesture state and audio.
+// Keep the music app in charge of playback and forms. Mount the kit's
+// controls where they own an action, and its optics on the native hosts.
 import {createRoot} from 'react-dom/client';
-import {createPortal} from 'react-dom';
+import {createPortal,flushSync} from 'react-dom';
+import {GlassActionButton} from '../vendor/liquid-glass/glass-action-button';
+import {GlassSlideToConfirm} from '../vendor/liquid-glass/glass-slide-to-confirm';
+import {GlassLens} from '../vendor/liquid-glass/glass-lens';
+import {openPopup,closePopup,detachPopup,clearPopups} from './music-popup';
 import {GlassLayer} from '../vendor/liquid-glass/glass-layer';
 import {getGlassEngine,setGlassTempo} from '../vendor/liquid-glass/engine';
 import {sweepFrom,sweepPage} from '../vendor/liquid-glass/glass-sweep';
@@ -17,27 +21,134 @@ const backdrop='header,#player,#rail,#stage,.prefBox,.hero,.browseFeature,.brows
 // reports that it is ready. Otherwise it can be painted behind itself.
 const except='input,textarea,svg,video,canvas,audio,iframe,[data-glass-host],[data-glass-skip],[data-glass-target],#verses,.queueRows,#qrFrame,.profile,#rows,#events,#fields';
 const cap=12;
+// The official snapshot and sweep both honour data-glass-skip. Exclude
+// sensitive subtrees and inline icons at the DOM boundary so no inlined
+// SVG data URL or credential can enter the decorative pass.
+const privatePaint='svg,dialog,form,input,textarea,video,audio,iframe,#rows,#events,#verses,#qrFrame,.profile,.queueRows,[data-glass-target]';
+function excludeContent(node){
+  if(node.nodeType!==1||node.hasAttribute('data-glass-skip'))return;
+  if(node.matches(privatePaint)){node.setAttribute('data-glass-skip','');return}
+  if(node.firstElementChild)for(const child of node.querySelectorAll(privatePaint))child.setAttribute('data-glass-skip','');
+}
+let check,confirmation;
+function endConfirmation(){
+  if(!confirmation)return;
+  const {trigger,slot,watch}=confirmation;
+  confirmation=null;
+  watch.disconnect();slot.remove();trigger.hidden=false;
+}
+function confirmLocal(trigger,run){
+  if(!trigger?.isConnected||!ready||!activate())return;
+  endConfirmation();
+  const dialog=trigger.closest('dialog');
+  const slot=document.createElement('div');slot.className='confirmSlide';
+  const watch=new MutationObserver(()=>{
+    if(!slot.isConnected||!dialog.open){endConfirmation();paint()}
+  });
+  // A fast half-width flick is a valid generic Slide gesture. Removing a
+  // stored audio copy needs explicit travel as well, regardless of speed.
+  // Preserve the kit's keyboard and assistive-technology activation.
+  let drag;
+  slot.addEventListener('pointerdown',event=>{
+    if(event.button||!event.isPrimary)return;
+    const rect=slot.getBoundingClientRect();
+    drag={pointer:event.pointerId,start:event.clientX,distance:(rect.width-rect.height)*.9};
+  },true);
+  slot.addEventListener('pointermove',event=>{
+    if(event.pointerId===drag?.pointer&&event.clientX-drag.start>=drag.distance)drag.complete=true;
+  },true);
+  slot.addEventListener('keydown',event=>{
+    if([' ','Enter','End','ArrowRight','ArrowUp','PageUp'].includes(event.key)&&slot.contains(document.activeElement))
+      drag=null;
+  },true);
+  confirmation={slot,trigger,watch,key:String(++serial),run:async()=>{
+    if((drag&&!drag.complete)||confirmation?.slot!==slot||!slot.isConnected||dialog.inert)throw Error('未确认');
+    return run();
+  }};
+  watch.observe(dialog,{childList:true,attributes:true,attributeFilter:['open']});
+  trigger.hidden=true;trigger.after(slot);
+  try{flushSync(paint)}catch{endConfirmation();paint()}
+}
+function mountCheck(slot,run){
+  if(!slot?.isConnected||check?.slot===slot||!ready||!activate())return;
+  const original=slot.firstElementChild;
+  // Never replace a focused or pending native action during a cold start.
+  if(!original||original.matches(':focus,:active,:disabled,[aria-busy=true]'))return;
+  unmountCheck();
+  check={slot,original,run,key:String(++serial)};
+  original.remove();
+  flushSync(paint);
+}
+function unmountCheck(){
+  if(!check)return;
+  const {slot,original}=check;
+  check=null;
+  if(!slot.isConnected)return;
+  const wasFocused=slot.contains(document.activeElement);
+  slot.prepend(original);
+  slot.dispatchEvent(new Event('dm:restore-action'));
+  if(wasFocused)original.focus({preventScroll:true});
+}
+function selectedSegment(el){
+  const selected=el.querySelector('button[role=radio][aria-checked=true]');
+  let highlight=el.querySelector('[data-glass-highlight]');
+  if(!selected){highlight?.remove();return null}
+  if(!highlight){
+    highlight=document.createElement('i');highlight.setAttribute('aria-hidden','true');
+    highlight.setAttribute('data-glass-highlight','');
+  }
+  if(highlight.parentNode!==selected)selected.prepend(highlight);
+  return selected.dataset.do||selected.dataset.browseKind;
+}
 function paint(){
-  root.render([...surfaces.values()].map(({skin,key,still,tinted,face,native})=>
-    createPortal(<GlassLayer material={tinted?'tinted':'clear'} surface={face} trigger="[data-glass-target]"
+  const nodes=[];
+  if(confirmation)nodes.push(createPortal(<>
+    <style>{MUSIC_ACTION_CSS}</style>
+    <GlassSlideToConfirm size="md" fillClassName="bg-rose-600 text-white" shimmer={false}
+      pendingLabel="正在移除…" successLabel="已移除" errorLabel="滑动重试"
+      onConfirm={confirmation.run}>滑动删除音频副本</GlassSlideToConfirm>
+  </>,confirmation.slot,confirmation.key));
+  for(const [host,{skin,key,still,tinted,face,native,segment,field}] of surfaces){
+    const apart=field&&host.matches('.hasQuery,.filled');
+    nodes.push(createPortal(<><GlassLayer material={tinted?'tinted':'clear'} surface={face} trigger="[data-glass-target]"
       backdrop={backdrop} except={except} live={false} swell={!still&&!native} pull={!still&&!native}
       darkSurface={native&&face==='hybrid'?'liquid':undefined}
-      optics={native?{dark:{tint:.84}}:undefined} />,skin,key)));
+      droplet={field?(apart?'apart':'merged'):'none'}
+      optics={native?{dark:{tint:.84}}:undefined} />
+      {field&&<i aria-hidden="true" data-glass-drop=""/>}</>,skin,key));
+    if(segment)nodes.push(createPortal(<GlassLens surface="liquid" orientation="horizontal"
+      value={selectedSegment(host)}/>,host,key+'-tabs'));
+  }
+  if(check)nodes.push(createPortal(<>
+    <style>{MUSIC_ACTION_CSS}</style>
+    <GlassActionButton data-do="refreshAccounts" material="tinted" className="bg-violet-200 text-violet-950"
+      pendingLabel="正在检查…" successLabel="检查完成" errorLabel="重新检查"
+      resetAfter={2400} onAction={check.run}>检查授权与音质</GlassActionButton>
+  </>,check.slot,check.key));
+  root.render(nodes);
 }
 function remove(el){
   const item=surfaces.get(el);
   if(!item)return;
   surfaces.delete(el);item.watch.disconnect();item.skin.remove();
+  if(item.segment){
+    el.removeAttribute('data-lens-tabs');el.removeAttribute('data-glass-host');
+    el.querySelector('[data-glass-highlight]')?.remove();
+  }
   el.removeAttribute('data-glass-target');el.removeAttribute('data-glass-mounted');
 }
 function clear(){
   wanted=null;
-  if(!surfaces.size)return;
+  clearPopups();
+  if(!surfaces.size&&!check&&!confirmation)return;
+  endConfirmation();
+  unmountCheck();
   for(const el of surfaces.keys())remove(el);
   paint();
 }
 function detach(){
   let changed=false;
+  if(check&&!check.slot.isConnected){unmountCheck();changed=true}
   for(const [el,{skin}] of surfaces){
     if(!el.isConnected||skin.parentNode!==el||el.closest('[hidden],[inert],dialog:not([open])')||el.matches(':disabled,[aria-disabled=true]')){
       remove(el);changed=true;
@@ -62,13 +173,24 @@ function mount(el){
   skin.setAttribute('aria-hidden','true');skin.setAttribute('data-glass-host','');
   const still=el.hasAttribute('data-glass-passive'),tinted=el.dataset.glass==='tinted';
   const face=tinted?'liquid':el.dataset.glass==='frosted'?'frosted':'hybrid';
-  const watch=new MutationObserver(()=>el.toggleAttribute('data-glass-mounted',skin.hasAttribute('data-glass-ready')));
+  const segment=el.matches('[role=radiogroup]'),field=el.matches('#search,.fieldGlass');
+  const watch=new MutationObserver(changes=>{
+    el.toggleAttribute('data-glass-mounted',skin.hasAttribute('data-glass-ready'));
+    if(segment&&changes.some(c=>c.attributeName==='aria-checked')&&el.isConnected)paint();
+    if(field&&changes.some(c=>c.attributeName==='class')&&el.isConnected)paint();
+  });
   watch.observe(skin,{attributes:true,attributeFilter:['data-glass-ready']});
+  if(field)watch.observe(el,{attributes:true,attributeFilter:['class']});
+  if(segment){
+    el.setAttribute('data-glass-host','');el.setAttribute('data-lens-tabs','');
+    watch.observe(el,{subtree:true,attributes:true,attributeFilter:['aria-checked']});
+  }
   el.setAttribute('data-glass-target','');
+  el.setAttribute('data-glass-skip','');
   el.prepend(skin);
   // The native music host already moves its label and backing as a unit.
   // A second, full button swell would stretch and illuminate the face twice.
-  surfaces.set(el,{key:String(++serial),skin,still,tinted,face,watch,native:!!document.getElementById('player')});
+  surfaces.set(el,{key:String(++serial),skin,still,tinted,face,watch,segment,field,native:!!document.getElementById('player')});
   paint();
 }
 function activate(){
@@ -76,10 +198,12 @@ function activate(){
   if(root)return true;
   try{
     if(!getGlassEngine()){enabled=false;return false}
+    excludeContent(document.body);
     setGlassTempo('quick');
     root=createRoot(document.createDocumentFragment(),{onUncaughtError:()=>{enabled=false;clear()}});
     const watch=new MutationObserver(mutations=>{
-      if(!surfaces.size)return;
+      for(const record of mutations)for(const node of record.addedNodes)excludeContent(node);
+      if(!surfaces.size&&!check)return;
       if(mutations.some(m=>m.type==='attributes'||m.removedNodes.length))detach();
     });
     watch.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open','inert','disabled','aria-disabled']});
@@ -105,6 +229,7 @@ function show(el){
       // A cold driver may finish well after the pointer left, or while a
       // new page has keyboard focus. Never animate that stale target.
       if(ok&&next?.isConnected&&next.matches(':hover,:active')&&eligible())show(next);
+      if(ok)window.dispatchEvent(new Event('dm:glass-ready'));
     }
     worker.onmessage=event=>finish(event.data===true);
     worker.onerror=e=>{e.preventDefault();finish(false)};
@@ -117,7 +242,11 @@ function sync(){
   if(!eligible())clear();
 }
 window.dmGlass={
-  show,clear,
+  show,clear,mountCheck,confirmLocal,
+  connect(anchor,panel,opening){
+    return ready&&activate()&&openPopup(anchor,panel,opening);
+  },
+  closePopup,detachPopup,
   get status(){return !enabled?'fallback':ready?'ready':'waiting'},
   turn(control,change,direction='left'){
     if(!eligible()||!control?.isConnected||!root||!enabled)return false;

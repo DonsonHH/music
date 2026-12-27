@@ -585,8 +585,7 @@ const discovery=(()=>{
     const platform=focused?.matches('[data-browse-source]')?focused:null;
     const tabs=$('content').querySelector('.browseTabs');
     $('content').innerHTML=`<div class="discovery" ${onHome?'id="browseHome"':''}>${onHome?homePage():page(e)}</div>`;
-    if(tabs&&e?.params.op==='search'&&tabs.querySelector('[aria-checked=true]')?.dataset.do==='browse:type:'+e.params.type)
-      $('content').querySelector('.browseTabs')?.replaceWith(tabs);
+    if(tabs&&e?.params.op==='search')retainSegments(tabs,$('content').querySelector('.browseTabs'));
     if(tabs?.contains(focused))$('content').querySelector('.browseTabs [aria-checked=true]')?.focus({preventScroll:true});
     if(platform){
       // A response may arrive while the listbox is open. Keep its live anchor

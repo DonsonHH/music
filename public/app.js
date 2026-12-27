@@ -33,7 +33,7 @@ function picture(t,cls=''){
   return `<img class="${cls==='sleeve'?'large':cls}" alt="" src="${esc(artworkURL(url))}"${alternate}${hires?' srcset="'+esc(hires)+' 2x"':''} decoding="async">`;
 }
 const btn=(act,label,name,size=20,cls='',filled=false)=>`<button class="ic ${cls}" data-do="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name,size,filled)}</button>`;
-const pill=(act,label,name,cls='')=>['hero','all','fillList','downloadVisible','clearHistory','browse:featured'].includes(act)?
+const pill=(act,label,name,cls='')=>['hero','all','fillList','downloadVisible','clearHistory','upload','browse:featured'].includes(act)?
   actionGlyph(act,label,name,cls):`<button class="pill ${cls}" data-do="${act}">${icon(name,16)}${esc(label)}</button>`;
 const privateTrack=t=>owner&&t.saved&&!t.public;
 function rowSource(track){
@@ -335,10 +335,12 @@ function render(){
   localSongs=[];
   if(discoveryRender())return;
   if(view==='settings'){
-    const inTabs=document.activeElement?.closest('.prefTabs');
+    const bar=$('content').querySelector('.prefTabs'),inTabs=bar?.contains(document.activeElement);
     $('content').innerHTML=preferencePage();
+    retainSegments(bar,$('content').querySelector('.prefTabs'));
     if(inTabs)$('content').querySelector('.prefTabs [aria-checked=true]')?.focus({preventScroll:true});
     $('content').querySelectorAll('input[type=range]').forEach(drawSlider);
+    if(settingsTab==='accounts')enhancePlatformCheck();
     return;
   }
   if(view==='home'){
@@ -1147,7 +1149,7 @@ document.addEventListener('click',e=>{
     qualityAnchor=b;
   }
   if(isShown(queuePanel)&&!queuePanel.contains(e.target)&&b?.dataset.do!=='queue')hideQueue();
-  if(!b)return;
+  if(!b||b.matches('.platformCheck [data-glass-host]'))return;
   if(b.closest('.prefTabs,.browseTabs'))b.focus({preventScroll:true});
   const d=b.dataset;
   if(d.view)go(d.view);

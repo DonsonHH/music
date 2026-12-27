@@ -87,6 +87,11 @@ function surfaceScale(el,open){
   });
   surfaceSprings.set(el,spring);
 }
+function connectSurface(anchor,panel,opening){
+  if(!effectsAllowed()||keyboardSurface||!window.dmGlass?.connect(anchor,panel,opening))return;
+  surfaceSprings.get(panel)?.stop();surfaceSprings.delete(panel);
+  panel.style.removeProperty('scale');
+}
 function setSurface(el,open,onClosed,immediate=false){
   if(!el)return;
   const fast=keyboardSurface&&(el===modal||el.id==='queue');
@@ -124,6 +129,7 @@ function setSurface(el,open,onClosed,immediate=false){
   let timer;
   function cancel(){
     closing.delete(el);clearTimeout(timer);delete el.dataset.closing;
+    window.dmGlass?.detachPopup?.(el);
   }
   function finish(){
     if(closing.get(el)?.finish!==finish)return;
@@ -136,6 +142,7 @@ function setSurface(el,open,onClosed,immediate=false){
   if(immediate||!canAnimate()||!el.isConnected)return finish();
   el.classList.remove('instant');
   el.dataset.closing='';el.inert=true;
+  if(window.dmGlass?.closePopup?.(el,finish))return;
   surfaceScale(el,false);
   const exits=el.getAnimations().filter(a=>a.transitionProperty==='opacity');
   if(!exits.length)return finish();
@@ -226,17 +233,20 @@ document.addEventListener('pointermove',event=>{
   const {bar,items}=drag;
   if(!bar.isConnected)return releaseSegment();
   const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-  if(!drag.lens){
+  if(!drag.bounds){
     if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx))return releaseSegment();
     if(Math.abs(dx)<6)return;
     bar.setPointerCapture(drag.id);
-    const lens=drag.lens=document.createElement('i');
-    lens.className='tabLens';lens.setAttribute('aria-hidden','true');
-    bar.classList.add('sliding');bar.append(lens);
-    drag.bounds=bar.getBoundingClientRect();trackLens(lens,'travel',true);
+    drag.bounds=bar.getBoundingClientRect();
+    if(!bar.hasAttribute('data-lens-tabs')){
+      const lens=drag.lens=document.createElement('i');
+      lens.className='tabLens';lens.setAttribute('aria-hidden','true');
+      bar.classList.add('sliding');bar.append(lens);trackLens(lens,'travel',true);
+    }
   }
   const {lens,bounds}=drag,x=event.clientX;
   const next=items.find(item=>item.box.right>=x)||items.at(-1);
+  if(!lens){drag.next=next;return}
   const w=next.box.width,h=next.box.height;
   const left=items[0].box.left,right=items.at(-1).box.right-w;
   const pos=Math.min(right,Math.max(left,x-w/2));
@@ -257,12 +267,22 @@ function releaseSegment(event){
   if(event?.type==='lostpointercapture'&&event.target!==drag.bar)return;
   segmentDrag=null;
   drag.bar.removeEventListener('touchmove',holdSegment);
-  if(!drag.lens)return;
+  if(!drag.bounds)return;
   const {bar,lens,next,bounds}=drag;
+  const commit=event?.type==='pointerup'&&next?.el.isConnected&&Math.abs(event.clientY-drag.y)<bounds.height*1.35;
+  if(!lens){
+    // GlassLens commits on window pointerup. A first gesture can start
+    // before its canvas has been measured. Complete just that missed drag
+    // after dispatch, never replay a successful activation or cancellation.
+    if(commit&&next.el!==drag.first)setTimeout(()=>{
+      if(next.el.isConnected&&!bar.closest('[inert],[hidden]')&&drag.first.getAttribute('aria-checked')==='true')
+        next.el.click();
+    },0);
+    return;
+  }
   const origin=lens.getBoundingClientRect();
   trackLens(lens,'travel',false);lens.remove();bar.classList.remove('sliding');next?.el.classList.remove('target');
   if(!bar.isConnected)return;
-  const commit=event?.type==='pointerup'&&next?.el.isConnected&&Math.abs(event.clientY-drag.y)<bounds.height*1.35;
   if(commit&&next.el!==drag.first){
     segmentOrigin={scope:bar.id==='browsePicker'?'#browsePicker':bar.classList.contains('prefTabs')?'.prefTabs':'.browseTabs',origin};
     try{next.el.click()}finally{segmentOrigin=null}
@@ -272,7 +292,7 @@ for(const key of ['pointerup','pointercancel','lostpointercapture'])document.add
 window.addEventListener('blur',releaseSegment);
 window.addEventListener('resize',releaseSegment);
 function moveIndicator(el,from){
-  if(!el||!canAnimate()||keyboardSurface||!from?.width)return;
+  if(!el||el.closest('[data-lens-tabs]')||!canAnimate()||keyboardSurface||!from?.width)return;
   if(segmentOrigin&&el.closest(segmentOrigin.scope))from=segmentOrigin.origin;
   const to=el.getBoundingClientRect();
   if(!to.width||Math.abs(to.x-from.x)+Math.abs(to.y-from.y)<1)return;

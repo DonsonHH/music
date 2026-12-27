@@ -85,7 +85,7 @@ function showChoice(anchor){
   panel.setAttribute('aria-label',anchor.getAttribute('aria-label'));
   const entries=JSON.parse(anchor.dataset.choices);
   const platforms=anchor.matches('[data-browse-source],[data-pref=priority]');
-  panel.innerHTML=entries.map(([key,text],i)=>'<div class="choiceOption" id="'+id+'-'+i+'" role="option" aria-selected="'+
+  panel.innerHTML=entries.map(([key,text],i)=>'<div class="choiceOption" style="--glass-i:'+i+'" id="'+id+'-'+i+'" role="option" aria-selected="'+
     (key===anchor.value)+'" data-value="'+esc(key)+'">'+(platforms?providerMark(key):'')+'<span>'+esc(text)+'</span>'+icon('check',16)+'</div>').join('');
   const parent=anchor.closest('dialog')||document.body;
   if(parent!==document.body&&panel.showPopover)panel.popover='manual';
@@ -102,6 +102,7 @@ function showChoice(anchor){
   if(panel.popover==='manual')panel.showPopover();
   placeChoice();
   moveChoice(Math.max(0,entries.findIndex(([key])=>key===anchor.value)));
+  connectSurface(anchor,panel,'stretch');
   panel.addEventListener('mousedown',e=>e.preventDefault());
   panel.addEventListener('click',e=>{
     const row=e.target.closest('[role=option]');

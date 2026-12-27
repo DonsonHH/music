@@ -177,7 +177,7 @@ function updateStream(){
         qualityFor()==='high'&&standardRate(rate));
       el.classList.toggle('lower',!!lower);
       const delivered=[actual,rate?rate+'k':''].filter(Boolean).join(' ');
-      el.innerHTML=`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${online?'实 ':''}${esc(delivered)}</small>`:''}`;
+      updateGlassLabel(el,`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${esc(delivered)}</small>`:''}`);
     }
   }
   syncRendition(qualitySheet);
@@ -330,7 +330,7 @@ function qualityDial(panel,tiers,selection){
     if(highlight===label)return;
     highlight=label;
     $('qualityTitle').textContent=(!speed&&qualitySheet.kind==='default'?'在线默认 · ':'')+label;
-    slider.setAttribute('aria-valuetext',manual?label:qualityLabels[id]+'，按回车确认');
+    slider.setAttribute('aria-valuetext',manual?label:label+'，'+qualityLabels[id]+'，按回车确认');
     lane.classList.toggle('unselected',!manual);
   }
   function commit(id,velocity){
@@ -523,6 +523,7 @@ function qualityPopup(){
     inspectQuality(sheet);
   }else showDial(sheet,true);
   updateStream();positionQuality();
+  connectSurface(qualityAnchor,panel,'morph');
 }
 $('qualityMenu').addEventListener('focusout',e=>{
   if(e.relatedTarget&&!$('qualityMenu').contains(e.relatedTarget)&&e.relatedTarget!==qualityAnchor)hideQuality();
@@ -650,9 +651,19 @@ function accountRows(){
       <div class="serviceMeta"><strong>${platformNames[src]}</strong><small>${esc(status)}</small></div>
       <div class="serviceButtons"><button class="connect" data-do="connect:${src}" aria-label="${esc(name)}">${label}</button>${unlink}</div></div>`;
   }).join('');
-  return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><button class="link" data-do="refreshAccounts" ${checking?'disabled aria-busy="true"':''}>${checking?'正在检查…':'检查授权与音质'}</button></div>
+  return `<section class="prefBox accounts">${lines}</section><div class="prefBottom"><span>授权仅供你的账号使用。</span><span class="platformCheck"><button class="link" data-do="refreshAccounts" ${checking?'disabled aria-busy="true"':''}>${checking?'正在检查…':'检查授权与音质'}</button></span></div>
    ${platformError?`<p role="status" class="prefError">${esc(platformError)}</p>`:''}`;
 }
+function enhancePlatformCheck(){
+  if(!owner||leaving||checking||settingsTab!=='accounts'||view!=='settings'||!effectsAllowed())return;
+  const slot=document.querySelector('#prefPanel .platformCheck');
+  if(!slot||!window.dmGlass?.mountCheck)return;
+  slot.addEventListener('dm:restore-action',paintAccountStatus);
+  window.dmGlass.mountCheck(slot,async()=>{
+    if(checking||leaving||!owner||!slot.isConnected||!await refreshAccounts(true))throw Error('检查未完成');
+  });
+}
+window.addEventListener('dm:glass-ready',enhancePlatformCheck);
 function paintAccountStatus(){
   dismissStaleDisconnect();
   if(view!=='settings'||settingsTab!=='accounts'||!owner||leaving)return;
@@ -674,12 +685,15 @@ function paintAccountStatus(){
   }
   // A focused busy button stays in the tab order. Native disabled would
   // drop its focus to the page and force us to guess where to restore it.
-  if(checking&&document.activeElement===refresh){
+  if(refresh.hasAttribute('data-glass-host')){
+    if(checking)refresh.setAttribute('aria-busy','true');
+    else refresh.removeAttribute('aria-busy');
+  }else if(checking&&document.activeElement===refresh){
     refresh.setAttribute('aria-disabled','true');refresh.setAttribute('aria-busy','true');
   }else{
     refresh.removeAttribute('aria-disabled');markPending(refresh,checking);
   }
-  refresh.textContent=checking?'正在检查…':'检查授权与音质';
+  if(!refresh.hasAttribute('data-glass-host'))refresh.textContent=checking?'正在检查…':'检查授权与音质';
   panel.querySelector('.prefError')?.remove();
   if(platformError)panel.insertAdjacentHTML('beforeend','<p role="status" class="prefError">'+esc(platformError)+'</p>');
 }
@@ -702,9 +716,11 @@ async function refreshAccounts(probe){
     if(seq===settingsSeq){
       checking=false;paintAccountStatus();
       if(probe&&!platformError&&view==='settings'&&settingsTab==='accounts'&&owner&&!leaving)
-        confirmAction(document.querySelector('[data-do=refreshAccounts]'),'检查完成');
+        confirmAction(document.querySelector('[data-do=refreshAccounts]:not([data-glass-host])'),'检查完成');
+      if(!probe)enhancePlatformCheck();
     }
   }
+  return seq===settingsSeq&&!platformError;
 }
 function disposeQR(){
   const item=qrState;if(!item)return;
