@@ -258,21 +258,24 @@ test('expiry frees an in-flight inspection slot and the old reply cannot superse
  }finally{release.resolve()}
  assert.equal((await pending).status,409);
 });
-test('first read-only binding check in another session leaves an unbound track inspection intact',async t=>{
- const started=Promise.withResolvers(),release=Promise.withResolvers();
- const {req,login}=await fixture(t,{inspect:async()=>{
-   started.resolve();await release.promise;
-   return {valid:true,preview_only:false,url:'https://example.invalid/M500test.mp3'};
- }});
- const first=await login(),second=await login(),quality=req('quality/s-private',first);
- try{
-   await started.promise;
-   const status=await (await req('platform',second,{action:'bindings'})).json();
-   assert.equal(status.platforms.qq.bound,false);
- }finally{release.resolve()}
- const result=await quality;
- assert.equal(result.status,200);
- assert.deepEqual((await result.json()).tiers,['standard']);
+test('first read-only binding check leaves concurrent inspections intact, with or without a saved grant',async t=>{
+ for(const bound of [false,true]){
+   const started=Promise.withResolvers(),release=Promise.withResolvers();
+   const {req,login,cookies}=await fixture(t,{inspect:async()=>{
+     started.resolve();await release.promise;
+     return {valid:true,preview_only:false,url:'https://example.invalid/M500test.mp3'};
+   }});
+   if(bound)cookies.qq='simulated-unchanged';
+   const first=await login(),second=await login(),quality=req('quality/s-private',first);
+   try{
+     await started.promise;
+     const status=await (await req('platform',second,{action:'bindings'})).json();
+     assert.equal(status.platforms.qq.bound,bound);
+   }finally{release.resolve()}
+   const result=await quality;
+   assert.equal(result.status,200,'first read while bound='+bound);
+   assert.deepEqual((await result.json()).tiers,['standard']);
+ }
 });
 test('a replaced grant cancels its pending track inspection and cached checks cannot leak into the replacement',async t=>{
  const started=Promise.withResolvers(),release=Promise.withResolvers();let replacement=false;

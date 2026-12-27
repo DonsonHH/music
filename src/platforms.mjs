@@ -65,9 +65,9 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     const previous=revisions.get(name);
     if(previous?.fingerprint!==fingerprint){
       const id=randomBytes(12).toString('hex');
-      // Learning that no credential exists is not a change to a pending
-      // anonymous check. Subsequent rebinds and removals get new epochs.
-      const inspection=!previous&&!value?.trim()?'':id;
+      // The first read identifies the existing resolver state, even if it
+      // already has a saved grant. Writes still invalidate the whole pool.
+      const inspection=previous?id:'';
       revisions.set(name,{fingerprint,id,inspection});
     }
     return revisions.get(name).id;
