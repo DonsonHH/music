@@ -43,14 +43,18 @@ const paneSize=new ResizeObserver(()=>{
 });
 paneSize.observe(pane);
 
-// Some engines consider a partially visible row focused even when the
-// fixed player covers its lower half. Respect the pane's scroll padding
-// and reveal the visible control around a slider's hidden native input.
-$('content').addEventListener('focusin',({target})=>{
-  if(!target.matches(':focus-visible'))return;
-  const control=target.closest('dm-widget,.liquidRange,.switchGlass')||target;
-  control.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
-});
+// Native tabbing can leave part of a row under the fixed player. Only
+// adjust keyboard navigation: restoring focus after a late response must
+// preserve a user's manual scroll. The row owns the sticky toolbar margin.
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Tab'||event.altKey||event.ctrlKey||event.metaKey)return;
+  requestAnimationFrame(()=>{
+    const target=document.activeElement;
+    if(event.defaultPrevented||target===event.target||!$('content').contains(target))return;
+    const control=target.closest('.browseRows.choosing .track,dm-widget,.liquidRange,.switchGlass')||target;
+    control.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  });
+},true);
 
 // The horizontal gesture is restricted to the drawer. Vertical list scrolling,
 // button taps and the system back gesture at the viewport edge remain native.

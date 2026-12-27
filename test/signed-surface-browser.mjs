@@ -143,7 +143,8 @@ async function focusClearance(){
       if(!el.closest('main'))return null;
       const node=el.closest('dm-widget,.liquidRange,.switchGlass')||el;
       const r=node.getBoundingClientRect(),header=document.querySelector('header'),dock=document.querySelector('#player');
-      return {label:el.getAttribute('aria-label')||el.className,top:r.top-header.getBoundingClientRect().bottom,
+      const bar=el.closest('.browseRows')&&document.querySelector('.browseBatch.selecting');
+      return {label:el.getAttribute('aria-label')||el.className,top:r.top-(bar||header).getBoundingClientRect().bottom,
         bottom:dock.getBoundingClientRect().top-r.bottom};
     });
     if(!box)return false;
@@ -160,9 +161,44 @@ async function focusClearance(){
   await first.waitFor();await first.focus();
   for(const key of ['Tab','Shift+Tab'])for(let i=0;i<12;i++)assert(await step(key));
   assert(await first.evaluate(e=>document.activeElement===e));
+  await page.locator('[data-do="browse:select"]').click();
+  const checkboxes=page.locator('[data-track-select]');
+  await checkboxes.first().focus();
+  for(const key of ['Tab','Shift+Tab'])for(let i=0;i<12;i++)assert(await step(key));
+  assert(await checkboxes.first().evaluate(e=>document.activeElement===e));
+  assert.equal(await page.locator('[data-track-select]:checked').count(),0);
   console.log(engine,'settings and search keyboard focus clear of both fixed bars');
   await page.close();
 }
+async function lateResultsFocus(){
+  const page=await open('dark',true);
+  await page.setViewportSize({width:390,height:650});
+  let finish;
+  const pending=new Promise(resolve=>{finish=resolve});
+  await page.route('**/api/explore?*',async route=>{
+    const second=new URL(route.request().url()).searchParams.get('page')==='2';
+    if(second)await pending;
+    await route.fulfill({json:{items:[],warnings:[],more:!second,tracks:second?[{...sample,cover:'/art/radio.webp',id:'s-extra',title:'补充结果'}]:records}});
+  });
+  const query=page.locator('#query');
+  await query.fill('海风');await query.press('Enter');
+  const more=page.locator('[data-do="browse:more"]');
+  await more.waitFor();await more.focus();await page.keyboard.press('Enter');
+  await page.locator('[data-do="browse:more"][aria-busy=true]').waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const focused=await page.evaluate(()=>document.activeElement.closest('.track')?.dataset.track);
+  assert(focused);
+  await page.locator('#rightPane').evaluate(el=>{el.scrollTop=0});
+  await page.waitForFunction(()=>document.querySelector('#rightPane').scrollTop===0);
+  finish();
+  await page.locator('.track[data-track="s-extra"]').waitFor({state:'attached'});
+  assert.equal(await page.evaluate(()=>document.activeElement.closest('.track')?.dataset.track),focused);
+  assert.equal(await page.locator('#rightPane').evaluate(el=>el.scrollTop),0,'a late page must not undo a manual scroll');
+  console.log(engine,'late page keeps keyboard focus without undoing a manual scroll');
+  await page.close();
+}
+
 async function fields(){
   const page=await open('dark',false),query=page.locator('#query');
   await query.hover();await query.click();
@@ -576,6 +612,7 @@ try{
   const run=key=>!process.env.CASES||process.env.CASES.split(',').includes(key);
   if(run('layout'))await layout();
   if(run('focus'))await focusClearance();
+  if(run('latefocus'))await lateResultsFocus();
   if(run('optics'))for(const theme of ['dark','light'])await optics(theme);
   if(run('action'))await action();
   if(run('session'))await sessionActions();
