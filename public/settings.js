@@ -180,8 +180,7 @@ function updateStream(){
       el.innerHTML=`<b>${icon('wave',15)}${esc(label)}</b>${delivered?`<small>${online?'实 ':''}${esc(delivered)}</small>`:''}`;
     }
   }
-  if(qualitySheet?.kind==='track'&&playingDetails?.source&&qualitySheet.source!==playingDetails.source)
-    inspectQuality(qualitySheet);
+  syncRendition(qualitySheet);
   const artist=$('now').querySelector('.meta small');
   if(artist&&current){
     artist.textContent=current.artist;
@@ -234,14 +233,14 @@ function selectQuality(id,velocity){
     setSpeed(id);syncOpenQuality(velocity);return;
   }
   if(!['track','default','guest'].includes(sheet.kind)||sheet.state==='preview'||id!=='auto'&&!sheet.tiers.includes(id))return;
-  const changed=qualityFor()!==id;
+  const before=qualityFor();
   if(sheet.kind==='default'){
-    temporaryQuality='';prefs.quality=id;save(prefName(),prefs);
+    prefs.quality=id;save(prefName(),prefs);
     const pref=document.querySelector('[data-pref=quality]');
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
-  }else temporaryQuality=id===prefs.quality?'':id;
+  }else temporaryQuality=id;
   syncOpenQuality(velocity);
-  if(changed)changeStream();
+  if(before!==qualityFor())changeStream();
   updateStream();
 }
 function autoQuality(){
@@ -460,6 +459,28 @@ function showDial(sheet,focus=false){
   positionQuality();
   if(focus||previouslyFocused)($('qualityLevel')||panel.querySelector('[data-do=onlyTier]')||left).focus({preventScroll:true});
 }
+// The active rendition can differ from the catalog in either direction.
+// A late source or preview report supersedes the inspection already on screen.
+function renditionKind(){
+  return (playingDetails?.preview??current.preview)?'preview':owner?'track':'guest';
+}
+function syncRendition(sheet){
+  if(!sheet||!current||sheet.id!==current.id||!playingDetails?.source||
+     !['track','preview','guest'].includes(sheet.kind))return;
+  const kind=renditionKind();
+  if(sheet.kind===kind&&sheet.source===playingDetails.source)return;
+  sheet.request?.abort();
+  sheet.source=playingDetails.source;sheet.kind=sheet.state=kind;sheet.tiers=[];
+  const automatic=$('qualityMenu').querySelector('[data-do=autoTier]');
+  const restore=automatic===document.activeElement&&kind==='preview';
+  automatic.disabled=kind==='preview';
+  if(sheet.speed){
+    automatic.setAttribute('aria-pressed',String(!automatic.disabled&&selectedTier()==='auto'));
+    if(restore)$('qualityLevel')?.focus({preventScroll:true});
+  }
+  if(kind==='track')inspectQuality(sheet);
+  else if(!sheet.speed)showDial(sheet,restore);
+}
 async function inspectQuality(sheet){
   sheet.request?.abort();
   const controller=sheet.request=new AbortController();
@@ -486,8 +507,8 @@ function qualityPopup(){
   if(isShown(panel))return hideQuality();
   setSurface($('notice'),false);hideQueue();
   const kind=qualityAnchor?.dataset.pref==='quality'?'default':!current?'idle':!trackQuality()?'original':
-    (playingDetails?.preview||current.preview)?'preview':owner?'track':'guest';
-  const sheet=qualitySheet={id:current?.id,kind,state:kind,tiers:kind==='default'?defaultLevels:[],speed:false};
+    renditionKind();
+  const sheet=qualitySheet={id:current?.id,source:playingDetails?.source||current?.source,kind,state:kind,tiers:kind==='default'?defaultLevels:[],speed:false};
   panel.innerHTML='<div class="qualityHead"><button type="button" class="ic rateButton" data-do="speed"></button>'+
     '<div><strong id="qualityTitle" aria-live="polite"></strong><small id="qualityReadout"><span data-stream-info></span></small></div>'+
     '<button type="button" class="ic automaticTier" data-do="autoTier" title="自动选择音质" aria-label="自动选择音质">'+

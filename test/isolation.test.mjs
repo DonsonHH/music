@@ -8,6 +8,22 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {once} from 'node:events';
 import {buildServer} from '../server.mjs';
+import {serveMedia} from '../src/media.mjs';
+
+test('an active preview discovered during an outstanding quality inspection overrides its manual tiers',async()=>{
+ const active={source:'qq',remoteId:'demo',id:'s-private'};
+ const pending=Promise.withResolvers();
+ let preview=false;
+ const dl={active:()=>active,details:()=>({preview})};
+ const response=serveMedia({},null,'quality',active,{
+   personal:true,params:new URLSearchParams(),signal:new AbortController().signal,
+   trace:{info:{}},accounts:{inspectionGrant:()=>1},requireUser(){},
+   pool:{get:()=>dl,trackLevels:()=>pending.promise},json:(_,value)=>value
+ });
+ preview=true;
+ pending.resolve({source:'qq',tiers:['high'],state:'ready'});
+ assert.deepEqual(await response,{source:'qq',state:'preview',tiers:[]});
+});
 import {platformAccess} from '../src/platforms.mjs';
 
 async function listen(t,app){

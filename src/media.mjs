@@ -37,6 +37,10 @@ export async function serveMedia(req,res,kind,track,context){
     if(grant()!==revision)fail(409,'平台连接已变化，请重试');
     const latest=dl.active(track);
     if(latest.source!==active.source||latest.remoteId!==active.remoteId)fail(409,'播放音源已变化');
+    if(latest.preview||dl.details(track).preview){
+      trace.kind='preview';
+      return json(res,{source:latest.source,tiers:[],state:'preview'});
+    }
     if(levels.state!=='ready')trace.kind=levels.state;
     return json(res,levels);
   }

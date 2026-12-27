@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto';
-import {allowedTrack,attributes,decodeCards,providerCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
+import {allowedTrack,attributes,decode,decodeCards,providerCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
 
 import {musicSupport as support,previewSource} from './music-rules.mjs';
 import {groupRecordings,matchingRecordings,matchQuery} from './variants.mjs';
@@ -80,7 +80,9 @@ function parseItems(html,expectedSource,op,signatures){
       try{url=new URL(href,'http://localhost')}catch{continue}
       if(url.origin!=='http://localhost'||!url.pathname.endsWith(expected))continue;
       const p=url.searchParams,source=p.get('source'),remoteId=p.get(chart?'toplist_id':'category_id')||'';
-      const title=plain(p.get(chart?'toplist_name':'category_name'));
+      // These labels may be HTML-escaped before the URL is encoded. Decode
+      // only the display text, leaving provider IDs and cover URLs untouched.
+      const title=plain(decode(p.get(chart?'toplist_name':'category_name')||''));
       if(!title||source!==expectedSource||chart&&!remoteId||remoteId.length>240||/[\x00-\x1f\\]|:\/\//.test(remoteId))continue;
       result.push({type,title,source,remoteId,image:providerCover(p.get('cover'),source,signatures),count:Number(p.get('track_count'))||0,
         description:plain(p.get('description'))});

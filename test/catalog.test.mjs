@@ -453,6 +453,18 @@ test('a retry of a partial search really asks affected providers again',async()=
   assert.deepEqual((await f.explore({...params,retry:1})).warnings,[]);
   assert.equal(attempts,2);
 });
+test('a provider category may contain an encoded HTML label inside its query, but its ID is opaque',async()=>{
+  const f=fixture((path,p)=>{
+    if(path==='playlist_categories')return '<a class="category-chip" href="/music/category_playlists?source=netease&amp;category_id=pop%26%2338%3B4&amp;category_name=R%26%2338%3BB"></a>';
+    assert.equal(path,'category_playlists');
+    assert.equal(p.get('category_id'),'pop&#38;4');
+    return item('netease','998');
+  });
+  const {items:[entry]}=await f.explore({op:'categories',source:'netease'});
+  assert.equal(entry.title,'R&B');
+  await f.explore({op:'category',id:entry.id});
+});
+
 test('categories, all category, official chart and account playlists follow only the expected upstream routes',async()=>{
   const f=fixture((path,p)=>{
     switch(path){

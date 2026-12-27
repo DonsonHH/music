@@ -8,6 +8,7 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildServer} from '../server.mjs';
+import {sendFile} from '../src/files.mjs';
 
 const pw=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE||'playwright');
 const engine=process.env.ENGINE||'chromium';
@@ -17,6 +18,13 @@ const password=randomUUID();
 const sample={id:'s-demo',source:'qq',remoteId:'example',title:'演示录音',artist:'演示歌手',duration:120,extra:{},public:false};
 await writeFile(join(folder,'library.json'),JSON.stringify({tracks:{'s-demo':sample},likes:[],lists:[]}));
 const app=buildServer({folder,username:'demo',password,ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
+const silentFile=join(folder,'silence.wav');
+await writeFile(silentFile,silence());
+// WebKit's native media pipeline needs a real loopback Range response.
+const handler=app.listeners('request')[0];
+app.removeListener('request',handler);
+app.on('request',(req,res)=>req.url.startsWith('/api/audio/s-demo')?
+  sendFile(req,res,silentFile,true).catch(()=>res.destroy()):handler(req,res));
 app.listen(0,'127.0.0.1');await once(app,'listening');
 try{
   const page=await browser.newPage({viewport:{width:1100,height:820},colorScheme:'dark',reducedMotion:'no-preference'});
@@ -268,8 +276,71 @@ try{
   assert.equal(await slider.getAttribute('max'),'200');
   assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
   console.log(engine,'per-recording choices, independent speed, automatic reset and unavailable tiers passed');
+  // Explicit choices survive a change to the default, including a choice
+  // which happened to equal the old default. Neither should start playback.
+  await slider.press('End');await slider.press('Enter');await page.keyboard.press('Escape');
+  await page.locator('#account [data-do=preferences]').click();
+  const pref=page.locator('[data-pref=quality]');
+  await pref.click();await slider.press('Home');await slider.press('Enter');await page.keyboard.press('Escape');
+  assert.match(await badge.innerText(),/无损/);
+  assert.equal(await pref.getAttribute('value'),'standard');
+  await page.unroute('**/api/quality/*',capability);
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',tiers:['standard','high','lossless'],state:'ready'}}));
+  await badge.click();await slider.press('Home');await slider.press('Enter');await page.keyboard.press('Escape');
+  await pref.click();await slider.press('End');await slider.press('Enter');await page.keyboard.press('Escape');
+  assert.match(await badge.innerText(),/标准/);
+  assert.equal(await page.locator('audio').getAttribute('src'),null);
+  const active=Promise.withResolvers();
+  await page.route('**/api/active/*',async r=>{
+    await active.promise;
+    await r.fulfill({json:{source:'qq',format:'WAV',preview:true}});
+  });
+  await page.locator('[data-pref=short]').click();
+  await page.locator('#controls .mainPlay').click();
+  await page.waitForFunction(()=>document.querySelector('audio').currentTime>0);
+  await badge.click();await slider.waitFor();await speed.click();
+  active.resolve();
+  await page.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('试听'));
+  assert.equal(await slider.getAttribute('aria-label'),'播放倍速');
+  assert(await automatic.isDisabled(),'a late preview also disables automatic quality in speed mode');
+  await speed.click();
+  assert.equal(await panel.locator('#qualityTitle').textContent(),'试听');
+  assert.equal(await slider.count(),0);
+  await page.keyboard.press('Escape');
+  await page.locator('#controls .mainPlay').click();
+  // The next login fixture is initially sample-only, then a full rendition
+  // is reported while the picker is open. Use that rendition for inspection.
+  await page.unroute('**/api/active/*');
+  await page.unroute('**/api/quality/*');
+  const full=Promise.withResolvers();
+  await page.route('**/api/library',async r=>{
+    const response=await r.fetch(),data=await response.json();
+    const song=Object.values(data.tracks).find(t=>t.id===sample.id);
+    song.preview=true;song.source='spotify';
+    await r.fulfill({response,json:data});
+  });
+  await page.route('**/api/active/*',async r=>{await full.promise;await r.fulfill({json:{source:'netease',format:'WAV',preview:false}})});
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'netease',state:'ready',tiers:['standard','high']}}));
+  await page.reload();await page.locator('#account [aria-label=账号菜单]').waitFor();await badge.waitFor();
+  await page.locator('#controls .mainPlay').click();
+  await page.waitForFunction(()=>document.querySelector('audio').currentTime>0);
+  await badge.click();
+  assert.equal(await panel.locator('#qualityTitle').textContent(),'试听');
+  full.resolve();await slider.waitFor();
+  assert.equal(await panel.locator('.levelStops i').count(),2);
+  assert(await automatic.isEnabled());
+  await page.keyboard.press('Escape');await badge.click();await slider.waitFor();
+  console.log(engine,'late preview, full fallback, explicit quality and default separation passed');
   assert.deepEqual(errors,[]);
 }finally{
   await browser.close();app.closeAllConnections();app.close();
   await rm(folder,{recursive:true,force:true});
+}
+
+function silence(){
+  const n=120*8000,b=Buffer.alloc(44+n,128);
+  b.write('RIFF');b.writeUInt32LE(n+36,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);
+  b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(8000,28);
+  b.writeUInt16LE(1,32);b.writeUInt16LE(8,34);b.write('data',36);b.writeUInt32LE(n,40);
+  return b;
 }
