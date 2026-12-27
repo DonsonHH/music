@@ -178,8 +178,21 @@ function showSources(button){
   setSurface(sourcePicker,true);anchor?.setAttribute('aria-expanded','true');
   if(groupFor(id).length<=1)matchSources(sourceSheet);
   else drawSourceSheet();
+  // This element is reused. A short viewport scrolls the whole surface,
+  // while a tall one scrolls just the list. Neither should inherit the
+  // previous recording's position or scroll the search results behind it.
+  sourcePicker.scrollTop=0;
   connectSurface(anchor,sourcePicker,'grow');
-  (sourcePicker.querySelector('[aria-pressed=true]')||sourcePicker.querySelector('.sourceOption'))?.focus({preventScroll:true});
+  const selected=sourcePicker.querySelector('.sourceOption[aria-pressed=true]')||sourcePicker.querySelector('.sourceOption');
+  if(selected){
+    selected.focus({preventScroll:true});
+    for(const scroller of [selected.parentElement,sourcePicker]){
+      if(scroller.scrollHeight<=scroller.clientHeight)continue;
+      const within=scroller.getBoundingClientRect(),option=selected.getBoundingClientRect();
+      const factor=scroller.offsetHeight/within.height;
+      if(option.bottom>within.bottom)scroller.scrollTop+=Math.ceil((option.bottom-within.bottom)*factor)+4;
+    }
+  }
 }
 window.addEventListener('resize',placeSource);
 $('rightPane').addEventListener('scroll',()=>{

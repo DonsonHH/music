@@ -97,6 +97,15 @@ async function layout(){
     await height('#sourcePicker .pickerHead .ic',40);
     console.log(engine,'source menu',width,h,bounds);
     check(bounds[0]>=0&&bounds[1]>=44&&bounds[2]<=0,width+' picker overlaps dock or loses all usable room');
+    const initial=await el.evaluate(panel=>{
+      const visible=node=>{
+        const r=node?.getBoundingClientRect(),box=panel.getBoundingClientRect();
+        return !!r&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
+      };
+      return [panel.scrollTop,visible(panel.querySelector('[data-do=dismissSources]')),
+        visible(panel.querySelector('.sourceOption[aria-pressed=true]')||panel.querySelector('.sourceOption'))];
+    });
+    check(initial[0]===0&&initial[1]&&initial[2],width+' new picker opens on its title and current source '+initial);
     await photo(page,'sources-'+width);
     const last=el.locator('.sourceOption').last();
     const reachable=await last.evaluate(b=>{
