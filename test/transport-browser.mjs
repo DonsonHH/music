@@ -131,6 +131,20 @@ try{
   await click('[data-do=autoTier]');
   assert.equal(await panel.locator('#qualityTitle').innerText(),'自动','a failed active lookup cannot certify the best available tier');
   assert.equal(await badge.innerText(),'自动');
+  // Reverse the order too. A failed inspection must not freeze the title
+  // if the current stream is identified afterwards, including manual mode.
+  waitDetails=Promise.withResolvers();
+  delivered={source:'qq',format:'FLAC',observedDuration:120,bytes:25560000,preview:false};
+  const started=page.waitForRequest(r=>r.url().includes('/api/active/')&&r.url().includes('quality=high'));
+  await range.press('Home');await range.press('ArrowRight');await range.press('Enter');await started;
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'unknown',tiers:[]}}),{times:1});
+  await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
+  assert.equal(await panel.locator('#qualityTitle').innerText(),'音质待确认');
+  waitDetails.resolve();await page.waitForFunction(()=>document.querySelector('.qualityBadge b').textContent==='无损');
+  assert.equal(await panel.locator('#qualityTitle').innerText(),'无损','late playback evidence reconciles a manual choice too');
+  assert.equal(await panel.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'false');
+  assert(await panel.locator('[data-do=retryTiers]').isVisible());
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
   const more=stage.getByRole('button',{name:'更多操作'}),menu=page.getByRole('menu');
   await more.click();

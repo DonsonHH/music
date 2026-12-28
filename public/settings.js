@@ -203,7 +203,7 @@ function updateStream(){
   syncRendition(qualitySheet);
   if(qualitySheet&&!qualitySheet.speed&&!qualityControl?.previewing){
     if(qualitySheet.marker!==autoMarker(qualitySheet))showDial(qualitySheet);
-    else if(selectedTier()==='auto')syncOpenQuality();
+    else if(selectedTier()==='auto'||qualitySheet.state==='unknown')syncOpenQuality();
   }
   paintLyricSource();
   const artist=$('now').querySelector('.meta small');
@@ -248,7 +248,7 @@ function syncOpenQuality(velocity){
     if(qualitySheet.kind==='guest')$('qualityTitle').textContent=selectedTier()==='auto'?shortQuality():'当前音源';
     if(qualitySheet.kind==='track'&&qualitySheet.state==='unknown'){
       const actual=deliveredTier();
-      $('qualityTitle').textContent=actual?selectedTier()==='auto'?automaticLabel(actual):qualityLabels[actual]:'音质待确认';
+      $('qualityTitle').textContent=actual?shortQuality():'音质待确认';
     }
   }
   const single=panel.querySelector('[data-do=onlyTier]');
