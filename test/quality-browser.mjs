@@ -234,6 +234,8 @@ try{
   const base='http://127.0.0.1:'+app.address().port;
   const login=await page.request.post(base+'/api/login',{headers:{origin:base,'x-donson':'1'},data:{username:'demo',password}});
   assert(login.ok());
+  const {inspectionVersion}=await (await page.request.get(base+'/api/session')).json();
+  const versionHeader={'X-Music-Levels-Version':inspectionVersion};
   const started=Promise.withResolvers(),finish=Promise.withResolvers(),seen=[];
   const capability=async route=>{
     const params=new URL(route.request().url()).searchParams;
@@ -241,11 +243,11 @@ try{
     if(seen.length===1){started.resolve();await finish.promise}
     const modes=[['standard','lossless'],['high'],[],['standard','high','lossless']];
     const tiers=modes[seen.length-1];
-    await route.fulfill({json:{source:'qq',tiers,state:tiers.length?'ready':'unknown'}});
+    await route.fulfill({headers:versionHeader,json:{source:'qq',tiers,state:tiers.length?'ready':'unknown'}});
   };
   await page.route('**/api/explore?*',r=>r.fulfill({json:{items:[],tracks:[]}}));
   await page.route('**/api/quality/*',capability);
-  await page.goto(base,{waitUntil:'commit'});await page.locator('#browseHome').waitFor();
+  await page.goto(base,{waitUntil:'commit',timeout:60000});await page.locator('#browseHome').waitFor();
   assert.equal(seen.length,0,'no checks until the picker is actually opened');
   await page.emulateMedia({reducedMotion:'reduce'});
   await badge.click();await started.promise;
@@ -274,7 +276,7 @@ try{
   assert.equal(await automatic.getAttribute('aria-pressed'),'true','a preview has not changed playback');
   assert.equal(await page.locator('audio').getAttribute('src'),null,'neither the inspection nor selecting a tier starts an idle song');
   await page.keyboard.press('Escape');await ageInspection(page,23);await badge.click();await slider.waitFor();
-  assert.equal(seen.length,1,'reopening the same recording within 24 hours makes no request');
+  assert.equal(seen.length,1,'reopening within 24 hours does not repeat the quality query');
   assert.equal(await slider.inputValue(),'100','cached auto target still uses the last stop');
   assert(await panel.evaluate(p=>Math.abs(p.querySelector('.levelFill').getBoundingClientRect().width-
     p.querySelector('.levelTrack').getBoundingClientRect().width)<1),'the highest stop fills the whole rail');

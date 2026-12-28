@@ -188,6 +188,25 @@ try{
     await one(badge).click();await one('#qualityLevel').waitFor();
     assert.equal(probes,count,'malformed versions are not cache keys');await close('#qualityMenu');
   }
+  // Simulate a one-minute check without advancing playback or waiting on
+  // the real clock. The initial response represents an expired grant.
+  session.inspectionVersion='d'.repeat(24);await regainFocus();
+  await page.evaluate(()=>{
+    const schedule=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>{
+      if(ms>50000&&ms<=60000){
+        window.checkGrant=fn;
+        window.setTimeout=schedule;
+      }
+      return schedule(fn,ms,...args);
+    };
+  });
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'unknown',tiers:[]}}),{times:1});
+  await one(badge).click();await one('[data-do=retryTiers]').waitFor();
+  session.inspectionVersion='e'.repeat(24);
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+61000;return window.checkGrant()});
+  await one('#qualityLevel').waitFor();assert.equal(probes,8);
+  await close('#qualityMenu');
   await one(button).click();await settle(queue);
   assert(await one(queue).evaluate(p=>['h2','.track:not(.current) strong','.track time'].every(s=>{
     const rgb=getComputedStyle(p.querySelector(s)).color.match(/\d+/g);

@@ -626,7 +626,6 @@ async function inspectQuality(sheet){
     if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
-    if(sheet.state==='ready')watchInspection(sheet);
     if(staleLevels===sheet.id)staleLevels='';
     if(key&&sheet.state==='ready'&&!result.partial&&key===inspectionKey(sheet)&&!audio.error){
       if(inspectedTiers.size>=96)inspectedTiers.delete(inspectedTiers.keys().next().value);
@@ -637,6 +636,9 @@ async function inspectQuality(sheet){
     if(controller.signal.aborted||sheet!==qualitySheet||leaving)return;
     sheet.state='unknown';sheet.ref=e.ref;
   }
+  // An expired grant can be restored on another device while this menu
+  // is open. Check the session even when there are no selectable tiers.
+  if(sheet.kind==='track')watchInspection(sheet);
   if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
   else updateAutoButton(sheet);
   updateStream();
