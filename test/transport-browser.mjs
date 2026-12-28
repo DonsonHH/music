@@ -1,5 +1,6 @@
 import './quiet.cjs';
 import assert from 'node:assert/strict';
+import {ageInspection} from './quality-fixture.mjs';
 import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
@@ -105,7 +106,7 @@ try{
   assert.equal(await page.locator('#stage [data-source-mode=lyrics]').count(),0);
   assert.match(await panel.locator('[data-source-mode=lyrics]').getAttribute('aria-label'),/网易云/);
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
-  tiers=['standard'];await badge.click();await panel.locator('#qualityLevel,[data-do=onlyTier]').first().waitFor();
+  await ageInspection(page);tiers=['standard'];await badge.click();await panel.locator('#qualityLevel,[data-do=onlyTier]').first().waitFor();
   assert.equal(await panel.locator('#qualityTitle').innerText(),'自动（高品质）');
   assert.equal(await panel.locator('#qualityLevel').count(),1,'actual auto level and the sole verified manual choice are distinct');
   assert.equal(await panel.locator('#qualityLevel').inputValue(),'100');
@@ -114,13 +115,13 @@ try{
   await panel.locator('#qualityLevel').press('Home');await panel.locator('#qualityLevel').press('Enter');
   assert.equal(await panel.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'false');
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
-  tiers=['standard','high','lossless'];await badge.click();await waitForPanel();
+  await ageInspection(page);tiers=['standard','high','lossless'];await badge.click();await waitForPanel();
   delivered={source:'qq',format:'MP3',observedDuration:120,bytes:3840000,preview:false};
   await panel.locator('#qualityLevel').press('End');await panel.locator('#qualityLevel').press('Enter');
   await page.waitForFunction(()=>document.querySelector('#qualityReadout').innerText.includes('256 kbps'));
   assert.equal(await badge.innerText(),'待确认','a 256 kbps MP3 must not be labelled lossless');
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
-  tiers=['standard','high'];await badge.click();await waitForPanel();
+  await ageInspection(page);tiers=['standard','high'];await badge.click();await waitForPanel();
   waitDetails=Promise.withResolvers();delivered={source:'qq',format:'FLAC',observedDuration:120,bytes:25560000,preview:false};
   await click('[data-do=autoTier]');
   const range=panel.locator('#qualityLevel');const box=await range.boundingBox();
@@ -132,6 +133,7 @@ try{
   await page.mouse.up();assert.equal(await range.inputValue(),'200','cancel exposes the newly confirmed actual position');
   assert.equal(await panel.locator('#qualityTitle').innerText(),'自动（无损）');
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  await ageInspection(page);
   await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'unknown',tiers:[]}}),{times:1});
   await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
   assert.equal(await panel.locator('#qualityTitle').innerText(),'自动（无损）','the current stream remains known when manual inspection fails');
@@ -150,6 +152,7 @@ try{
   const started=page.waitForRequest(r=>r.url().includes('/api/active/')&&r.url().includes('quality=high'));
   await range.press('Home');await range.press('ArrowRight');await range.press('Enter');await started;
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  await ageInspection(page);
   await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'unknown',tiers:[]}}),{times:1});
   await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
   assert.equal(await panel.locator('#qualityTitle').innerText(),'音质待确认');
@@ -222,18 +225,23 @@ try{
   for(const selector of ['[data-do=collapse]','#now .open']){
     const samples=await page.evaluate(selector=>{
       const stage=document.querySelector('#stage');document.querySelector(selector).click();
-      const motion=stage.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.transform));
+      const motion=stage.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.clipPath));
       motion.pause();
       return [0,.2,.5,.8,1].map(t=>{
         motion.currentTime=t*motion.effect.getTiming().duration;
-        const r=stage.getBoundingClientRect(),v=[r.y,+getComputedStyle(stage).opacity];
+        const clip=getComputedStyle(stage).clipPath;
+        const v=[parseFloat(clip.slice(6)),clip];
         if(t===1)motion.finish();return v;
       });
     },selector);
     const [start,end]=[samples[0],samples.at(-1)];
-    assert(Math.abs(start[0]-end[0])>120&&Math.abs(start[1]-end[1])>.98);
-    assert(samples.some(([y,opacity])=>y>65&&opacity>.05&&opacity<.99),'visible travel along the declared timeline');
+    assert(Math.min(start[0],end[0])<1&&Math.max(start[0],end[0])>180);
+    assert(samples.some(([y])=>y>5&&y<Math.max(start[0],end[0])-5),'aperture grows continuously');
     await stage.waitFor({state:selector==='#now .open'?'visible':'hidden'});
+    if(selector==='[data-do=collapse]'){
+      const dock=await page.locator('#player').boundingBox();
+      assert(Math.abs(end[0]-dock.y)<2&&end[1].includes('round'),'ends on the rounded compact player');
+    }
   }
   await page.setViewportSize({width:390,height:844});await page.waitForTimeout(350);
   for(const selector of ['[data-do=collapse]','#now .open']){
@@ -243,7 +251,8 @@ try{
       const t=performance.now();
       do{
         if(stage.hidden)break;
-        samples.push([Math.round(performance.now()-t),Math.round(stage.getBoundingClientRect().top),+getComputedStyle(stage).opacity]);
+        const clip=getComputedStyle(stage).clipPath;
+        samples.push([Math.round(performance.now()-t),Math.round(parseFloat(clip.slice(6))||0),+getComputedStyle(stage.querySelector('.scene')).opacity]);
         await new Promise(r=>requestAnimationFrame(r));
       }while(performance.now()-t<560);
       return samples;

@@ -1,9 +1,11 @@
-// One menu for the current recording and repeat choices. Native actions
-// keep the same permission checks and form handlers as the song list.
+// One contextual menu for tracks, the account and repeat choices. Forms
+// opened from here continue to use the native modal and its focus return.
 const playerMenu=$('playerMenu');
-let menuTrigger;
+let menuTrigger,menuTop;
+const menuLayout=new ResizeObserver(placePlayerMenu);
 function closePlayerMenu(focus=false,immediate=false){
   const button=menuTrigger;menuTrigger=null;
+  menuLayout.disconnect();
   button?.setAttribute('aria-expanded','false');
   setSurface(playerMenu,false,()=>playerMenu.replaceChildren(),immediate);
   if(focus&&button?.isConnected)button.focus({preventScroll:true});
@@ -16,7 +18,7 @@ function placePlayerMenu(){
     if(returnToPlay)$('controls').querySelector('.mainPlay')?.focus({preventScroll:true});
     return;
   }
-  placeListeningMenu(playerMenu,menuTrigger);
+  menuTop=placeListeningMenu(playerMenu,menuTrigger);
 }
 function openPlayerMenu(button,label,groups,last=false){
   if(menuTrigger===button)return closePlayerMenu(true);
@@ -33,6 +35,7 @@ function openPlayerMenu(button,label,groups,last=false){
   }
   setSurface(playerMenu,true);playerMenu.scrollTop=0;
   placePlayerMenu();
+  menuLayout.observe(button);
   const active=last?entries.at(-1):entries.find(item=>item.getAttribute('aria-checked')==='true')||entries[0];
   active.focus({preventScroll:true});active.scrollIntoView({block:'nearest'});
   connectSurface(button,playerMenu,'grow');
@@ -65,13 +68,17 @@ function dismissPlayerMenu(event){
 }
 document.addEventListener('pointerdown',dismissPlayerMenu,true);
 document.addEventListener('focusin',dismissPlayerMenu,true);
+$('rightPane').addEventListener('scroll',()=>{
+  if(menuTrigger&&anchorMoved(menuTrigger,menuTop))closePlayerMenu(false,true);
+},{passive:true});
 window.addEventListener('resize',placePlayerMenu);
 window.addEventListener('blur',()=>closePlayerMenu());
-sleeve.addEventListener('keydown',event=>{
-  const button=event.target.closest('button[data-do^="more:"]');
-  if(!button||!['ArrowUp','ArrowDown'].includes(event.key)||event.isComposing)return;
+document.addEventListener('keydown',event=>{
+  const button=event.target.closest('button[aria-haspopup=menu]:not([data-do=loop])');
+  if(!button||!['ArrowUp','ArrowDown'].includes(event.key)||event.isComposing||event.defaultPrevented)return;
   event.preventDefault();event.stopPropagation();
-  more(current.id,button,event.key==='ArrowUp');
+  if(button.dataset.do==='account')accountMenu(button,event.key==='ArrowUp');
+  else if(button.dataset.do?.startsWith('more:'))more(button.dataset.do.slice(5),button,event.key==='ArrowUp');
 });
 function selectRepeat(value,announce=true){
   loop=value;controlButtons();
@@ -85,6 +92,15 @@ function openRepeat(button){
 // A short press uses the same native click as the keyboard. Consume only
 // the pointer's follow-up click after a hold or an abandoned gesture.
 const repeatControl=$('controls');
+// Feedback belongs to the activated glyph, not a second circular surface.
+// Cancelled holds never dispatch an activation to this listener.
+repeatControl.addEventListener('click',event=>{
+  const glyph=event.target.closest('button:enabled:not(.mainPlay)')?.querySelector('svg');
+  if(!glyph||!canAnimate())return;
+  for(const motion of glyph.getAnimations())if(motion.id==='transport-press')motion.cancel();
+  glyph.animate([{transform:'scale(.8)'},{transform:'scale(1.17)',offset:.5},{transform:'scale(1)'}],
+    {id:'transport-press',duration:270,easing:'cubic-bezier(.25,.65,.32,1)'});
+});
 const repeatHoldMs=470;
 let repeatPress,skipRepeatClick;
 function cancelRepeat(){

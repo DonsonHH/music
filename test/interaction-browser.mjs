@@ -181,13 +181,13 @@ async function check(width,mode){
       await page.locator('#login [name=password]').fill(password);
       await click('#login button:not([type=button])');await page.waitForSelector('#browseHome');
       assert(await page.locator('#notice:visible svg').count(),'sign-in confirms success after the account library has loaded');
-      await click('.profile');await click('dialog [data-do=upload]');
+      await click('.profile');await click('#playerMenu [data-do=upload]');
       await page.setInputFiles('#upload [name=file]',join('starter','audio','evening.mp3'));
       await click('#upload button:not([type=button])');await page.waitForSelector('main [data-track^="l-"]');
       await page.waitForSelector('#notice:has-text("已加入私人曲库") svg');
       let checked=true;
       await page.route('**/api/platform',r=>r.fulfill({json:{checked,platforms:{}}}));
-      await click('.profile');await click('dialog [data-do="tab:accounts"]');
+      await click('.profile');await click('#playerMenu [data-do="tab:accounts"]');
       const refresh=page.locator('[data-do=refreshAccounts]:enabled');
       await refresh.click();await page.waitForSelector('[data-do=refreshAccounts] :is(.taskDone,[data-glass-draw])');
       checked=false;await refresh.click();await page.waitForSelector('.prefError');

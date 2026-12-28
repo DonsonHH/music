@@ -50,7 +50,7 @@ function sourceChip(track){
   if(variants.length<2)return '';
   const label=sources[track.source],extra=variants.length-1;
   return '<button class="sourceChip" data-source-mode="audio" data-song="'+track.id+'" aria-haspopup="dialog" aria-label="'+
-    esc(chipLabel(track,extra))+'" data-count="'+extra+'" title="'+esc(label+' · 切换音源')+'"><span class="chipIdentity">'+rowSource(track)+'</span><b>+'+extra+'</b>'+icon('down',13)+'</button>';
+    esc(chipLabel(track,extra))+'" data-count="'+extra+'" title="'+esc(label+' · 切换音源')+'"><span class="chipIdentity">'+rowSource(track,true)+'</span><b>+'+extra+'</b>'+icon('down',13)+'</button>';
 }
 const canChoose=t=>owner&&t&&t.source!=='studio';
 const sourcePicker=$('sourcePicker');
@@ -92,6 +92,7 @@ function closeSource(focus=false,immediate=false){
   }
 }
 function resetSources(){
+  forgetInspection();
   cancelHandover();
   closeSource(false,true);recordingGroups.clear();lyricChoices.clear();
   for(const track of db.values()){

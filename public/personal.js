@@ -1,10 +1,13 @@
 let pendingBatch=null,downloading=false;
 function canDownload(){return owner&&policy.downloadsEnabled}
 function registerLink(){return '<button class="switchAuth link" data-do="register">创建账号</button>'}
-function accountMenu(){
+function accountMenu(trigger,last=false){
   if(owner){
-    popup(viewer.name,option('tab:profile','我的账号','user')+option('tab:accounts','音乐平台','radio')+
-      option('upload','本地补录','upload')+option('logout','退出登录','lock'));
+    const profile=trigger?.closest('#account')?trigger:$('account').querySelector('.profile');
+    if(profile)openPlayerMenu(profile,'账号菜单',[
+      option('tab:profile','我的账号','user')+option('tab:accounts','音乐平台','radio')+option('upload','本地补录','upload'),
+      option('logout','退出登录','lock')
+    ],last);
     return;
   }
   popup('登录 Donson Music',`<form id="login">

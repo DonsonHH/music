@@ -48,35 +48,76 @@ function toggleLyrics(){
   updateLyricButton();
   progress();syncLyrics(true);
 }
-// Move one composited scene from the bottom edge. A close during entry
-// starts at the currently painted position, and vice versa. No audio swap.
-let stageMotion;
-function finishStageMotion(){stageMotion?.cancel();stageMotion=null}
+// Measure the actual compact player, including the rail, max width and safe
+// area. Resize and fullscreen changes can invalidate it during a long listen.
+let dockShape,stageMotion,sceneArrival,transportTravel;
+function measureDock(){
+  const body=document.body,immersive=body.classList.contains('immersive');
+  if(immersive)body.classList.remove('immersive');
+  const player=$('player'),box=player.getBoundingClientRect(),controls=$('controls').getBoundingClientRect();
+  dockShape={width:innerWidth,height:innerHeight,box,controls,radius:getComputedStyle(player).borderTopLeftRadius};
+  if(immersive)body.classList.add('immersive');
+}
+function finishStageMotion(){
+  for(const animation of [stageMotion,sceneArrival,transportTravel])animation?.cancel();
+  stageMotion=sceneArrival=transportTravel=null;
+}
 function moveStage(opening){
-  const hidden={transform:'translateY('+Math.min(240,innerHeight*.28)+'px) scale(.94)',opacity:0};
-  const visible={transform:'translateY(0) scale(1)',opacity:1};
-  let from=opening?hidden:visible;
-  if(stageMotion){
-    const style=getComputedStyle(stageUI);
-    from={opacity:style.opacity,transform:style.transform};finishStageMotion();
-  }
   if(!canAnimate()||!stageUI.animate)return;
-  const motion=stageMotion=stageUI.animate([from,opening?visible:hidden],{
-    duration:opening?390:275,easing:opening?'cubic-bezier(.2,.76,.19,1)':'cubic-bezier(.37,.03,.68,.47)',fill:'both'
-  });
+  const scene=stageUI.querySelector('.scene'),controls=$('controls');
+  const read=el=>{
+    const {clipPath,opacity,transform}=getComputedStyle(el);
+    return {clipPath,opacity,transform};
+  };
+  const start=stageMotion||pullDistance?read(stageUI):null;
+  const contentStart=sceneArrival?read(scene):null;
+  const controlsStart=transportTravel?getComputedStyle(controls).translate:null;
+  finishStageMotion();
+  if(!dockShape||dockShape.width!==innerWidth||dockShape.height!==innerHeight)measureDock();
+  const {box,radius,controls:small}=dockShape;
+  // The aperture, never the lyrics or artwork, changes aspect ratio.
+  const compact={clipPath:`inset(${box.top}px ${innerWidth-box.right}px ${innerHeight-box.bottom}px ${box.left}px round ${radius})`,transform:'none',opacity:1};
+  const full={clipPath:'inset(0px 0px 0px 0px round 0px)',transform:'none',opacity:1};
+  if(start?.clipPath==='none')start.clipPath=full.clipPath;
+  const timing={duration:opening?520:410,easing:opening?'cubic-bezier(.21,.78,.23,1)':'cubic-bezier(.44,.04,.34,1)',fill:'both'};
+  const motion=stageMotion=stageUI.animate([start||(opening?compact:full),opening?full:compact],timing);
+  const gathered={transform:'translateY(10%) scale(.94)',opacity:0};
+  const spread={transform:'none',opacity:1};
+  sceneArrival=scene.animate([contentStart||(opening?gathered:spread),opening?spread:gathered],timing);
+  const large=controls.getBoundingClientRect();
+  const towardDock=`${small.left+small.width/2-large.left-large.width/2}px ${small.top+small.height/2-large.top-large.height/2}px`;
+  transportTravel=controls.animate([{translate:controlsStart||(opening?towardDock:'none')},{translate:opening?'none':towardDock}],timing);
   if(opening)motion.finished.then(()=>{if(motion===stageMotion){finishStageMotion();placePlayerMenu();placeSource()}},()=>{});
   return motion;
 }
+const titleLayout=new ResizeObserver(updateTitleMotion);
+function updateTitleMotion(){
+  for(const label of sleeve.querySelectorAll('.stageMeta .meta>strong,.stageMeta .meta>small')){
+    const text=label.firstElementChild;
+    const travel=text.offsetWidth-label.clientWidth;
+    const move=travel>1&&label.clientWidth>0&&canAnimate()&&isShown(stageUI);
+    if(move){
+      label.style.setProperty('--travel',-travel+'px');
+      label.style.setProperty('--duration',Math.max(5,travel/32+2.6)+'s');
+    }
+    label.classList.toggle('movingTitle',move);
+  }
+}
+document.addEventListener('visibilitychange',updateTitleMotion);
+reduced.addEventListener('change',updateTitleMotion);
+document.fonts?.addEventListener('loadingdone',updateTitleMotion);
 function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
   if(show&&!current)return;
   if(preserveDialog){hideQuality(false,true);closeSource(false,true)}
   else closePanels(immediate);
   if(show){
+    if(!document.body.classList.contains('immersive'))measureDock();
     clearPull();
-    stageUI.classList.remove('dismissing','pulling');
+    stageUI.classList.remove('pulling');
     stageUI.style.removeProperty('--pull');
+    document.body.classList.add('immersive');
     setSurface(stageUI,true);$('shell').inert=true;
-    document.body.classList.add('immersive');syncThemeColor();syncTransportFocus();
+    syncThemeColor();syncTransportFocus();
     stageUI.classList.toggle('alternate',alternate);
     updateLyricButton();setSurface($('notice'),false);
     syncFullscreen();stageArt();loadLyrics();
@@ -87,13 +128,13 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       clearPull();
       sceneMotion?.stop();
       stageUI.style.removeProperty('--pull');
-      stageUI.classList.remove('pulling','dismissing','alternate');
+      stageUI.classList.remove('pulling','alternate');
       const priorFocus=document.activeElement;
       $('shell').inert=false;document.body.classList.remove('immersive');
       syncTransportFocus(priorFocus);
       syncThemeColor();updateLyricButton();
       if(!prefs.dockLyrics)clearLyrics();
-      sleeve.replaceChildren();
+      titleLayout.disconnect();sleeve.replaceChildren();
       wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
       for(const key of ['--c0','--c1','--c2','--art-dim'])stageUI.style.removeProperty(key);
       // Transport controls remain usable during exit. Do not take focus away
@@ -101,6 +142,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       if(isShown($('qualityMenu')))positionQuality();
       if(sourceSheet)placeSource();
       placePlayerMenu();
+      placeQueue();
       if(!modal.open&&!sourceSheet&&!isShown($('qualityMenu'))&&
           (document.activeElement===document.body||stageUI.contains(document.activeElement)))
         $('now').querySelector('button')?.focus({preventScroll:true});
@@ -155,13 +197,17 @@ function stageArt(){
   // A library refresh can complete while the listener has moved focus.
   // Keep both action buttons for this recording, including their glass.
   if(!meta.firstElementChild){
-    meta.innerHTML='<div class="meta"><strong></strong><small></small></div>'+heart(t.id)+btn('more:'+t.id,'更多操作','more',24);
-    const more=meta.querySelector('[data-do^="more:"]');
-    more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls','playerMenu');
-    more.setAttribute('aria-expanded','false');
+    titleLayout.disconnect();
+    meta.innerHTML='<div class="meta"><strong><span></span></strong><small><span></span></small></div>'+heart(t.id)+btn('more:'+t.id,'更多操作','more',24);
+    titleLayout.observe(meta.firstElementChild);
+    for(const el of meta.querySelectorAll('.meta span'))titleLayout.observe(el);
   }
-  meta.querySelector('strong').textContent=t.title;
-  meta.querySelector('small').textContent=t.artist+(t.album&&t.album!==t.title?' · '+t.album:'');
+  for(const [selector,text] of [['strong',t.title],['small',t.artist+(t.album&&t.album!==t.title?' · '+t.album:'')]]){
+    const label=meta.querySelector(selector);
+    if(label.firstElementChild.textContent!==text){
+      label.firstElementChild.textContent=text;label.title=text;
+    }
+  }
   const like=meta.querySelector('[data-do^="like:"]'),liked=likes.includes(t.id);
   if(like.classList.contains('liked')!==liked){
     like.classList.toggle('liked',liked);like.title=liked?'取消喜欢':'喜欢';
@@ -313,8 +359,6 @@ function releaseStage(e){
   if(!canAnimate()){clearPull();if(close)stage(false);return}
   stageUI.classList.add('recoiling');
   if(close){
-    stageUI.classList.add('dismissing');
-    pullSpring=springMotion(pullDistance,innerHeight+32,drawPull,{omega:24,zeta:.95,velocity:Math.max(0,speed)*1000});
     stage(false);
   }else{
     pullSpring=springMotion(pullDistance,0,drawPull,{omega:22,zeta:.75,velocity:speed*1000,done:clearPull});

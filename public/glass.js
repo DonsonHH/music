@@ -21,7 +21,7 @@ const glassControls=(()=>{
   let wanted,loading=false,failed=false;
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){
-    if(!(node instanceof Element)||node.closest('dm-widget,.platformCheck,.confirmSlide'))return;
+    if(!(node instanceof Element)||node.closest('dm-widget,dm-actions,.platformCheck,.confirmSlide'))return;
     const shortcut=node.closest('.songQuick button,.newChoice');
     if(shortcut&&!shortcut.matches(':disabled,[aria-disabled=true]'))return shortcut;
     const el=node.closest(panel+','+separate);

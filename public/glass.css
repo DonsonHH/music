@@ -31,17 +31,17 @@ dm-skin[data-glass-host]{
 .heroActs [data-glass=tinted]>dm-skin{background-color:#f7f4ff}
 [data-glass=hybrid]>dm-skin,[data-glass=frosted]>dm-skin{background:transparent}
 body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
-body [data-glass-mounted]:where(:not(#player *,#stage *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
+body [data-glass-mounted]:where(:not(#player *,#stage *,#queue *,#rail .sectionLabel .ic,.railTools *,.track .ic,.sourceActions *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
 /* Keep white and secondary labels readable during the brightest press.
    Only the optical backing is blended, never the control or its content. */
-body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *)){
+body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *,#queue *,#rail .sectionLabel .ic,.railTools *,.track .ic,.sourceActions *)){
   background:color-mix(in srgb,var(--glass-tint) 78%,transparent)!important
 }
 body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted])>dm-skin[data-glass-ready]{opacity:.62}
 /* A hover must not replace the transport's clear backing with an opaque
    dark tile. Keep its normal surface and blend only the optical highlights. */
-body :is(#player,#stage) [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:.24;mix-blend-mode:screen}
-body :is(#player,#stage) [data-glass-mounted]:not(:hover,:focus-visible,:active)>dm-skin[data-glass-ready]{opacity:0}
+body :is(#player,#stage,#queue,#rail .sectionLabel,#rail .railTools,.track,.sourceActions) [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:.24;mix-blend-mode:screen}
+body :is(#player,#stage,#queue,#rail .sectionLabel,#rail .railTools,.track,.sourceActions) [data-glass-mounted]:not(:hover,:focus-visible,:active)>dm-skin[data-glass-ready]{opacity:0}
 body.immersive #player #tools .ic:hover,body.immersive #player #tools .qualityBadge:hover{background-color:#ffffff26;color:white}
 body #search[data-glass-mounted]:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 body.still dm-skin{display:none}
@@ -53,12 +53,12 @@ dm-bridge{position:absolute;inset:0;display:block;isolation:isolate;pointer-even
 dm-bridge[data-glass-ready]{background:transparent}
 button:has(>dm-bridge){position:relative;isolation:isolate}
 button:has(>dm-bridge)>dm-skin,button.glassChoice:has(>dm-bridge)::after{display:none}
-body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker){
+body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue){
   position:relative;inset:auto!important;z-index:auto;transform:none;scale:none;
   transition:none;pointer-events:auto;box-shadow:none;background:transparent;
   backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent
 }
-body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker){
+body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue){
   opacity:var(--glass-out,0)
 }
 body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
@@ -67,8 +67,11 @@ body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
 body:is(:not(.light),.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#232133;color:#fff;border-color:#ffffff38}
 body.light:not(.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#faf8ff;color:#211b30}
 /* The full player is a dark scene even when the page behind it is light. */
-body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu){
-  color-scheme:dark;--font:#faf9ff;--muted:#d5d0e2;--accent:#d4bfff;--ink:#faf9ff;
+body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu,#queue){
+  color-scheme:dark;color:var(--font);--font:#faf9ff;--muted:#d5d0e2;--dim:#c6c2d4;--accent:#e2d5ff;--ink:#faf9ff;
+  --button-clear:linear-gradient(165deg,#ffffff13,#ffffff08);--button-edge:inset 0 0 0 1px #ffffff24;
+  --frost:linear-gradient(140deg,#ffffff10,#ffffff02);--well:#ffffff0e;--line:#ffffff1c;
+  --edgeLight:inset 0 1px 0 #ffffff17;--rim:inset 0 -1px 0 #ffffff0a;
   --float:#232133f2;--modal:#232133f2;--tile:#ffffff0f;--tile-top:#ffffff23;--hover:#ffffff1c;
   --cup:linear-gradient(140deg,#ffffff14,#ffffff08);--wash:#ffffff18;--chip:#b89cff38;--active:#aa89f638;
   --sheet-wash:linear-gradient(140deg,#ffffff0c,transparent);--glaze:linear-gradient(135deg,#ffffff0a,transparent);
@@ -76,6 +79,15 @@ body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu){
   --tile-rim:inset 0 0 0 1px #ffffff27;--lensShadow:0 2px 6px #09052615
 }
 body.immersive :is(#qualityMenu,#sourcePicker) .sourceActions button{color:var(--font)}
+/* Keep a steady reading surface over the engine's moving press highlight.
+   A cold canvas should have the same base as a warm one. */
+body dm-popup[data-glass-popup]>:is(#sourcePicker,#queue,#qualityMenu){
+  background:color-mix(in srgb,var(--modal) 76%,transparent)
+}
+/* The queue can extend over a bright seek line in the immersive player. */
+body.immersive dm-popup[data-glass-popup]>#queue{background:color-mix(in srgb,var(--modal) 92%,transparent)}
+#qualityMenu .sourceActions button,#qualityMenu .sourceActions button:hover{color:var(--font)}
+#qualityMenu .sourceActions button :is(svg,.platformMark){color:inherit;background:none;opacity:1}
 body.immersive #qualityMenu .levelStops{color:white}
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   dm-skin{display:none}
@@ -329,6 +341,43 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
 #stage .stageActions{gap:8px}
 #stage .stageMeta{column-gap:8px}
 .track .ic,#content .track .ic,#queue .track .ic{width:32px;height:32px;min-width:32px}
+#content .track .ic,#queue .queueCap .ic{color:var(--muted)}
+#content .track .ic.liked{color:#f48aa5}
+body.light #content .track .ic.liked{color:#bd2754}
+#queue .queueModes button:not([aria-pressed=true],[data-mode="1"],[data-mode="2"]){color:var(--font)}
+#queue .queueModes button:is([aria-pressed=true],[data-mode="1"],[data-mode="2"]){color:var(--accent)}
+body.immersive #queue .track.current{background:#b89cff29}
+body :is(#stage .stageTop,#stage .stageMeta,#playlistNav .sectionLabel,#rail .railTools) button:is(.ic,[data-do=foldRail],.quickTheme),
+body #player #tools [data-do=lyricView]{
+  background:none;box-shadow:none;border-color:transparent;
+  transition:background-color .17s var(--enter),box-shadow .17s var(--enter),transform .2s var(--spring)
+}
+body #stage .stageMeta .ic.liked{color:#ffb3c9}
+@media(hover:hover) and (pointer:fine){
+  body :is(#stage .stageTop,#stage .stageMeta,#playlistNav .sectionLabel,#rail .railTools) button:enabled:hover,
+  body #player #tools [data-do=lyricView]:enabled:hover,
+  #queue .queueCap .ic:enabled:hover,#content .track .ic:enabled:hover{
+    background-color:var(--hover);box-shadow:var(--button-edge)
+  }
+  #queue .queueModes button:enabled:hover{background-color:#ffffff14}
+}
+body #player #controls .ic:not(.mainPlay){background:none;box-shadow:none}
+body #player #controls .ic:not(.mainPlay) svg{transition:scale .18s var(--spring);transform-origin:center}
+@media(hover:hover) and (pointer:fine){
+  body #player #controls .ic:not(.mainPlay):enabled:hover svg{scale:1.12}
+}
+body #player #controls .ic:not(.mainPlay):enabled:active svg{scale:.82;transition-duration:65ms}
+body #player #controls .ic.accent svg{stroke-width:2.5}
+body #player #controls .ic.accent:not(.mainPlay){color:var(--accent)}
+body.immersive #player #controls .ic.accent:not(.mainPlay){color:#dccaff}
+.browseTools>.browseBatch:not(.selecting){margin:0;flex:none}
+.browseBatch dm-actions{display:flex;align-items:center;isolation:isolate}
+#content .browseBatch dm-actions .browseActions{border:0;box-sizing:border-box}
+#content .browseBatch dm-actions .browseActions[data-glass-ready]{background:transparent;box-shadow:none}
+#content .browseBatch dm-actions .glyphAction>span{display:flex}
+#content .browseBatch dm-actions .glyphAction:not(.primary){color:inherit}
+.browseTitle.searchHeading{gap:12px}
+.searchHeading .resultCount{flex:none;white-space:nowrap;color:var(--muted);font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}
 #content .track .sourceChip{height:32px;min-height:32px}
 @media(max-width:970px){
   body{--head:64px}

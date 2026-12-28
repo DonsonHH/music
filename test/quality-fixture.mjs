@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
 
+// Advance only the wall clock used to expire inspection results. Playback
+// timers and requestAnimationFrame still run on the browser's real clock.
+export function ageInspection(page,hours=24){
+  return page.evaluate(delta=>{
+    const previous=Date.now;
+    Date.now=()=>previous()+delta;
+  },hours*3600000);
+}
+
 // go-music-dl's /inspect is independent of playback and may report a
 // different file. These synthetic URLs only reach the test site's parser.
 export function inspected(query,available=['standard','high','lossless','hires']){

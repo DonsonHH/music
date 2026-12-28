@@ -45,7 +45,7 @@ async function checkQQPlayback(id,suffix=''){
   if(qqCheck===job)qqCheck=null;
   if(job.controller.signal.aborted||leaving||!owner||key!==playKey||id!==current?.id)return;
   if(!info)return showQQHelp(id,'检查 QQ 音乐连接');
-  platformData.qq={...info,checked:true};
+  updateGrant('qq',info,true);
   const weak=info.playback==='available'&&standardRate(info.probeKbps);
   const label=!info.bound?'连接 QQ 音乐':info.expired?'QQ 授权已失效，重新扫码':
     info.playback==='unconfirmed'?'QQ 测试曲未能播放，检查授权':weak?'QQ 测试曲仅返回标准音质，检查授权':
@@ -85,6 +85,7 @@ function applyAppearance(){
   document.body.classList.toggle('noEdge',!prefs.coverProgress);
   document.body.classList.toggle('colorMarks',prefs.colorMarks);
   syncThemeColor();
+  if(!$('stage').hidden)updateTitleMotion();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
 }
 function syncThemeColor(){
@@ -217,6 +218,29 @@ function updateStream(){
   }
 }
 let qualityAnchor=null,qualityControl,qualityTop,qualitySheet;
+// Only the verified choices live here. Never persist a track list, stream
+// URL, grant, playback observation or an unsuccessful probe in web storage.
+const inspectedTiers=new Map();
+let staleLevels='';
+function inspectionKey(sheet){
+  const source=sheet.source,grant=platformData[source];
+  // An automatic fallback can resolve to a different recording on each play.
+  const take=source!==current.source?new URLSearchParams(playParams).get('take'):'';
+  if(grant?.expired||source!==current.source&&!take)return;
+  return JSON.stringify([viewer.id,coverRevision,sheet.id,source,take,grant?.revision,current.duration,current.bound]);
+}
+function forgetInspection(id){
+  if(!id)staleLevels='';
+  for(const [key,entry] of inspectedTiers)if(!id||entry.id===id)inspectedTiers.delete(key);
+}
+function updateGrant(source,info,checked){
+  const prior=platformData[source];
+  const changed=prior&&(info.revision!==prior.revision||info.bound!==prior.bound||info.expired!==prior.expired);
+  platformData[source]={...info,checked};
+  if(!changed&&!info.expired)return;
+  for(const [key,entry] of inspectedTiers)if(entry.source===source)inspectedTiers.delete(key);
+  if(qualitySheet?.source===source&&qualitySheet.kind==='track')inspectQuality(qualitySheet);
+}
 const trackQuality=()=>!!current?.id.startsWith('s-')&&qualityAnchor?.dataset.pref!=='quality';
 const selectedTier=()=>trackQuality()?qualityFor():prefs.quality;
 function applySpeed(media){
@@ -343,7 +367,9 @@ function qualityDial(panel,tiers,selection){
     const stretch=Math.max(-6,Math.min(6,(state.position-x)*span));
     lane.style.transform='translate3d('+stretch+'px,0,0)';
     thumb.style.transform='translate3d('+(center-14)+'px,0,0) scale('+(1+24/28*state.width)+','+(1+6/28*state.height)+')';
-    fill.style.transform='scaleX('+(center/width)+')';
+    // Keep a full touch target inset from the ends. The colour reaches
+    // the cap continuously as the thumb arrives at the last stop.
+    fill.style.transform='scaleX('+((center+22*x**6)/width)+')';
   }
   function syncLens(){
     const active=!!(pointer||moving.size)&&canAnimate();
@@ -534,6 +560,7 @@ function syncRendition(sheet){
   const kind=renditionKind();
   if(sheet.kind===kind&&sheet.source===playingDetails.source)return;
   sheet.request?.abort();
+  if(kind==='preview')forgetInspection(sheet.id);
   sheet.source=playingDetails.source;sheet.kind=sheet.state=kind;sheet.tiers=[];
   updateAutoButton(sheet);
   if(kind==='track')inspectQuality(sheet);
@@ -541,11 +568,19 @@ function syncRendition(sheet){
 }
 async function inspectQuality(sheet){
   sheet.request?.abort();
+  sheet.source=playingDetails?.source||current.source;
+  const key=inspectionKey(sheet),entry=inspectedTiers.get(key),retry=sheet.state==='unknown'||staleLevels===sheet.id;
+  if(!retry&&entry?.until>Date.now()&&!audio.error){
+    sheet.tiers=entry.tiers;sheet.state='ready';sheet.ref='';
+    if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
+    else updateAutoButton(sheet);
+    return;
+  }
+  inspectedTiers.delete(key);
   const controller=sheet.request=new AbortController();
   const params=new URLSearchParams(playParams||mediaQuery(current));
-  if(sheet.state==='unknown')params.set('refresh','1');
+  if(retry)params.set('refresh','1');
   sheet.tiers=[];sheet.state='checking';sheet.ref='';
-  sheet.source=playingDetails?.source||current.source;
   if(!sheet.speed)showDial(sheet);
   try{
     const result=await request('quality/'+sheet.id+'?'+params,undefined,false,controller.signal);
@@ -555,6 +590,12 @@ async function inspectQuality(sheet){
     if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
+    if(staleLevels===sheet.id)staleLevels='';
+    if(key&&sheet.state==='ready'&&!result.partial&&key===inspectionKey(sheet)&&!audio.error){
+      if(inspectedTiers.size>=96)inspectedTiers.delete(inspectedTiers.keys().next().value);
+      const ttl=Math.min(86400000,result.remainingMs??86400000);
+      if(ttl>0)inspectedTiers.set(key,{id:sheet.id,source:sheet.source,tiers:sheet.tiers,until:Date.now()+ttl});
+    }
   }catch(e){
     if(controller.signal.aborted||sheet!==qualitySheet||leaving)return;
     sheet.state='unknown';sheet.ref=e.ref;
@@ -802,7 +843,7 @@ async function loadAccounts(job){
       for(const [src,info] of Object.entries(r.platforms)){
         const previous=platformData[src];
         if(!probe&&!r.checked&&info.bound&&previous?.bound&&info.revision===previous.revision&&!info.expired)continue;
-        platformData[src]={...info,checked:r.checked};
+        updateGrant(src,info,r.checked);
       }
       if(probe&&!r.checked)platformError='音质检查暂不可用，已更新平台连接状态。';
     }

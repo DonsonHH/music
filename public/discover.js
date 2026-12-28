@@ -438,6 +438,7 @@ const discovery=(()=>{
     return `<div class="browseTitle${showCover?' remoteAlbum':isSearch?' searchHeading':''}">
       ${showCover?`<span class="browseArt browseHeadArt">${collectionArt(item,true)}</span>`:''}
       <div><h1 title="${esc(title)}">${esc(title)}</h1>${byline?`<small>${byline}</small>`:''}</div>
+      ${isSearch&&visible.length?`<span class="resultCount" aria-label="已加载 ${visible.length} 首">${visible.length} 首</span>`:''}
       ${extra}</div>
       ${tabs||selector||includeFilter?`<div class="browseTools">${tabs}${selector}${includeFilter?trackFilter(e):''}${find}</div>`:''}
       ${includeFilter?filters():''}${finder(e)}`;
@@ -452,7 +453,7 @@ const discovery=(()=>{
     const can=typeof canDownload==='function'&&canDownload();
     const control=(act,label,ico,cls='')=>actionGlyph('browse:batch:'+act,label,ico,cls,none);
     if(e.batch)return `<div class="browseBatch" role="status">${wait('正在读取整单 · 已加载 '+visible.length+' 首')}<button class="link" data-do="browse:cancel">取消</button></div>`;
-    const scope=!e.selecting&&e.result?.more&&e.params.op==='search'?'当前已加载 · '+visible.length+' 首':'';
+    const scope=!e.selecting&&e.result?.more&&e.params.op==='search';
     return `<div class="browseBatch${e.selecting?' selecting':''}">
       ${e.selecting?`<div class="browseSelected"><button class="link" data-do="browse:all">${all?'清空':shown<visible.length?'全选 '+shown+' 首':'全选'}</button><span aria-live="polite">已选 ${count} 首</span><button class="link" data-do="browse:select">取消</button></div>`:''}
       <div class="browseActions" role="toolbar" aria-label="曲目操作">
@@ -461,7 +462,7 @@ const discovery=(()=>{
         ${e.selecting?control('queue','加入队列','queue')+control('like','喜欢','heart'):''}
         ${can?control('download','下载','download','downloadTracks'):''}
         ${!e.selecting?actionGlyph('browse:select','多选','multi'):''}
-      </div>${scope?`<small>${scope}</small>`:''}</div>`;
+      </div></div>`;
   }
   function selectRows(e){
     if(!e.selecting)return;
@@ -746,15 +747,27 @@ const discovery=(()=>{
   function setToolStop(current){
     const toolbar=$('content').querySelector('.browseActions[role=toolbar]');
     if(!toolbar)return;
+    const batch=toolbar.closest('.browseBatch'),tools=$('content').querySelector('.browseTools');
+    if(!current&&tools&&batch&&!batch.classList.contains('selecting')&&batch.parentNode!==tools){
+      tools.querySelector('.browseFilter')?.after(batch);
+    }
+    if(!current&&batch?.classList.contains('selecting')&&tools?.contains(batch))
+      $('content').querySelector('.browseRows')?.before(batch);
+    if(toolbar.closest('dm-actions'))return;
     const next=current||toolbar.querySelector('button:enabled[tabindex="0"]')||toolbar.querySelector('button:enabled');
     for(const b of toolbar.querySelectorAll('button'))b.tabIndex=b===next?0:-1;
+    // The selection toolbar's enabled set changes with every checkbox.
+    // Its native roving controls stay mounted while the list is edited.
+    if(!current&&batch&&!batch.classList.contains('selecting')&&window.dmGlass?.actionGroup&&effectsAllowed())
+      window.dmGlass?.actionGroup?.(toolbar);
   }
+  window.addEventListener('dm:glass-ready',()=>setToolStop());
   $('content').addEventListener('focusin',event=>{
     if(event.target.closest('.browseActions[role=toolbar]'))setToolStop(event.target);
   });
   $('content').addEventListener('keydown',event=>{
     const bar=event.target.closest('.browseActions[role=toolbar]');
-    if(!bar||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||event.ctrlKey||event.metaKey||event.altKey)return;
+    if(!bar||bar.closest('dm-actions')||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||event.ctrlKey||event.metaKey||event.altKey)return;
     const items=[...bar.querySelectorAll('button:enabled')],n=items.length;
     if(!n)return;
     event.stopPropagation();event.preventDefault();

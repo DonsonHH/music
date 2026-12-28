@@ -95,6 +95,14 @@ function findSongs(open,restore){
 }
 const repeatLabels=['顺序播放','列表循环','单曲循环'];
 function queueTrigger(){return $('tools').querySelector('[data-do=queue]')}
+function placeQueue(){
+  if(!isShown(queuePanel))return;
+  const trigger=queueTrigger();
+  if(!trigger?.getClientRects().length)return hideQueue(false,true);
+  placeListeningMenu(queuePanel,trigger);
+}
+const queueLayout=new ResizeObserver(placeQueue);
+window.addEventListener('resize',placeQueue);
 function queueState(){
   const trigger=queueTrigger();
   trigger?.setAttribute('aria-controls','queue');
@@ -112,6 +120,7 @@ function queueState(){
 function hideQueue(focus=false,immediate=false){
   if(!isShown(queuePanel)&&!immediate)return;
   queueSize.disconnect();
+  queueLayout.disconnect();
   if(focus)queueTrigger()?.focus({preventScroll:true});
   setSurface(queuePanel,false,()=>{
     queuePanel.replaceChildren();queuePanel.style.removeProperty('--find-height');queueMatches=[];
@@ -138,12 +147,14 @@ function showQueue(){
     const top=Math.floor(container.scrollTop/queueStep);
     ensureQueueRows(top);
   };
+  placeQueue();
   renderQueue(true);
+  placeQueue();
   queueHeight=container.clientHeight;
   queueSize.observe(container);
-  const trigger=queueTrigger(),box=panel.getBoundingClientRect(),r=trigger?.getBoundingClientRect();
-  if(r)panel.style.transformOrigin=Math.min(box.width-16,Math.max(16,r.x+r.width/2-box.x))+'px bottom';
+  queueLayout.observe(panel);queueLayout.observe($('player'));
   (panel.querySelector('.current .rowPlay')||panel.querySelector('[data-do=close]')).focus({preventScroll:true});
+  connectSurface(queueTrigger(),panel,'grow');
 }
 function filterQueue(){renderQueue(false,{reset:true})}
 function positionCurrent(focus=false){
@@ -180,7 +191,9 @@ function showUndo(){
 }
 // Only mount a small window for long queues. The two spacers in organize.css
 // retain a full scrollbar. Search, undo and keyboard jumps use the whole list.
-const queueLimit=192,queueStep=60;
+// The tallest popover shows fewer than eight tracks. Keep ample overscan
+// on both sides without building hundreds of rows on the opening frame.
+const queueLimit=96,queueStep=60;
 let queueMatches=[],queueStart=0,queueHeight=0;
 function keepQueueFocus(container){
   if(!isShown(queuePanel)||!container?.isConnected)return;

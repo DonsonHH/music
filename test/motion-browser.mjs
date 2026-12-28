@@ -27,18 +27,28 @@ async function scenario(width){
  const closeTest=async(trigger,target)=>{
    await click(trigger);await page.waitForSelector(target);
    await settle(target);
+   await waitForPopup(target);
    const closing=await page.evaluate(([button,selector])=>{
      const el=document.querySelector(selector);
      document.querySelector(button).click();
-     return !el.hidden&&el.inert&&el.getAnimations().length>0;
+     const frame=el.closest('dm-popup[data-ending-style]');
+     return !el.hidden&&el.inert&&(el.getAnimations().length>0||
+       !!frame?.querySelector('[data-glass-hold]')?.getAnimations().length);
    },[trigger,target]);
    assert(closing,target+' exits visibly and cannot be clicked while closing');
    await page.locator(trigger).evaluate(el=>el.click());
    await settle(target);
+   await waitForPopup(target);
    assert(await page.locator(target).evaluate(el=>!el.hidden&&!el.inert&&getComputedStyle(el).opacity==='1'),'a new open cancels the previous close');
    await page.keyboard.press('Escape');
    await page.waitForSelector(target,{state:'hidden'});
  };
+ async function waitForPopup(selector){
+   await page.waitForFunction(s=>{
+     const p=document.querySelector(s);
+     return !p.closest('dm-popup')||Number(getComputedStyle(p).opacity)===1;
+   },selector);
+ }
  try{
    await page.goto(base,{waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('main .hero');
    await closeTest('.qualityBadge','#qualityMenu');
@@ -72,8 +82,13 @@ async function scenario(width){
    await page.waitForSelector('#stage',{state:'hidden'});
    assert(await page.locator('#qualityMenu').evaluate(el=>!el.hidden&&!el.inert&&el.contains(document.activeElement)),
      'a finishing stage exit must not dismiss a newly opened picker');
-   const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('.qualityBadge').boundingBox();
-   assert(Math.abs(dock.y-popup.y-popup.height-8)<3,'the surviving picker is anchored to the compact badge');
+   await page.waitForFunction(()=>{
+     const p=document.querySelector('#qualityMenu'),b=document.querySelector('.qualityBadge');
+     return Math.abs(b.getBoundingClientRect().top-p.getBoundingClientRect().bottom-8)<3;
+   },null,{timeout:2500});
+   const dock=await page.locator('.qualityBadge').boundingBox();
+   const settledPicker=await page.locator('#qualityMenu').boundingBox();
+   assert(Math.abs(dock.y-settledPicker.y-settledPicker.height-8)<3,'the surviving picker is anchored to the compact badge');
    await click('[data-do=speed]');await chooseLevel(page,'1.25×');
     assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
    assert(await page.locator('#qualityMenu').isVisible());
@@ -181,9 +196,10 @@ async function scenario(width){
    await click('.browseFilter');await page.waitForSelector('.browseChecks input');
    assert.equal(await page.locator('.browseChecks').count(),1);
    await page.emulateMedia({reducedMotion:'reduce'});
-   await click('.profile');await page.waitForSelector('dialog');
-   assert(!(await hasMotion('dialog')));
-   await page.locator('dialog [data-do=close]').evaluate(el=>el.click());
+   await click('.profile');await page.waitForSelector('#playerMenu');
+   assert(!(await hasMotion('#playerMenu')));
+   await page.keyboard.press('Escape');
+   assert(await page.locator('#playerMenu').isHidden());
    assert(await page.locator('dialog').isHidden());
    assert.deepEqual(errors,[]);console.log(engine,width,'reversible panels, modal, drag, hero, menu, picker, filter and motion opt-out passed');
  }finally{await page.close()}

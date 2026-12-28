@@ -13,12 +13,12 @@
   --away:translateY(var(--rise)) scale(.96,.81)
 }
 :is(#qualityMenu,#playerMenu,#sourcePicker,.glassOptions)[data-side=above]{--rise:7px}
-#queue{transform-origin:bottom right;--from:translateY(12px) scale(.95);--out:165ms}
+#qualityMenu{--in:360ms;--out:210ms;--curve:var(--morph);--from:translateY(5px) scale(.96)}
+#queue{transform-origin:bottom right;--from:translateY(8px) scale(.94);--out:165ms}
 #browsePicker{transform-origin:top center;--from:translateY(-5px) scale(.96);--away:translateY(-5px) scale(.96);--in:180ms;--out:130ms}
 #stage{transform-origin:50% 100%}
 #stage[data-closing]{pointer-events:none}
 #stage.pulling,#stage.recoiling{transform:translateY(var(--pull,0px)) scale(var(--pullScale,1));transform-origin:50% 0;transition:none}
-#stage.dismissing[data-closing]{opacity:0;transform:translateY(var(--pull,0px)) scale(var(--pullScale,1));transition:opacity .24s var(--enter)}
 #stage:is(.pulling,.recoiling) .aurora:before{content:"";position:absolute;inset:0;z-index:1;
   background:linear-gradient(#b4a9fb20,#eeeaff17);opacity:var(--mist,0);pointer-events:none}
 #notice{--target:translateX(-50%);--from:translate(-50%,10px) scale(.96);--away:translate(-50%,6px) scale(.96);--curve:var(--spring)}

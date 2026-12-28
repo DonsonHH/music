@@ -56,7 +56,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   display:grid;grid-template-columns:minmax(0,1fr) minmax(312px,36%) minmax(0,1fr);align-items:center;gap:clamp(12px,2.2vw,44px);height:var(--dockHeight);padding:0 20px 0 12px;
   border:1px solid var(--glint);border-radius:var(--r-xl)}
 #now .mini img{width:54px;height:54px;border-radius:var(--r-md);box-shadow:0 3px 12px #120d241c}
-#now .open{gap:13px;max-width:100%}
+#now .open{gap:13px;flex:1;max-width:min(100%,300px)}
 #now .open strong{font-size:15px;font-weight:650}
 #now .open small{margin-top:1px;font-size:12px}
 #now{padding-left:0;gap:10px}
@@ -74,7 +74,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
 .timeline{gap:11px;font-variant-numeric:tabular-nums}
 .timeline time{min-width:30px;font-size:11px;text-align:center;color:var(--muted)}
 #seek::-moz-range-thumb,#volume::-moz-range-thumb{height:10px;width:10px;border-radius:var(--r-pill);background:var(--accent);border:0}
-#queue{right:var(--dockInset);bottom:calc(var(--bar) + 3px);max-height:min(62dvh,calc(100dvh - var(--bar) - 20px));overscroll-behavior:contain}
+#queue{overscroll-behavior:contain}
 #queue .heading{position:sticky;top:-10px;padding:10px 6px 8px;margin:0 0 5px;background:var(--queue-head);border-radius:var(--r-sm);z-index:1}
 #queue .rowPlay .meta{min-width:0}
 #queue .track.current{background:var(--active)}
@@ -156,6 +156,13 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .stageMeta .ic.liked{color:#ffc6d1}
 .stageMeta strong{font-size:clamp(21px,2vw,32px);letter-spacing:-.02em;font-weight:680}
 .stageMeta small{font-size:clamp(14px,1.16vw,19px);margin-top:2px}
+.stageMeta .meta :is(strong,small)>span{display:inline-block;white-space:nowrap}
+.stageMeta .movingTitle{text-overflow:clip}
+.stageMeta .movingTitle>span{animation:readTitle var(--duration) linear infinite alternate}
+@keyframes readTitle{0%,12%{transform:translateX(0)}88%,100%{transform:translateX(var(--travel))}}
+@media(prefers-reduced-motion:reduce){
+  .stageMeta .meta :is(strong,small){overflow-x:auto;scrollbar-width:none;text-overflow:clip}
+}
 #verses{height:100%;min-height:0;min-width:0;overflow:auto;position:relative;scrollbar-width:none;
   mask-image:linear-gradient(transparent,#000 21%,#000 79%,transparent);padding-block:calc((100dvh - var(--stageTop) - var(--stageBottom)) / 2);
   container-type:inline-size;--cue-base:clamp(18px,min(6.25cqw,5.6dvh),52px);--cue-size:max(15px,calc(var(--cue-base) * var(--lyricScale)));
@@ -192,7 +199,6 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .immersive .volumeBox{margin-right:108px}
 .immersive #tools [data-do=lyricView]{margin-right:50px}
 .immersive #tools .ic{color:#fff;width:42px;height:42px}
-.immersive #queue{bottom:calc(var(--stageBottom) + 6px);max-height:calc(100dvh - var(--stageBottom) - 24px)}
 .immersive #notice{bottom:calc(var(--stageBottom) + 18px)}
 @media(min-width:760px),(min-width:520px) and (orientation:landscape){
   #stage.alternate .sleeve{max-width:min(66dvh,75vw)}

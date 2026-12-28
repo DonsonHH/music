@@ -107,7 +107,7 @@ try{
       return route.fulfill({status:503,json:{error:'保存失败'}});
     return route.continue();
   });
-  await click('.profile');await click('dialog [data-do=upload]');
+  await click('.profile');await click('#playerMenu [data-do=upload]');
   await page.setInputFiles('#upload [name=file]',resolve('starter/audio/evening.mp3'));
   await page.setInputFiles('#upload [name=lyrics]',{name:'test.lrc',mimeType:'text/plain',buffer:Buffer.from('[00:00]New lyrics')});
   await click('#upload button:not([type=button])');await page.locator('dialog .error').waitFor();

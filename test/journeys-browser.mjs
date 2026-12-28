@@ -117,11 +117,14 @@ const scenarios={
   async sheetGesture({page,go,click,width,audio,shot}){
     await go('p-0');const opener=page.locator('main [data-do="more:s-1"]');
     await opener.press('Enter');
+    const menu=page.locator('#playerMenu');await menu.waitFor();
+    assert(!await page.locator('dialog').isVisible());
+    await menu.locator('[data-do="addTo:s-1"]').press('Enter');
     const sheet=page.locator('dialog[open]');
     await sheet.waitFor();
     assert(await sheet.evaluate(el=>!el.getAnimations().length&&(!el.style.scale||el.style.scale==='1')),'keyboard activation does not wait for a sheet animation');
     await page.keyboard.press('Escape');await sheet.waitFor({state:'hidden'});
-    await opener.click();await sheet.waitFor();
+    await opener.click();await menu.locator('[data-do="addTo:s-1"]').click();await sheet.waitFor();
     if(width>560){await click('dialog [data-do=close]');return}
     const grip=sheet.locator('[data-dismiss-sheet]');
     await grip.waitFor();
@@ -152,7 +155,7 @@ const scenarios={
         for(const y of steps)await touch('touchMove',y);
         await touch(end);
       };
-      await opener.tap();await grip.waitFor();
+      await opener.tap();await menu.locator('[data-do="addTo:s-1"]').tap();await grip.waitFor();
       await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.getAnimations().length&&!d.style.scale});
       await swipe([10,45,88,106],'touchCancel');
       await page.waitForFunction(()=>{const d=document.querySelector('dialog');return !d.getAnimations().length&&!d.style.translate});
@@ -160,10 +163,10 @@ const scenarios={
       await swipe([12,38,62,95,144],'touchEnd');
       await sheet.waitFor({state:'hidden'});
       // A native fling must not swallow the next real tap after a drag.
-      await opener.tap();await sheet.waitFor();await cdp.detach();
+      await opener.tap();await menu.locator('[data-do="addTo:s-1"]').tap();await sheet.waitFor();await cdp.detach();
       await click('dialog [data-do=close]');await sheet.waitFor({state:'hidden'});
     }
-    await opener.click();await click('dialog [data-do="addTo:s-1"]');
+    await opener.click();await click('#playerMenu [data-do="addTo:s-1"]');
     await page.locator('#findList').fill('夜晚');assert(await sheet.isVisible());
     await click('dialog [data-do=close]');await sheet.waitFor({state:'hidden'});
   },
@@ -182,7 +185,7 @@ const scenarios={
   },
   async queueBoundary({page,go,click,audio}){
     await go('p-0');
-    await click('main [data-do="more:s-1"]');await click('dialog [data-do="enqueue:s-1"]');
+    await click('main [data-do="more:s-1"]');await click('#playerMenu [data-do="enqueue:s-1"]');
     await page.route('**/api/explore?*',async route=>{
       const p=new URL(route.request().url()).searchParams;
       if(p.get('op')==='match')return route.fulfill({json:{tracks:[{id:'s-1',source:'kuwo',title:'海风经过的街道',artist:'夏野乐队',duration:81,cover:'/art/tide.webp'}]}});
@@ -282,7 +285,7 @@ const scenarios={
     await click('main [data-do="like:coast"]');
     assert(await page.evaluate(()=>window.noticeTime)<1800,'show a visible warning when saving a like fails');
     assert.equal(await page.locator('main [data-do="like:coast"]').getAttribute('aria-label'),'喜欢');
-    await click('main [data-do="more:coast"]');await click('dialog [data-do="addTo:coast"]');
+    await click('main [data-do="more:coast"]');await click('#playerMenu [data-do="addTo:coast"]');
     await click('dialog [data-do="create:coast"]');
     await page.fill('#newList input','沿岸');await click('#newList button[type=submit]');
     await page.locator('#newList [role=alert]').waitFor();
@@ -319,11 +322,11 @@ const scenarios={
     await page.reload();await page.waitForSelector('.hero');await go('p-walk');
     await click('main [data-do=findSongs]');
     await page.locator('main [data-do="more:morning"]').press('Enter');
-    await page.locator('dialog [data-do="unlist:morning"]').press('Enter');
-    await page.locator('dialog').waitFor({state:'hidden'});
+    await page.locator('#playerMenu [data-do="unlist:morning"]').press('Enter');
+    await page.locator('#playerMenu').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'more:radio');
-    await page.keyboard.press('Enter');await page.locator('dialog [data-do="unlist:radio"]').press('Enter');
-    await page.locator('dialog').waitFor({state:'hidden'});
+    await page.keyboard.press('Enter');await page.locator('#playerMenu [data-do="unlist:radio"]').press('Enter');
+    await page.locator('#playerMenu').waitFor({state:'hidden'});
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'more:tide');
   },
   async visitorBack({page,click,audio}){
@@ -343,18 +346,18 @@ const scenarios={
     await go('p-0');
     const opener=page.locator('main [data-do="more:s-6"]');
     await opener.focus();await page.keyboard.press('Enter');
-    await page.locator('dialog').waitFor({state:'visible'});
-    await page.locator('dialog [data-do="addTo:s-6"]').press('Enter');
+    await page.locator('#playerMenu').waitFor({state:'visible'});
+    await page.locator('#playerMenu [data-do="addTo:s-6"]').press('Enter');
     await page.keyboard.press('Escape');
     await page.locator('dialog').waitFor({state:'hidden'});
     assert(await opener.evaluate(el=>el===document.activeElement),'return keyboard focus to the song');
     await page.keyboard.press('Enter');
-    await click('dialog [data-do="addTo:s-6"]');
+    await click('#playerMenu [data-do="addTo:s-6"]');
     await click('dialog [data-do="create:s-6"]');
     await page.locator('#newList input').fill('临时输入');
     await click('dialog [aria-label="返回上一步"]');await page.locator('#findList').waitFor();
-    await click('dialog [aria-label="返回上一步"]');await page.locator('dialog [data-do="enqueue:s-6"]').waitFor();
-    await click('dialog [data-do=close]');await page.locator('dialog').waitFor({state:'hidden'});
+    await click('dialog [aria-label="返回上一步"]');await page.locator('#playerMenu [data-do="enqueue:s-6"]').waitFor();
+    await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
     await click('main [data-do=deleteList]');
     const confirm=page.locator('dialog');
     assert.match(await confirm.innerText(),/日落公路/);
@@ -371,7 +374,7 @@ const scenarios={
     const count=await shown.count();
     assert.equal(count,7);
     await click('main .track:visible [data-do^="more:"]');
-    await click('dialog [data-do^="addTo:"]');
+    await click('#playerMenu [data-do^="addTo:"]');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#localFind').inputValue(),'早班车');
     await click('#account [data-do=preferences]');
@@ -383,7 +386,7 @@ const scenarios={
     assert(!await page.locator('#localFind').isVisible());
     await click('[data-do=findSongs]');await page.fill('#localFind','夏夜');
     await click('main .track:visible [data-do^="more:"]');
-    await click('dialog [data-do^="addTo:"]');
+    await click('#playerMenu [data-do^="addTo:"]');
     await click('dialog [data-do^="put:p-5:"]');
     await page.locator('dialog').waitFor({state:'hidden'});
     assert.equal(await page.locator('#localFind').inputValue(),'夏夜');
@@ -480,7 +483,7 @@ const scenarios={
   async fileSong({page,click,go,shot}){
     await go('p-0');await click('main [data-do="more:s-2"]');
     const modal=page.locator('#modal');
-    await click('dialog [data-do="addTo:s-2"]');
+    await click('#playerMenu [data-do="addTo:s-2"]');
     const target=modal.locator('[data-do="put:p-0:s-2"]');
     assert(await target.isDisabled(),'a duplicate must be clearly marked and leave the original order alone');
     assert.match(await target.innerText(),/已添加/);
@@ -494,7 +497,7 @@ const scenarios={
     assert.equal(await page.locator('main [data-track=s-2]').count(),1);
     await go('p-0');
     assert.equal(await page.locator('main .track').nth(2).getAttribute('data-track'),'s-2');
-    await click('main [data-do="more:s-2"]');await click('dialog [data-do="addTo:s-2"]');
+    await click('main [data-do="more:s-2"]');await click('#playerMenu [data-do="addTo:s-2"]');
     await click('dialog [data-do="create:s-2"]');
     await page.fill('#newList input','城市夜航');
     await click('#newList button[type=submit],#newList button:not([type])');
@@ -517,7 +520,7 @@ const scenarios={
     else await click('#queue [data-do=queueShuffle]');
     if(await page.locator('#queue').isVisible())await page.keyboard.press('Escape');
     await click('main [data-do="more:s-5"]');
-    await click('dialog [data-do="enqueue:s-5"]');
+    await click('#playerMenu [data-do="enqueue:s-5"]');
     await click('#controls [data-do=next]');
     const id=await audio.evaluate(a=>new URL(a.src).pathname.split('/').at(-1));
     assert.equal(id,'s-5','the requested next song takes precedence over shuffle');

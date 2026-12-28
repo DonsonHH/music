@@ -1,6 +1,7 @@
 import './quiet.cjs';
 // Real input, rendering and media. Only the private network is replaced by a local QA server.
 import assert from 'node:assert/strict';
+import {ageInspection} from './quality-fixture.mjs';
 import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
@@ -92,7 +93,8 @@ try{
   assert(step.every(f=>f.open),'selecting a tier keeps the picker open');
   assert(Math.abs(step[1].x-points[1])<1&&moving.length>=2,'travel to the chosen tier without jumping');
   assert(Math.abs(step.at(-1).x-points[3])<1,'settle on the selected stop');
-  assert(step.every(f=>Math.abs(f.x-f.end)<1),'highlight tracks the lens continuously');
+  assert(step.every(f=>f.end>=f.x-1&&f.end<=f.x+23),'the fill follows the lens within the rounded end cap');
+  assert(Math.abs(step[0].end-step[0].x)<1&&Math.abs(step.at(-1).end-points.at(-1)-22)<1,'only the high end extends to the cap');
   assert.equal(await selected(),'hires');
   assert.equal(await slider.getAttribute('aria-valuetext'),'Hi-Res');
   await shot('rest');
@@ -271,12 +273,17 @@ try{
   assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
   assert.equal(await automatic.getAttribute('aria-pressed'),'true','a preview has not changed playback');
   assert.equal(await page.locator('audio').getAttribute('src'),null,'neither the inspection nor selecting a tier starts an idle song');
-  await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();
+  await page.keyboard.press('Escape');await ageInspection(page,23);await badge.click();await slider.waitFor();
+  assert.equal(seen.length,1,'reopening the same recording within 24 hours makes no request');
+  assert.equal(await slider.inputValue(),'100','cached auto target still uses the last stop');
+  assert(await panel.evaluate(p=>Math.abs(p.querySelector('.levelFill').getBoundingClientRect().width-
+    p.querySelector('.levelTrack').getBoundingClientRect().width)<1),'the highest stop fills the whole rail');
+  await page.keyboard.press('Escape');await ageInspection(page,1);await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();
   assert.equal(await slider.count(),0,'a single available tier is an action, not a fake range');
   assert.equal(await panel.locator('[data-do=onlyTier]').getAttribute('aria-pressed'),'false');
   await panel.locator('[data-do=onlyTier]').click();assert.match(await badge.innerText(),/高品质/);
   assert.equal(await panel.locator('[data-do=onlyTier]').getAttribute('aria-pressed'),'true');
-  await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
+  await page.keyboard.press('Escape');await ageInspection(page);await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
   assert.equal(await slider.count(),0,'unknown capability does not invent manual tiers');
   await panel.locator('[data-do=retryTiers]').click();await slider.waitFor();
   assert.deepEqual(seen,[['owner',false],['owner',false],['owner',false],['owner',true]]);
@@ -300,6 +307,7 @@ try{
   assert.equal(await page.locator('audio').getAttribute('src'),null);
   const active=Promise.withResolvers();
   const preview=Promise.withResolvers();
+  await ageInspection(page);
   await page.route('**/api/quality/*',async r=>{await preview.promise;await r.fulfill({json:{source:'qq',tiers:[],state:'preview'}})},{times:1});
   await badge.click();await speed.click();await slider.waitFor();preview.resolve();
   await page.locator('[data-do=autoTier]:disabled').waitFor();

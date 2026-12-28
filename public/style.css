@@ -105,7 +105,7 @@ header:empty:before{content:"";grid-column:2;width:100%;height:68%;border-radius
 input[type=range]{appearance:none;display:block;min-width:0;width:100%;height:15px;cursor:pointer;background:none;--pct:0%;--track:linear-gradient(to right,var(--accent) var(--pct),#9795a747 var(--pct)) center/100% 4px no-repeat;background:var(--track)}
 input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--accent);border-radius:var(--r-pill);width:10px;height:10px;opacity:0}
 input[type=range]:hover::-webkit-slider-thumb,input[type=range]:focus-visible::-webkit-slider-thumb{opacity:1}
-#queue{position:fixed;right:18px;bottom:calc(var(--bar) + 12px);border-radius:var(--r-lg);width:min(calc(100% - 36px),425px);z-index:10;padding:10px 12px;max-height:min(60dvh,570px);overflow:auto;box-shadow:0 10px 55px var(--shadow);border:1px solid var(--line)}
+#queue{position:fixed;z-index:10;border:1px solid var(--line)}
 #queue .heading,dialog .heading{margin:0 0 12px}
 #queue h2,dialog h2{font-size:19px;overflow-wrap:anywhere}
 #queue .track{gap:6px;padding:0;height:60px}#queue .num{display:none}

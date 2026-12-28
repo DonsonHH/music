@@ -11,7 +11,10 @@ function placeListeningMenu(el,target){
   const dock=$('player').getBoundingClientRect(),staged=isShown($('stage'));
   let ceiling=staged?stageUI.querySelector('.stageTop').offsetHeight+5:inset;
   const floor=(dock.height?Math.min(innerHeight,dock.top):innerHeight)-inset;
-  const popover=docked&&(el.id==='qualityMenu'||el.id==='playerMenu');
+  const queue=el.id==='queue';
+  const popover=docked&&(queue||el.id==='qualityMenu'||el.id==='playerMenu');
+  // A docked queue can use the top of a very short landscape viewport.
+  if(queue&&rect.top-ceiling<216)ceiling=inset;
   const end=popover?rect.top-8:Math.min(rect.top-8,floor),start=rect.bottom+8;
   const right=innerWidth-inset;
   let left=inset;
@@ -27,10 +30,12 @@ function placeListeningMenu(el,target){
   }
   el.style.maxWidth=(right-left)+'px';
   const available=Math.max(44,limit);
-  el.style.maxHeight=(el.id==='sourcePicker'?Math.min(available,innerHeight*.65,490):available)+'px';
+  const heightLimit=queue?Math.min(available,Math.max(240,innerHeight*.56),534):
+    el.id==='sourcePicker'?Math.min(available,innerHeight*.65,490):available;
+  el.style.maxHeight=Math.floor(heightLimit)+'px';
   el.classList.toggle('shortPicker',available<245);
   const width=el.offsetWidth,height=el.offsetHeight;
-  const x=Math.max(left,Math.min(right-width,cx-width/2));
+  const x=Math.max(left,Math.min(right-width,queue?rect.right-width:cx-width/2));
   const y=Math.max(ceiling,Math.min((popover?end:floor)-height,above?end-height:start));
   el.style.top=Math.round(y)+'px';el.style.left=Math.round(x)+'px';
   el.dataset.side=above?'above':'below';
@@ -66,13 +71,13 @@ reduced.addEventListener('change',()=>{if(reduced.matches)completeExits()});
 function surfaceScale(el,open){
   const prior=surfaceSprings.get(el);
   prior?.stop();
-  if(!canAnimate()||el.classList.contains('filterTray')||el.classList.contains('dismissing')){
+  if(!canAnimate()||el.classList.contains('filterTray')){
     el.style.removeProperty('scale');surfaceSprings.delete(el);return;
   }
-  const picker=el.matches('.glassOptions,#qualityMenu,#playerMenu,#sourcePicker');
+  const picker=el.matches('.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue');
   const from=prior?.value??(open ? (picker ? .86 : .955) : 1);
   const spring=springMotion(from,open?1:picker ? .88 : .965,v=>{el.style.scale=String(v)},{
-    omega:open?(picker?23:15):24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
+    omega:open?(picker&&el.id!=='qualityMenu'?23:15):24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
     done:()=>{el.style.removeProperty('scale');surfaceSprings.delete(el)}
   });
   surfaceSprings.set(el,spring);
@@ -135,7 +140,7 @@ function setSurface(el,open,onClosed,immediate=false){
   if(immediate||!canAnimate()||!el.isConnected)return finish();
   el.classList.remove('instant');
   el.dataset.closing='';el.inert=true;
-  if(el.id==='stage'&&!el.classList.contains('dismissing')){
+  if(el.id==='stage'){
     const animation=moveStage(false);
     if(!animation)return finish();
     animation.finished.then(finish,finish);return;

@@ -112,7 +112,8 @@ const scenarios={
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      const chip=page.locator('main [data-track=s-b] .sourceChip');
      assert.match(await chip.getAttribute('aria-label'),/私人/);
-     assert(await chip.locator('.privateTrack').isVisible(),'a merged private recording keeps its lock');
+     assert.equal(await chip.locator('.privateTrack').count(),0);
+     assert(await page.locator('main [data-track=s-b] .meta .privateTrack').isVisible(),'the lock is visible beside the artist');
      await Promise.race([h.started.promise,new Promise(done=>setTimeout(done,1800))]);
      assert((await audio.evaluate(a=>a.src)).includes('fallback=1'));
      await pick('qq');
@@ -201,7 +202,8 @@ const scenarios={
  async shortLocal({click,page,audio}){
    await click('#nav [data-view=library]');
    await click('main [data-track="l-brief"] [data-do^="more:"]');
-   assert.equal(await page.locator('.songCap .meta small').innerText(),'本地 · 星海');
+   assert.match(await page.locator('main [data-track="l-brief"] .meta small').innerText(),/星海/);
+   assert(await page.locator('#playerMenu [data-source-mode=audio]').isVisible());
    await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
    await click('main [data-track="l-brief"] .rowPlay');
    await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.currentTime>.1&&a.duration>0&&a.duration<60});
@@ -287,7 +289,7 @@ const scenarios={
  async expand({page,click}){
    await page.fill('#query','新候选');await page.press('#query','Enter');
    await page.waitForSelector('main [data-track=s-a]');
-   await click('main [data-do="more:s-a"]');await click('dialog [data-source-mode=audio]');
+   await click('main [data-do="more:s-a"]');await click('#playerMenu [data-source-mode=audio]');
    await click('#sourcePicker [data-audio-source=qq]');
    assert.equal(await page.locator('main .track').first().getAttribute('data-track'),'s-b','a new match must be the selected row');
    await click('[data-do="browse:select"]');
@@ -302,7 +304,7 @@ const scenarios={
    await page.route('**/api/explore?op=match*',misses);
    await click('#nav [data-view=library]');
    await click('main [data-track=s-b] [data-do^="more:"]');
-   await click('dialog [data-source-mode=audio]');
+   await click('#playerMenu [data-source-mode=audio]');
    await page.locator('#sourcePicker .matchNote button').waitFor();
    assert.equal(await page.locator('#sourcePicker .matchNote button').innerText(),'重新搜索');
    await click('#sourcePicker .matchNote button');
@@ -317,7 +319,7 @@ const scenarios={
    await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'dm.platformChange',newValue:'updated'})));
    assert.equal(await saved.locator('.previewTag').count(),0,'a new binding must not reuse the prior preview projection');
    await saved.locator('[data-do^="more:"]').click();
-   assert.equal(await page.locator('dialog [data-do^="download:"]').count(),1);
+   assert.equal(await page.locator('#playerMenu [data-do^="download:"]').count(),1);
  },
  async lateLike({page,click,search}){
    await search('新收藏');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
@@ -416,7 +418,7 @@ const scenarios={
    assert.match(await page.locator('[data-audio-source=soda]').innerText(),/试听/,'preserve current entitlement on a saved candidate');
    await click('[data-audio-source=soda]');
    await page.waitForSelector('main .previewTag');await click('main [data-do="more:s-a"]');
-   assert.equal(await page.locator('dialog [data-do^="download:"]').count(),0);
+   assert.equal(await page.locator('#playerMenu [data-do^="download:"]').count(),0);
  },
  async automatic({page,search,pick,click}){
    await search('歌词');await pick('soda');await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);

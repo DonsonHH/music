@@ -300,14 +300,14 @@ async function review(width,height,storageState,extra=false){
       await shot('dropdown');await page.keyboard.press('Escape');
       step='library';await nav('#nav [data-view=library]');await shot('library');
       await click('main .track [data-do^="more:"]');await shot('actions');
-      await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
+      await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
       await nav('#nav [data-view=likes]');await shot('likes');
       await nav('#nav [data-view=history]');await shot('recent');
       await nav('#playlistNav [data-view=p-fog]');await shot('list');
       for(const view of ['mine','categories','charts']){
         step=view;await nav('#nav [data-do="browse:open:'+view+'"]');await page.waitForSelector('.browseTitle');await shot(view);
       }
-      await click('.profile');await page.locator('#modal[open]').waitFor();await shot('profile-menu');await page.keyboard.press('Escape');
+      await click('.profile');await page.getByRole('menu',{name:'账号菜单'}).waitFor();await shot('profile-menu');await page.keyboard.press('Escape');
       await click('#tools [data-do=queue]');await shot('queue');await page.keyboard.press('Escape');
       await nav('#nav [data-view=home]');await page.waitForSelector('#browseHome');
       await page.locator('#query').focus();await shot('searchbox');await page.keyboard.press('Escape');

@@ -83,7 +83,7 @@ async function layout(){
   const results=await group('.browseTabs');
   check([tabs,results].every(s=>JSON.stringify(s)===JSON.stringify(picker)),'segment selection changed skin between search, results and preferences');
   await click('main .track [data-do^="more:"]');
-  await height('#modal .songQuick button',48);await height('#modal .songCap .ic',40);await photo(page,'quick');
+  await height('#playerMenu .option',40);check(!await page.locator('dialog').isVisible(),'track menu is anchored');await photo(page,'quick');
   await page.keyboard.press('Escape');
   for(const [width,h,index] of [[568,320,2],[320,568,4],[844,390,4],[1024,600,4],[1440,900,4]]){
     await page.setViewportSize({width,height:h});

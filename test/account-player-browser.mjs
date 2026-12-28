@@ -188,7 +188,8 @@ try{
   assert(await aligned(),'highlighted track is inside queue viewport');
   assert(Math.abs(await scroll()-beforeQueue)<4);
   await click('#queue .current [data-do^="dequeue:"]');
-  await wait(()=>document.querySelectorAll('#queue .track').length===167);
+  await wait(()=>document.querySelector('#queueTotal').textContent==='167 首');
+  assert(await page.locator('#queue .track').count()<=96,'only the nearby queue window is mounted');
   assert(await paused(),'removing a paused track must not start playback');
   assert.equal(await page.locator('audio').getAttribute('src'),null);
   assert(await aligned());
