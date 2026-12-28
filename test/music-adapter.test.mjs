@@ -503,3 +503,16 @@ test('signed Soda images stay transient, isolated between profiles and valid acr
   assert.equal(covers.at(-1),signed);
   first.reset();assert.equal(await load(first),base);
 });
+
+test('active FLAC quality uses its stream header, never the nominal bitrate or the requested tier',async t=>{
+  const prefix=Buffer.alloc(42);prefix.write('fLaC');prefix[4]=128;prefix[7]=34;
+  const client=await resolver(t,(p,res)=>{
+    res.writeHead(200,{'content-type':'audio/flac'});res.end(prefix);
+  },{quality:'auto',fallback:false,short:false});
+  for(const [sampleRate,bits,expected] of [[44100,16,'lossless'],[96000,24,'hires'],[44100,24,'lossless']]){
+    prefix.writeBigUInt64BE((BigInt(sampleRate)<<44n)|(1n<<41n)|(BigInt(bits-1)<<36n)|BigInt(sampleRate*120),18);
+    const item={...track,id:'s-flac-'+bits+'-'+sampleRate,source:'netease'};
+    await (await client.stream(item,undefined,signal)).arrayBuffer();
+    assert.equal(client.details(item).observedQuality,expected);
+  }
+});

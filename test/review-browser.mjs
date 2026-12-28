@@ -171,7 +171,7 @@ try{
  assert.equal(await page.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'true');
  await page.keyboard.press('Escape');
  await change('high');
- assert.match(await page.locator('.qualityBadge').textContent(),/高品质/);
+ assert.doesNotMatch(await page.locator('.qualityBadge').textContent(),/自动|kbps|MP3/);
  await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&a.currentTime>41&&a.src.includes('quality=high')&&!a.seeking});
  assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');
  await change('lossless');await page.keyboard.press('Escape');

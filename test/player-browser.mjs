@@ -69,7 +69,7 @@ async function scenario(width){
       input.dispatchEvent(new Event('input'));
     });
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.seeking&&Math.abs(a.currentTime-27)<.5});
-    await wait(()=>document.querySelector('.qualityBadge').title.includes('kbps'));
+    await wait(()=>document.querySelector('#now .currentSource'));
     assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
     assert.equal(await page.locator('audio').evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard');
     await click('.qualityBadge');assert.equal(await page.locator('#qualityLevel').count(),0);
@@ -91,7 +91,7 @@ async function scenario(width){
     assert.equal(await page.evaluate(()=>window.switches),0);
     await page.mouse.up();
     await page.waitForFunction(pos=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&Math.abs(a.currentTime-pos)<.5},pausedAt);
-    await wait(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
+    await wait(()=>document.querySelector('#qualityReadout').textContent.includes('MP3'));
     assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
     assert(requests.slice(start).every(q=>q==='lossless'));
     assert.equal(await page.evaluate(()=>window.switches),1,'one rendition for one release, regardless of range requests');

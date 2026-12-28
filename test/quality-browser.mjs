@@ -263,12 +263,12 @@ try{
   assert.match(await badge.innerText(),/无损/);
   await automatic.click();assert.match(await badge.innerText(),/自动/);
   assert.equal(await automatic.getAttribute('aria-pressed'),'true');
-  assert.equal(await panel.locator('#qualityTitle').textContent(),'自动');
-  assert.match(await slider.getAttribute('aria-valuetext'),/标准.*确认/,'automatic is a separate action, never a selectable position');
-  assert.match(await slider.getAttribute('aria-valuetext'),/^自动/);
-  assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'0','auto has no selected manual stop');
-  await slider.press('ArrowRight');
-  assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'1','a keyboard preview reveals the exact stop');
+  assert.equal(await panel.locator('#qualityTitle').textContent(),'自动（无损）');
+  assert.equal(await slider.getAttribute('aria-valuetext'),'自动（无损）');
+  assert.equal(await slider.inputValue(),'100','auto marks the best verified target while waiting for playback');
+  assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'1');
+  await slider.press('ArrowLeft');
+  assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
   assert.equal(await automatic.getAttribute('aria-pressed'),'true','a preview has not changed playback');
   assert.equal(await page.locator('audio').getAttribute('src'),null,'neither the inspection nor selecting a tier starts an idle song');
   await page.keyboard.press('Escape');await badge.click();await panel.locator('[data-do=onlyTier]').waitFor();

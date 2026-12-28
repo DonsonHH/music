@@ -106,6 +106,7 @@ async function recheck(){
     if(owner){
       armExpiry(data.remaining);
       if(controlsChanged){
+        if(menuTrigger?.closest('.stageMeta'))closePlayerMenu(true,true);
         if(modal.querySelector('[data-do^="download:"]')||modal.querySelector('[data-do^="downloadPart:"]'))modal.close();
         render();
       }
@@ -387,7 +388,7 @@ async function search(){
 }
 
 function player(){
-  hideQuality();
+  cancelRepeat();closePlayerMenu(false,true);hideQuality();
   $('player').classList.toggle('idle',!current);
   if(!current){
     $('now').innerHTML=`<span class="idleMusic">${icon('music',22)}</span><small>选择一首歌</small>`;
@@ -423,7 +424,11 @@ function controlButtons(){
     toggle.innerHTML=icon(audio.paused?'play':'pause',21);
   }
   repeat.className='ic'+(loop?' accent mode'+loop:'');
-  repeat.title=repeatLabels[loop];repeat.setAttribute('aria-label',repeat.title);queueState();
+  repeat.setAttribute('aria-label',repeatLabels[loop]);
+  repeat.title=repeatLabels[loop]+' · 长按或按 ↓ 选择模式';
+  repeat.setAttribute('aria-keyshortcuts','ArrowDown ArrowUp Shift+F10');
+  repeat.setAttribute('aria-haspopup','menu');repeat.setAttribute('aria-controls','playerMenu');
+  repeat.setAttribute('aria-expanded',String(menuTrigger===repeat));queueState();
 }
 function paint(el){drawSlider(el)}
 function progress(){
@@ -852,7 +857,7 @@ function syncLyrics(force=false){
 }
 // lyric motion module
 function closePanels(immediate=false){
-  closeChoice(false,immediate);closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);hideQueue(false,immediate);
+  closePlayerMenu(false,immediate);closeChoice(false,immediate);closeSource(false,immediate);hideQuality(false,immediate);hideDialog(immediate);setMenu(false);hideQueue(false,immediate);
 }
 function popup(title,content){
   closePanels(true);delete modal.dataset.panel;modal.setAttribute('aria-labelledby','sheetName');
@@ -860,7 +865,7 @@ function popup(title,content){
   modal.scrollTop=0;setSurface(modal,true);
 }
 function option(action,label,ico){return `<button class="option" data-do="${action}">${icon(ico,19)}${esc(label)}</button>`}
-function more(id){
+function more(id,button,last=false){
   const t=get(id),mine=lists.find(l=>l.id===view);
   if(!t)return;
   const quick=(current?.id!==id?option('enqueue:'+id,'下一首播放','queue'):'')+option('addTo:'+id,'添加到歌单','plus');
@@ -869,6 +874,7 @@ function more(id){
       (isAdmin?option('visibility:'+id,t.public?'转为私人曲目':'加入公开精选',t.public?'lock':'radio'):''):'');
   const remove=(mine?.ids.includes(id)?option('unlist:'+id,'从这张歌单移除','close'):'')+
     (owner&&t.saved&&t.source!=='studio'?option('remove:'+id,'从曲库移除','trash'):'');
+  if(button?.closest('.stageMeta'))return openPlayerMenu(button,'更多操作',[quick,tools,remove],last);
   songSheet(t,'<div class="songChoices"><div class="songQuick">'+quick+'</div>'+
     (tools?'<div class="songOptions">'+tools+'</div>':'')+(remove?'<div class="songRemove">'+remove+'</div>':'')+'</div>');
 }
@@ -1033,7 +1039,7 @@ async function submit(e){
   }finally{markPending(submit,false)}
 }
 
-async function action(code){
+async function action(code,trigger){
   if(code.startsWith('browse:'))return discoveryAction(code);
   const [act,id,extra]=code.split(':');
   switch(act){
@@ -1096,11 +1102,11 @@ async function action(code){
   case 'stage':stage(!isShown($('stage')));break;
   case 'lyricView':toggleLyrics();break;
   case 'collapse':stage(false);break;
-  case 'expand':if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('当前浏览器不支持全屏');break;
+  case 'expand':await toggleFullscreen();break;
   case 'toggle':toggle();break;
   case 'next':step(1);break;
   case 'prev':step(-1);break;
-  case 'loop':case 'queueLoop':loop=(loop+1)%3;controlButtons();if(act==='loop')toast(repeatLabels[loop]);break;
+  case 'loop':case 'queueLoop':selectRepeat((loop+1)%3,act==='loop');break;
   case 'shuffle':case 'queueShuffle':random=!random;controlButtons();if(act==='shuffle')toast(random?'随机播放':'已关闭随机播放');break;
   case 'mute':audio.muted=!audio.muted;if(!audio.volume){audio.volume=.65;audio.muted=false}player();break;
   case 'queue':showQueue();break;
@@ -1117,7 +1123,7 @@ async function action(code){
     else{requestSeek(time);if(audio.paused)startAudio()}
     syncLyrics(true);break}
   case 'like':await like(id);break;
-  case 'more':more(id);break;
+  case 'more':more(id,trigger);break;
   case 'save':await change(id,'save');toast('已加入私人曲库');break;
   case 'visibility':
     if(get(id).public){await change(id,'visibility',false);toast('已转为私人曲目')}
@@ -1162,7 +1168,7 @@ document.addEventListener('click',e=>{
   if(d.view)go(d.view);
   else if(d.play)play(d.play,visible.map(t=>t.id));
   else if(d.jump)play(d.jump);
-  else if(d.do)action(d.do).catch(e=>toast(e.message));
+  else if(d.do)action(d.do,b).catch(e=>toast(e.message));
 });
 document.addEventListener('keydown',e=>{
   if(modal.open||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -1171,6 +1177,7 @@ document.addEventListener('keydown',e=>{
   if(isShown($('qualityMenu'))&&qualityKey(e))return;
   if(e.key==='Escape'){
     if(!$('queue').hidden||document.body.classList.contains('menu'))closePanels();
+    else if(isShown(stageUI)&&(document.fullscreenElement||document.webkitFullscreenElement)){e.preventDefault();toggleFullscreen()}
     else if(isShown($('stage'))&&scrollUntil){e.preventDefault();lyricFollow.follow()}
     else if(isShown($('stage')))stage(false);
     else if(e.target!==$('query')&&discovery.escapeSelection())e.preventDefault();

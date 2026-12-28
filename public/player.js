@@ -3,6 +3,29 @@ const compactStage=matchMedia('(max-width: 759px) and (orientation: portrait), (
 const stageUI=$('stage'),sleeve=$('sleeve'),wash=$('artWash');
 let edgeDrag=null,pull=null;
 const portrait=()=>compactStage.matches;
+function syncFullscreen(){
+  const button=stageUI.querySelector('[data-do=expand]');
+  const active=!!(document.fullscreenElement||document.webkitFullscreenElement);
+  const name=active?'contract':'expand';
+  if(button.dataset.icon!==name){
+    closeHint();button.dataset.icon=name;updateGlassLabel(button,icon(name));
+  }
+  button.title=active?'退出全屏':'进入全屏';
+  button.setAttribute('aria-label',button.title);
+  button.setAttribute('aria-pressed',String(active));
+}
+async function toggleFullscreen(){
+  const root=document.documentElement;
+  const exit=document.exitFullscreen||document.webkitExitFullscreen;
+  const enter=root.requestFullscreen||root.webkitRequestFullscreen;
+  try{
+    if(document.fullscreenElement||document.webkitFullscreenElement)await exit.call(document);
+    else if(enter)await enter.call(root);
+    else toast('当前浏览器不支持全屏');
+  }catch{toast('暂时无法切换全屏')}
+  finally{syncFullscreen()}
+}
+for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,syncFullscreen);
 function updateLyricButton(){
   const button=$('tools').querySelector('[data-do="lyricView"]');
   if(!button)return;
@@ -25,6 +48,25 @@ function toggleLyrics(){
   updateLyricButton();
   progress();syncLyrics(true);
 }
+// Move one composited scene from the bottom edge. A close during entry
+// starts at the currently painted position, and vice versa. No audio swap.
+let stageMotion;
+function finishStageMotion(){stageMotion?.cancel();stageMotion=null}
+function moveStage(opening){
+  const hidden={transform:'translateY('+Math.min(240,innerHeight*.28)+'px) scale(.94)',opacity:0};
+  const visible={transform:'translateY(0) scale(1)',opacity:1};
+  let from=opening?hidden:visible;
+  if(stageMotion){
+    const style=getComputedStyle(stageUI);
+    from={opacity:style.opacity,transform:style.transform};finishStageMotion();
+  }
+  if(!canAnimate()||!stageUI.animate)return;
+  const motion=stageMotion=stageUI.animate([from,opening?visible:hidden],{
+    duration:opening?390:275,easing:opening?'cubic-bezier(.2,.76,.19,1)':'cubic-bezier(.37,.03,.68,.47)',fill:'both'
+  });
+  if(opening)motion.finished.then(()=>{if(motion===stageMotion){finishStageMotion();placePlayerMenu();placeSource()}},()=>{});
+  return motion;
+}
 function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
   if(show&&!current)return;
   if(preserveDialog){hideQuality(false,true);closeSource(false,true)}
@@ -37,10 +79,10 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
     document.body.classList.add('immersive');syncThemeColor();syncTransportFocus();
     stageUI.classList.toggle('alternate',alternate);
     updateLyricButton();setSurface($('notice'),false);
-    stageArt();loadLyrics();
+    syncFullscreen();stageArt();loadLyrics();
     stageUI.querySelector('[data-do="collapse"]').focus({preventScroll:true});
   }else{
-    edgeDrag=null;pull=null;lyricFollow.reset();
+    closePlayerMenu(false,true);edgeDrag=null;pull=null;lyricFollow.reset();
     setSurface(stageUI,false,()=>{
       clearPull();
       sceneMotion?.stop();
@@ -61,7 +103,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       if(!modal.open&&!sourceSheet&&!isShown($('qualityMenu'))&&
           (document.activeElement===document.body||stageUI.contains(document.activeElement)))
         $('now').querySelector('button')?.focus({preventScroll:true});
-      if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+      if(document.fullscreenElement||document.webkitFullscreenElement)toggleFullscreen();
     },immediate);
   }
 }
@@ -110,6 +152,9 @@ function stageArt(){
   }
   sleeve.querySelector('.stageMeta').innerHTML=`<div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.album&&t.album!==t.title?' · '+esc(t.album):''}</small></div>
     ${heart(t.id)}${btn('more:'+t.id,'更多操作','more',24)}`;
+  const more=sleeve.querySelector('.stageMeta [data-do^="more:"]');
+  more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls','playerMenu');
+  more.setAttribute('aria-expanded','false');
   progress();
 }
 function applyColors(colors,dim=0){
@@ -235,7 +280,7 @@ function clearPull(){
 }
 stageTop.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||e.target.closest('button')||!isShown(stageUI))return;
-  pullSpring?.stop();
+  finishStageMotion();pullSpring?.stop();
   pull={y:e.clientY-pullDistance,pointer:e.pointerId,at:e.timeStamp,last:e.clientY,speed:0};
   stageTop.setPointerCapture(e.pointerId);
   stageUI.classList.add('pulling');

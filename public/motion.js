@@ -3,49 +3,38 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const closing=new Map(),surfaceSprings=new WeakMap();
 const canAnimate=()=>prefs.motion>0&&!reduced.matches&&!document.hidden;
 const isShown=el=>!!el&&!(el===modal?!el.open:el.hidden)&&!closing.has(el);
-// Keep player popovers clear of the listening controls. In the two-column
-// layout the cover is the only safe place above the quality button.
+// The short popover grows from the actual button edge. Longer source
+// lists reserve the transport so it stays reachable during a search.
 function placeListeningMenu(el,target){
   const rect=target.getBoundingClientRect(),cx=rect.left+rect.width/2;
   const inset=10,docked=!!target.closest('#player'),inside=!!target.closest('#stage');
-  const dock=$('player').getBoundingClientRect(),info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
-  const staged=info&&isShown($('stage'));
-  const free=staged?Math.floor(innerWidth-info.right-2*inset):0;
-  // A short landscape window can fit a complete picker to the right of
-  // the sleeve. Do not shrink the active controls into the title or grip.
-  const alongside=staged&&!portrait()&&free>=232&&(inside||info.top<274);
-  el.style.maxWidth=alongside?free+'px':'';
-  const maxX=innerWidth-el.offsetWidth-inset;
-  const clampX=x=>Math.max(inset,Math.min(maxX,x));
-  let x=clampX(cx-el.offsetWidth/2),ceiling=inset;
-  let end=docked?dock.top-inset:rect.top-inset,start=rect.bottom+inset;
-  // Every source menu shares the viewport with the transport, including
-  // menus opened on a search result in a short landscape window.
+  const dock=$('player').getBoundingClientRect(),staged=isShown($('stage'));
+  let ceiling=staged?stageUI.querySelector('.stageTop').offsetHeight+5:inset;
   const floor=(dock.height?Math.min(innerHeight,dock.top):innerHeight)-inset;
-  end=Math.min(end,floor);
-  if(staged){
-    const safeTop=$('stage').querySelector('.stageTop').getBoundingClientRect().bottom+5;
-    if(alongside){
-      x=clampX(Math.max(x,info.right+inset));
-      ceiling=safeTop;start=Math.max(start,safeTop);
-    }else if(docked){
-      if(!portrait()){
-        x=clampX(Math.max(x,info.left));ceiling=safeTop;
-        end=Math.min(end,info.top-inset);
-      }else ceiling=info.bottom+inset;
-    }else if(inside&&x<info.right&&x+el.offsetWidth>info.left){
-      start=Math.max(start,info.bottom+inset);
-    }
+  const popover=docked&&(el.id==='qualityMenu'||el.id==='playerMenu');
+  const end=popover?rect.top-8:Math.min(rect.top-8,floor),start=rect.bottom+8;
+  const right=innerWidth-inset;
+  let left=inset;
+  if(staged&&el.id==='sourcePicker'&&docked&&portrait()){
+    const info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
+    if(info&&end-info.bottom>=146)ceiling=info.bottom+8;
   }
-  const above=docked||(!inside&&(end-ceiling>=el.offsetHeight||end-ceiling>floor-start));
-  const room=above?end-ceiling:floor-start;
-  const limit=Math.max(44,Math.min(floor-inset,room));
-  el.style.maxHeight=(el.id==='sourcePicker'?Math.min(limit,innerHeight*.65,490):limit)+'px';
-  el.classList.toggle('shortPicker',limit<245);
-  const y=Math.max(inset,Math.min(floor-el.offsetHeight,above?end-el.offsetHeight:start));
-  el.style.top=y+'px';el.style.left=x+'px';
+  const above=docked||end-ceiling>=el.offsetHeight||end-ceiling>=floor-start;
+  let limit=above?end-ceiling:floor-start;
+  // A short landscape window can fit more items beside the sleeve.
+  if(staged&&inside&&!portrait()&&limit<200&&right-rect.right-8>=190){
+    left=rect.right+8;limit=floor-ceiling;
+  }
+  el.style.maxWidth=(right-left)+'px';
+  const available=Math.max(44,limit);
+  el.style.maxHeight=(el.id==='sourcePicker'?Math.min(available,innerHeight*.65,490):available)+'px';
+  el.classList.toggle('shortPicker',available<245);
+  const width=el.offsetWidth,height=el.offsetHeight;
+  const x=Math.max(left,Math.min(right-width,cx-width/2));
+  const y=Math.max(ceiling,Math.min((popover?end:floor)-height,above?end-height:start));
+  el.style.top=Math.round(y)+'px';el.style.left=Math.round(x)+'px';
   el.dataset.side=above?'above':'below';
-  el.style.transformOrigin=Math.max(16,Math.min(cx-x,el.offsetWidth-16))+'px '+(above?'bottom':'top');
+  el.style.transformOrigin=Math.max(16,Math.min(cx-x,width-16))+'px '+(above?'bottom':'top');
   return rect.top;
 }
 let keyboardSurface=false,keyRelease;
@@ -68,6 +57,7 @@ document.addEventListener('pointerdown',e=>{
 window.addEventListener('blur',()=>{keyboardSurface=false});
 
 function completeExits(){
+  finishStageMotion();
   for(const {finish} of [...closing.values()])finish();
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)completeExits()});
@@ -79,7 +69,7 @@ function surfaceScale(el,open){
   if(!canAnimate()||el.classList.contains('filterTray')||el.classList.contains('dismissing')){
     el.style.removeProperty('scale');surfaceSprings.delete(el);return;
   }
-  const picker=el.matches('.glassOptions,#qualityMenu,#sourcePicker');
+  const picker=el.matches('.glassOptions,#qualityMenu,#playerMenu,#sourcePicker');
   const from=prior?.value??(open ? (picker ? .86 : .955) : 1);
   const spring=springMotion(from,open?1:picker ? .88 : .965,v=>{el.style.scale=String(v)},{
     omega:open?(picker?23:15):24,zeta:open ? .78 : .95,velocity:prior?.velocity||0,
@@ -120,7 +110,9 @@ function setSurface(el,open,onClosed,immediate=false){
       }
     }
     else el.hidden=false;
-    if(enter&&!immediate)surfaceScale(el,true);
+    if(enter&&!immediate){
+      if(el.id==='stage')moveStage(true);else surfaceScale(el,true);
+    }
     return;
   }
   if(pending){if(immediate||!canAnimate())pending.finish();return}
@@ -134,6 +126,7 @@ function setSurface(el,open,onClosed,immediate=false){
   function finish(){
     if(closing.get(el)?.finish!==finish)return;
     surfaceSprings.get(el)?.stop();surfaceSprings.delete(el);el.style.removeProperty('scale');
+    if(el.id==='stage')finishStageMotion();
     if(el===modal){resetSheetDrag();el.close()}else el.hidden=true;
     cancel();el.inert=false;
     onClosed?.();
@@ -142,6 +135,11 @@ function setSurface(el,open,onClosed,immediate=false){
   if(immediate||!canAnimate()||!el.isConnected)return finish();
   el.classList.remove('instant');
   el.dataset.closing='';el.inert=true;
+  if(el.id==='stage'&&!el.classList.contains('dismissing')){
+    const animation=moveStage(false);
+    if(!animation)return finish();
+    animation.finished.then(finish,finish);return;
+  }
   if(window.dmGlass?.closePopup?.(el,finish))return;
   surfaceScale(el,false);
   const exits=el.getAnimations().filter(a=>a.transitionProperty==='opacity');

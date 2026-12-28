@@ -162,10 +162,10 @@ async function scenario(width){
     assert.equal(await page.locator('#sleeve img').getAttribute('src'),dockImage);
     assert.equal(attempted.length,0,'do not probe a failed primary while another provider already supplies the cover');
     await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent==='晚风穿过站台');
-    assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
+    assert.match(await page.locator('#verses').getAttribute('aria-label'),/网易云/);
     const audio=page.locator('audio');
     const src=await audio.getAttribute('src'),played=media.length;
-    await click('#lyricSource');await shot('lyrics');
+    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await shot('lyrics');
     await click('#sourcePicker [data-lyric-source=kugou]');
     await wait(()=>document.querySelector('#verses .active')?.textContent==='星光落入车窗');
     assert.equal(await audio.getAttribute('src'),src);
@@ -179,7 +179,10 @@ async function scenario(width){
     assert(await audio.evaluate(a=>a.paused&&a.playbackRate===1.25&&Math.abs(a.currentTime-27)<.5));
     assert.equal(await audio.getAttribute('src'),src,'changing speed leaves the media source alone');
     await click('#qualityMenu [data-do=speed]');
-    assert(await page.locator('#qualityMenu').evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector('#seek').getBoundingClientRect().top));
+    assert(await page.locator('#qualityMenu').evaluate(el=>{
+      const gap=document.querySelector('.qualityBadge').getBoundingClientRect().top-el.getBoundingClientRect().bottom;
+      return gap>0&&gap<14;
+    }),'the popover stays next to the badge when changing modes');
     await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=netease]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.readyState>=2&&!a.seeking&&Math.abs(a.currentTime-27)<.5&&document.querySelector('.qualityBadge').title.includes('网易云')});
@@ -194,7 +197,7 @@ async function scenario(width){
     await click('#qualityMenu [data-source-mode=audio]');
     await click('#sourcePicker [data-audio-source=kuwo]');
     await wait(()=>{const a=document.querySelector('audio');return a.paused&&!a.error&&!a.seeking&&a.readyState>=2&&a.src.includes('quality=standard')&&Math.abs(a.currentTime-27)<.5&&document.querySelector('.qualityBadge').title.includes('网易云')});
-    assert(media.includes('kuwo'));assert.match(await page.locator('#lyricSource').innerText(),/酷狗/);
+    assert(media.includes('kuwo'));assert.match(await page.locator('#verses').getAttribute('aria-label'),/酷狗/);
     await click('[data-do=collapse]');
     assert.match(await main.innerText(),/网易云/);
     const selectedId=await row.getAttribute('data-track');
@@ -218,10 +221,10 @@ async function scenario(width){
     console.log(engine,width,'paused audio switch, recovery, queue, selected-source save and download identity passed');
     step='playing';
     await click('.mainPlay');await wait(()=>!document.querySelector('audio').paused);
-    await click('#now .open');await click('#lyricSource');
+    await click('#now .open');await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');
     const before=await audio.evaluate(a=>({src:a.src,time:a.currentTime,volume:a.volume}));
     await click('[data-lyric-source=netease]');
-    await wait(()=>document.querySelector('#lyricSource').textContent.includes('网易云'));
+    await wait(()=>document.querySelector('#verses').getAttribute('aria-label').includes('网易云'));
     assert(await audio.evaluate((a,prev)=>a.src===prev.src&&!a.paused&&a.currentTime>=prev.time-.1,before));
     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
     waitingAudio={started:Promise.withResolvers(),gate:Promise.withResolvers()};
@@ -236,13 +239,13 @@ async function scenario(width){
     assert.equal(await page.locator('audio').count(),1);
     assert.equal(await audio.evaluate(a=>a.playbackRate),1.25,'the prewarmed decoder inherits playback speed');
     assert(await audio.evaluate((a,v)=>!a.muted&&a.volume===v,before.volume),'preserve the prior player volume, including zero');
-    assert.match(await page.locator('#lyricSource').innerText(),/网易云/);
+    assert.match(await page.locator('#verses').getAttribute('aria-label'),/网易云/);
     await click('.mainPlay');
     step='late lyric reply';
     let release;
     hold=new Promise(resolve=>{release=resolve});
     const loading=new Promise(resolve=>{started=resolve});
-    await click('#lyricSource');await click('[data-lyric-source=kuwo]');
+    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=kuwo]');
     await Promise.race([loading,new Promise((_,reject)=>setTimeout(()=>reject(Error('no lyric request')),10000).unref())]);
     await click('[data-do=next]');release();hold=null;
     await wait(()=>document.querySelector('audio').currentTime>.1);
@@ -272,7 +275,7 @@ async function scenario(width){
     await click('#sourcePicker [data-lyric-source=netease]');
     assert.equal(await audio.getAttribute('src'),null);
     await upload.locator('.rowPlay').click();await wait(()=>document.querySelector('audio').currentTime>.1);
-    await click('#now .open');await wait(()=>document.querySelector('#lyricSource').innerText.includes('网易云'));
+    await click('#now .open');await wait(()=>document.querySelector('#verses').getAttribute('aria-label').includes('网易云'));
     assert.equal(await audio.evaluate(a=>new URL(a.src).pathname),'/api/audio/l-private');
     await wait(()=>document.querySelector('#sleeve img')?.naturalWidth>0);
     assert(await page.locator('#sleeve img').evaluate(img=>img.src.includes('/api/cover/')||img.src.startsWith('blob:')));

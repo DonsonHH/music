@@ -71,7 +71,7 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 .tabLens{display:block;position:absolute;top:0;left:0;z-index:-1;pointer-events:none;
   border-radius:13px;background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow)}
 #browsePicker{background:var(--glaze),var(--modal);box-shadow:var(--glassLip),var(--depth)}
-:is(#sourcePicker,#queue,#modal,#notice,#qualityMenu,.glassOptions,.discovery .browseBatch.selecting){
+:is(#sourcePicker,#playerMenu,#queue,#modal,#notice,#qualityMenu,.glassOptions,.discovery .browseBatch.selecting){
   background:var(--sheet-wash),var(--glaze),var(--float);
   box-shadow:var(--glassLip),var(--depth);border-color:transparent
 }
@@ -85,8 +85,8 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 }
 #qualityMenu .levelTrack{box-shadow:var(--wellEdge);background:linear-gradient(120deg,#76779656,#b6b4d344)}
 .levelTrack .levelFill{background:linear-gradient(115deg,#7f60cd,#ab8eef,#c6b8ff)}
-#qualityMenu .sourceActions{border:0;margin-top:8px;gap:8px}
-#qualityMenu .sourceActions button{height:40px;border-radius:var(--r-pill)}
+#qualityMenu .sourceActions{border:0;margin:8px 0 0;gap:8px;padding:0}
+#qualityMenu .sourceActions button{min-width:0;height:40px;border-radius:var(--r-pill)}
 #qualityMenu .qualityHead small{opacity:1;color:var(--muted)}
 #notice{font-size:14px;line-height:1.4}
 /* Quiet, unified sheets for forms, remote and local records. */
@@ -196,7 +196,7 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 }
 .fallbackRecord svg{position:relative;width:35%;height:auto;aspect-ratio:1;filter:drop-shadow(0 2px 3px #11062635)}
 /* A quiet halo on the player keeps the artwork and the sung line dominant. */
-.immersive #controls,.immersive #tools .qualityBadge,.stageTop>.ic,.stageActions .ic,.stageActions #lyricSource,.immersive .stageMeta .ic{
+.immersive #controls,.immersive #tools .qualityBadge,.stageTop>.ic,.stageActions .ic,.immersive .stageMeta .ic{
   background:radial-gradient(ellipse at 17% -50%,#fff3,transparent 75%),linear-gradient(140deg,#fff1,#ffffff09),#0f0d251b;
   color:#fff;border-color:transparent;box-shadow:inset 0 1px 0 #fff5,inset 0 0 0 1px #ffffff26,0 3px 12px #0d08221a
 }
@@ -246,14 +246,14 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 body.still :is(.browseBackdrop img,#artWash,.aurora i){filter:none;visibility:hidden}
 body.still .browseBackdrop{background:linear-gradient(125deg,#473869,#444776 52%,#80455c)}
 body.still :is(.jacket,.fallbackRecord svg){filter:none}
-body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePicker,header,#player,#rail){-webkit-backdrop-filter:none;backdrop-filter:none}
+body.still :is(#modal,.glassOptions,#sourcePicker,#playerMenu,#queue,#qualityMenu,#browsePicker,header,#player,#rail){-webkit-backdrop-filter:none;backdrop-filter:none}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   #stage #artWash,.browseBackdrop img,.aurora i{filter:none;visibility:hidden}
-  #rail,header,body:not(.immersive) #player,#queue,#modal,#sourcePicker,#qualityMenu,#browsePicker,.glassOptions,#notice,.discovery .browseBatch.selecting{
+  #rail,header,body:not(.immersive) #player,#queue,#modal,#sourcePicker,#playerMenu,#qualityMenu,#browsePicker,.glassOptions,#notice,.discovery .browseBatch.selecting{
     background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none
   }
   .browseGrid .card,.collectionTop,.remoteAlbum,.prefBox,.sourceChip,.browseActions,.subactions .pill,.prefTabs,.browseTabs{background:var(--surface)}
-  .stageActions #lyricSource,.immersive #tools .qualityBadge,.immersive #controls,.stageTop .ic{background:#252336;color:white}
+  .immersive #tools .qualityBadge,.immersive #controls,.stageTop .ic,body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu){background:#252336;color:white}
 }
 @media(forced-colors:active){
   button,[role=option],.browseArt,.collectionTop,.remoteAlbum,.browseGrid .card,.prefBox{border:1px solid ButtonText}
@@ -285,12 +285,10 @@ body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePic
 #qualityMenu [data-stream-info] .platformBadge{margin-right:5px;vertical-align:-4px}
 #qualityMenu [data-stream-info] .platformMark{width:16px;height:16px}
 #qualityMenu [data-stream-info]{font-variant-numeric:tabular-nums}
-.sourceChip .platformMark,#lyricSource .platformMark,.browseCaption .platformMark,.eyebrow .platformMark{
+.sourceChip .platformMark,.browseCaption .platformMark,.eyebrow .platformMark{
   display:block;position:static;width:18px;height:18px;transform:none;margin:0
 }
-#lyricSource .platformBadge,.sourceChip .platformBadge{overflow:visible}
-#lyricSource{gap:8px;min-width:86px;padding-inline:12px}
-#lyricSource>.platformBadge{margin:0}
+.sourceChip .platformBadge{overflow:visible}
 .currentSource .platformBadge{margin-left:7px;vertical-align:-3px}
 .songCap small .platformBadge,.listPick small .platformBadge{vertical-align:-3px;margin-right:5px}
 .songCap .platformMark,.listPick .platformMark{width:16px;height:16px}
@@ -327,7 +325,7 @@ body.still :is(#modal,.glassOptions,#sourcePicker,#queue,#qualityMenu,#browsePic
 #content .heroActs .glyphAction svg{width:22px;height:22px}
 body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#fff,#e8e4fa);color:#1b1934}
 .browseBatch:not(.selecting) .browseActions{align-items:center;gap:3px}
-.browseActions[role=toolbar],.sourceChip,#lyricSource,.glyphAction{
+.browseActions[role=toolbar],.sourceChip,.glyphAction{
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation
 }
 .browseBatch:not(.selecting) .browseActions button:not(.primary){color:var(--muted)}
@@ -384,7 +382,7 @@ body:not(.colorMarks) .markFill,.colorMarks .markLine{display:none}
 #sourcePicker.shortPicker .pickerHead{min-height:34px}
 #sourcePicker.shortPicker .sourceOption{min-height:44px}
 #sourcePicker.shortPicker .matchNote{padding-top:6px}
-#qualityMenu.shortPicker{padding:6px 10px;scrollbar-width:thin;overscroll-behavior:contain}
+#qualityMenu.shortPicker{padding:6px 10px;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain}
 #qualityMenu.shortPicker .qualityHead{margin:0}
 #qualityMenu.shortPicker .levelRail{height:42px;margin-top:1px}
 #qualityMenu.shortPicker .levelTrack{inset-block:9px}

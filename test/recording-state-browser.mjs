@@ -148,16 +148,16 @@ const scenarios={
      await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease'));
      const auto=page.locator('#sourcePicker [data-choice=auto]');
      const ensureSource=async()=>{
-       assert.match(await page.locator('#lyricSource').getAttribute('title'),/网易云/);
-       await click('#lyricSource');await auto.waitFor();
+       assert.match(await page.locator('#verses').getAttribute('aria-label'),/网易云/);
+       await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await auto.waitFor();
        assert.match(await auto.innerText(),/网易云/,'the auto entry should agree with the sung text and the active stream');
      };
      const original=await audio.getAttribute('src');
      await ensureSource();
      await click('#sourcePicker [data-lyric-source=qq]');
      await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('qq'));
-     assert.match(await page.locator('#lyricSource').getAttribute('title'),/QQ/);
-     await click('#lyricSource');await auto.click();
+     assert.match(await page.locator('#verses').getAttribute('aria-label'),/QQ/);
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await auto.click();
      await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease'));
      await ensureSource();assert.equal(await audio.getAttribute('src'),original);
      await page.keyboard.press('Escape');await click('[data-do=collapse]');
@@ -237,7 +237,7 @@ const scenarios={
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('soda'));
    gate={started:Promise.withResolvers(),hold:Promise.withResolvers()};
    try{
-     await click('#lyricSource');await click('[data-lyric-source=netease]');
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=netease]');
      await Promise.race([gate.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing delayed request')),7000).unref())]);
      await click('[data-do=collapse]');
    }finally{gate.hold.resolve();gate=null}
@@ -358,11 +358,11 @@ const scenarios={
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('soda'));
    gate={started:Promise.withResolvers(),hold:Promise.withResolvers()};
    try{
-     await click('#lyricSource');await click('[data-lyric-source=netease]');
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=netease]');
      await Promise.race([gate.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing delayed request')),7000).unref())]);
-     await click('#lyricSource');await click('[data-lyric-source=qq]');
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=qq]');
      await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('暂无歌词'));
-     await click('#lyricSource');
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');
      assert.equal(await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-lyric-source'),'auto','a cancelled request must not become the selected lyric');
    }finally{gate.hold.resolve();gate=null}
  },
@@ -421,7 +421,7 @@ const scenarios={
  async automatic({page,search,pick,click}){
    await search('歌词');await pick('soda');await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
    await click('#now .open');await page.waitForSelector('#verses .active');
-   await click('#lyricSource');await click('[data-lyric-source=netease]');
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=netease]');
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('netease'));
    const switchTo=async src=>{
      await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
@@ -432,7 +432,7 @@ const scenarios={
        return new URL(a.src).pathname==='/api/audio/'+id&&a.readyState>=2&&!a.seeking;
      },id);
    };
-   await switchTo('qq');await click('#lyricSource');await click('[data-lyric-source=auto]');
+   await switchTo('qq');await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=auto]');
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('qq'));
    await switchTo('soda');await page.waitForSelector('#verses .active');
    assert.match(await page.locator('#verses .active').textContent(),/soda/,'automatic lyrics must not resurrect a previous manual selection');

@@ -1,5 +1,5 @@
 /* The transparent native range retains focus and accessibility semantics. */
-#qualityMenu{--title:var(--accent);position:fixed;z-index:20;width:min(344px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;color:var(--font);border:1px solid var(--glint);border-radius:var(--r-lg);padding:11px 15px 8px}
+#qualityMenu{--title:var(--accent);position:fixed;z-index:20;width:min(344px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain;color:var(--font);border:1px solid var(--glint);border-radius:var(--r-lg);padding:11px 15px 8px}
 .qualityHead,.levelStops{display:flex;align-items:center;justify-content:space-between}
 .qualityHead{text-align:center;gap:8px;margin:0 -3px}
 .qualityHead>div{min-width:0}
@@ -36,10 +36,9 @@
 .levelLane.unselected .levelThumb{opacity:0}
 .levelLane.unselected .levelStops i{opacity:.85}
 @media(forced-colors:active){.levelTrack,.levelThumb{border:1px solid CanvasText}.levelFill{background:Highlight;forced-color-adjust:none}.automaticTier[aria-pressed=true]{outline:1px solid Highlight}}
-.qualityBadge{white-space:nowrap;line-height:1.2;display:inline-flex;flex-direction:column;gap:2px;align-items:center;min-width:64px;min-height:38px;padding:4px 9px;border-radius:var(--r-md);font-size:12px;color:var(--font);background:var(--hover);font-variant-numeric:tabular-nums}
-.qualityBadge b{display:inline-flex;align-items:center;gap:4px}.qualityBadge small{font-size:10px}
+.qualityBadge{white-space:nowrap;line-height:1.2;display:inline-flex;gap:6px;align-items:center;min-width:64px;min-height:38px;padding:4px 9px;border-radius:var(--r-md);font-size:12px;color:var(--font);background:var(--hover);font-variant-numeric:tabular-nums}
+.qualityBadge .platformMark{width:17px;height:17px}.qualityBadge b{font-weight:600}
 .qualityBadge[aria-expanded=true],.qualityBadge:hover{color:var(--accent);background:var(--active)}
-.qualityBadge.lower small{color:#ffc68f}.light:not(.immersive) .qualityBadge.lower small{color:#9e4c12}
 .prefLevel{justify-content:flex-start;min-width:148px;gap:10px;padding:9px 13px;background:var(--surface);border-radius:var(--r-sm);color:var(--font);font-size:14px}
 .prefLevel svg{color:var(--accent)}
 .prefLevel svg:last-child{margin-left:auto;color:var(--muted)}
@@ -74,7 +73,6 @@ main{padding-bottom:calc(var(--bar) + 24px)}
 #player #seek{height:24px;margin:0;touch-action:none}
 .timeline{gap:11px;font-variant-numeric:tabular-nums}
 .timeline time{min-width:30px;font-size:11px;text-align:center;color:var(--muted)}
-#seek{--track:linear-gradient(to right,var(--accent) var(--pct),#908da64d var(--pct)) center/100% 4px no-repeat}
 #seek::-moz-range-thumb,#volume::-moz-range-thumb{height:10px;width:10px;border-radius:var(--r-pill);background:var(--accent);border:0}
 #queue{right:var(--dockInset);bottom:calc(var(--bar) + 3px);max-height:min(62dvh,calc(100dvh - var(--bar) - 20px));overscroll-behavior:contain}
 #queue .heading{position:sticky;top:-10px;padding:10px 6px 8px;margin:0 0 5px;background:var(--queue-head);border-radius:var(--r-sm);z-index:1}
@@ -100,14 +98,12 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   body:not(.immersive) #controls :is([data-do=shuffle],[data-do=loop]),body:not(.immersive) #tools [data-do=lyricView]{display:none}
   body:not(.immersive) .timeline{position:absolute;bottom:-5px;left:42px;right:42px}
   body:not(.immersive) .timeline time{display:none}
-  body:not(.immersive) #player #seek{height:24px;--track:linear-gradient(to right,var(--accent) var(--pct),#9893ac42 var(--pct)) center/100% 3px no-repeat}
   #controls,#tools{gap:1px}
   #controls .ic,#tools .ic{width:36px;height:42px}
   #controls .mainPlay svg{width:24px;height:24px}
   #controls :is([data-do=prev],[data-do=next]) svg{width:21px;height:21px}
   #tools .qualityBadge{min-width:48px;height:36px;font-size:11px;padding-inline:4px;border-radius:var(--r-sm)}
-  #tools .qualityBadge small{font-size:9px}
-  body:not(.immersive) .qualityBadge b svg{display:none}
+  body:not(.immersive) .qualityBadge .platformMark{width:15px;height:15px}
 }
 @media(max-width:379px){
   :root{--dockInset:8px}
@@ -116,7 +112,6 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   #now .open{gap:7px}#now .mini img{width:36px;height:36px;border-radius:var(--r-sm)}
   #now .open strong{font-size:13px}#now .open small{font-size:11px}
   #tools .qualityBadge{min-width:43px;padding-inline:3px;font-size:10px}
-  #tools .qualityBadge small{font-size:8px}
 }
 @media(hover:hover){
   #player .ic:not(:disabled):hover,.stageTop button:hover,.stageMeta .ic:hover{background:var(--hover);color:var(--font)}
@@ -130,7 +125,9 @@ body.immersive{--stageTop:clamp(62px,9dvh,96px);--stageBottom:clamp(124px,17dvh,
 #stage.pulling{transition:none}
 .aurora,.aurora i,.aurora:after,#artWash{position:absolute;inset:0;pointer-events:none}
 .aurora{z-index:-1;overflow:hidden;background:linear-gradient(142deg,var(--c0),var(--c1) 50%,var(--c2))}
-#artWash{inset:-12%;width:124%;height:124%;filter:blur(clamp(44px,8.5vmax,112px)) saturate(1.26);opacity:.82}
+/* Blur the small colour sample before scaling it up to the scene. */
+#artWash{inset:-12% auto auto -12%;width:31%;height:31%;transform-origin:0 0;transform:scale(4);
+  filter:blur(clamp(11px,2.125vmax,28px)) saturate(1.26);opacity:.82}
 .aurora i{width:90%;height:120%;background:radial-gradient(ellipse closest-side,var(--c0),transparent);left:-37%;top:-53%;opacity:calc(.9 * var(--glow));animation:float 23s ease-in-out alternate infinite}
 .aurora i:nth-of-type(2){top:-30%;left:24%;background:radial-gradient(ellipse closest-side,var(--c1),transparent);animation-duration:28s;animation-delay:-14s}
 .aurora i:nth-of-type(3){top:0;left:8%;background:radial-gradient(ellipse closest-side,var(--c2),transparent);animation-duration:21s;animation-delay:-9s}
@@ -173,7 +170,7 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 #verses button:focus-visible{outline-offset:-2px}
 #verses p{white-space:pre-wrap;unicode-bidi:plaintext;opacity:.9;font-size:max(15px,calc(var(--cue-size) * .85));line-height:1.65;overflow-wrap:anywhere}
 #verses:has(>p),#verses:empty{padding-block:20px;display:grid;align-items:center}
-.immersive #player{--font:#fff;--muted:#ffffffbc;--accent:#fff;--hover:#ffffff1f;--active:#ffffff30;--track:#fff;
+.immersive #player{--font:#fff;--muted:#ffffffbc;--accent:#fff;--hover:#ffffff1f;--active:#ffffff30;
   background:none;color:#fff;box-shadow:none;border:none;-webkit-backdrop-filter:none;backdrop-filter:none;left:0;right:0;bottom:0;
   grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-rows:36px 1fr;gap:0;
   height:var(--stageBottom);width:var(--stageWidth);padding:4px 0 max(20px,env(safe-area-inset-bottom))}
@@ -181,7 +178,7 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .immersive .transport,.immersive #tools{display:contents}
 .immersive .timeline{grid-row:1;grid-column:1/-1;gap:16px}
 .immersive .timeline time{color:#fffd;font-size:13px}
-.immersive #player #seek{height:30px;--track:linear-gradient(to right,#fff var(--pct),#ffffff47 var(--pct)) center/100% 6px no-repeat}
+.immersive #player #seek{height:30px}
 .immersive #controls{grid-row:2;grid-column:2;background:#ffffff1c;box-shadow:inset 0 1px 0 #ffffff35,inset 0 0 0 1px #ffffff16,0 6px 20px #0001;
  border-radius:var(--r-pill);gap:clamp(6px,1.5vw,30px);padding:6px 17px}
 .immersive #controls .ic{color:#ffffffbc;width:44px;height:44px}
@@ -192,11 +189,9 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .immersive #tools>*{grid-row:2;grid-column:3;justify-self:end}
 .immersive #tools .qualityBadge{grid-column:1;justify-self:start;flex-direction:row;gap:9px;border-radius:var(--r-pill);padding-inline:16px;color:#fff;min-height:40px;background:#ffffff1a}
 .immersive .qualityBadge b{gap:6px;font-size:13px}
-.immersive #tools .qualityBadge small{color:#fffd;font-size:12px}
 .immersive .volumeBox{margin-right:108px}
 .immersive #tools [data-do=lyricView]{margin-right:50px}
 .immersive #tools .ic{color:#fff;width:42px;height:42px}
-.immersive #volume{--track:linear-gradient(to right,#fff var(--pct),#fff4 var(--pct)) center/100% 5px no-repeat}
 .immersive #queue{bottom:calc(var(--stageBottom) + 6px);max-height:calc(100dvh - var(--stageBottom) - 24px)}
 .immersive #notice{bottom:calc(var(--stageBottom) + 18px)}
 @media(min-width:760px),(min-width:520px) and (orientation:landscape){
@@ -235,11 +230,11 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
   #stage.alternate #verses button{text-align:start;margin:0;transform-origin:left;padding-block:12px;font-weight:700}
   .immersive #player{padding:0 0 calc(env(safe-area-inset-bottom) + 14px);grid-template-rows:55px 1fr 38px;grid-template-columns:repeat(5,minmax(0,1fr))}
   .immersive .timeline{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:0 10px;align-self:start;grid-template-rows:24px 30px}
-  .immersive #player #seek{grid-column:1/-1;grid-row:1;height:24px;--track:linear-gradient(to right,#fff var(--pct),#ffffff4a var(--pct)) center/100% 5px no-repeat}
+  .immersive #player #seek{grid-column:1/-1;grid-row:1;height:24px}
   .immersive .timeline time{text-align:left;font-size:11px}
   .immersive .timeline #duration{text-align:right}
   .immersive #tools .qualityBadge{position:absolute;grid-area:auto;justify-self:auto;top:24px;left:50%;transform:translateX(-50%);min-height:30px;height:30px;border-radius:var(--r-lg);padding:0 10px;gap:6px;max-width:69vw}
-  .immersive .qualityBadge b,.immersive #tools .qualityBadge small{font-size:11px}
+  .immersive .qualityBadge b{font-size:11px}
   .immersive #controls{display:contents}
   .immersive #controls .ic{width:43px;height:43px;grid-row:2;grid-column:3;justify-self:center;color:white}
   .immersive #controls .mainPlay{height:56px;width:56px}
@@ -270,7 +265,6 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
   .immersive #controls .ic{width:38px;height:38px}
   .immersive #controls .mainPlay svg{width:27px;height:27px}
   .immersive #tools .qualityBadge{padding-inline:9px;flex-direction:column;gap:0}
-  .immersive #tools .qualityBadge b{font-size:11px}.immersive #tools .qualityBadge small{font-size:10px}
   .immersive #player #seek{height:18px}
   .immersive #tools [data-do=lyricView]{margin-right:42px}
   .immersive .volumeBox{display:none}
@@ -289,7 +283,6 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .open,.bigCover{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
 #player .ic,#player .qualityBadge,.stageMeta button{touch-action:manipulation}
 #player #seek,#player #volume{border-radius:var(--r-pill)}
-#player #seek::-webkit-slider-runnable-track,#player #volume::-webkit-slider-runnable-track{border-radius:var(--r-sm)}
 #player .ic:focus-visible,#stage button:focus-visible,.edgeSeek:focus-visible{outline:2px solid currentColor}
 #player.idle #seek{pointer-events:none}
 #now .open .dockLine{color:var(--accent)}
@@ -326,3 +319,18 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
   #stage #verses button.active{text-decoration:underline;text-underline-offset:6px}
   #lyricFollow{background:var(--side);color:var(--font)}
 }
+
+/* Compact action groups share the menu surface. The trigger, including
+   the ellipsis on the sleeve, stays in its original focus order. */
+#playerMenu{position:fixed;z-index:23;width:min(224px,calc(100vw - 20px));overflow:hidden auto;
+  overscroll-behavior:contain;scrollbar-width:thin;border-radius:22px;padding:6px;color:var(--font);
+  background:var(--glaze),var(--modal);box-shadow:var(--glassLip),var(--depth)}
+#playerMenu .option{height:40px;gap:10px;padding:0 12px;border-radius:16px;white-space:nowrap;outline-offset:-2px}
+#playerMenu .option:focus-visible,#playerMenu .option:hover{background:var(--hover);color:var(--font)}
+#playerMenu hr{height:1px;background:currentColor;opacity:.16;border:0;margin:5px 10px}
+#playerMenu [data-do^="remove:"],#playerMenu [data-do^="unlist:"]{color:#ffadb8}
+.light:not(.immersive) #playerMenu :is([data-do^="remove:"],[data-do^="unlist:"]){color:#a51938}
+@media(pointer:coarse){#playerMenu .option{height:44px}}
+#controls [data-do=loop]{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#playerMenu [role=menuitemradio] svg{margin-left:auto}
+#playerMenu [aria-checked=true]{font-weight:600;color:var(--accent)}

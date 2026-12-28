@@ -48,7 +48,6 @@ body.light{--well:linear-gradient(165deg,#53446f08,#fff8),#ffffff5e;--wellShadow
 dialog .pill.primary,.browseActions .pill.primary,.subactions .pill.primary{background:var(--tint);color:var(--tintInk)}
 :is(#queue,#qualityMenu,#sourcePicker,#modal){box-shadow:var(--edgeLight),var(--depth)}
 #player:not(.idle) .qualityBadge{box-shadow:var(--tile-rim)}
-#tools .qualityBadge small{font-variant-numeric:tabular-nums}
 #search #clearSearch{transition:transform .22s var(--spring),opacity .16s var(--enter)}
 #search:not(.hasQuery) #clearSearch{pointer-events:none;opacity:0;transform:translateX(6px) scale(.74)}
 @starting-style{#search #clearSearch{transform:translateX(5px) scale(.72);opacity:0}}
@@ -116,8 +115,22 @@ body.lightQuality #qualityMenu,body.lightQuality:not(.immersive) #player{
 .immersive .timeline .rangeOrb,.liquidRange:focus-within .rangeOrb,.liquidRange:active .rangeOrb{opacity:1}
 @media(hover:hover) and (pointer:fine){.liquidRange:hover .rangeOrb{opacity:1}}
 .immersive .timeline .rangeOrb{width:14px;height:14px;left:-7px}
-.immersive #player .liquidRange #seek{--track:linear-gradient(to right,#fff var(--pct),#ffffff47 var(--pct)) center/100% 6px no-repeat}
-@media(max-width:759px){body:not(.immersive) #player .liquidRange #seek{--track:linear-gradient(to right,var(--accent) var(--pct),#9893ac42 var(--pct)) center/100% 4px no-repeat}}
+/* Paint the two short, fully rounded rails independently of the tall
+   native drag target. The moving orb and its hit testing stay unchanged. */
+#player .liquidRange{--rail-size:4px;--rail-color:#9795a747;--rail-fill:var(--accent)}
+#player .volumeBox .liquidRange{--rail-fill:var(--font)}
+.immersive #player .liquidRange{--rail-size:6px;--rail-color:#ffffff47;--rail-fill:white}
+.immersive #player .volumeBox .liquidRange{--rail-size:5px}
+#player .liquidRange input{background:none}
+#player .liquidRange::before,#player .liquidRange::after{
+  content:"";position:absolute;left:0;top:50%;translate:0 -50%;height:var(--rail-size);border-radius:999px;
+  pointer-events:none;width:100%;background:var(--rail-color);z-index:-1
+}
+#player .liquidRange::after{width:var(--pct,0%);background:var(--rail-fill)}
+@media(forced-colors:active){
+  #player .liquidRange::before,#player .liquidRange::after{forced-color-adjust:none;background:GrayText}
+  #player .liquidRange::after{background:Highlight}
+}
 @media(max-width:759px) and (orientation:portrait),(max-width:519px){
   .immersive .timeline .liquidRange{grid-column:1/-1;grid-row:1}
 }

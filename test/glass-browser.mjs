@@ -426,27 +426,26 @@ async function review(width,height,storageState,extra=false){
       await page.waitForTimeout(470);await click('.qualityBadge');await page.waitForSelector('#qualityMenu');
       await page.locator('#qualityLevel').waitFor();await shot('quality');
       if(!shotsOnly){
-        await page.locator('#lyricSource .platformMark').first().waitFor({state:'visible'});
+        assert.equal(await page.locator('#stage [data-source-mode=lyrics]').count(),0);
         assert(await page.locator('#qualityMenu [data-stream-info] .platformMark').count(),'the quality panel should identify the platform next to the actual stream');
-        assert(await page.locator('#lyricSource .platformMark').count());
-        assert.match(await page.locator('#lyricSource').getAttribute('aria-label'),/歌词源/);
+        assert(await page.locator('.qualityBadge .platformMark').count());
+        assert.match(await page.locator('#qualityMenu [data-source-mode=lyrics]').getAttribute('aria-label'),/歌词源/);
       }
       if(!shotsOnly){
         const layout=await page.evaluate(()=>{
           const rect=s=>document.querySelector(s).getBoundingClientRect();
-          const menu=rect('#qualityMenu'),info=rect('.stageMeta'),rail=rect('.timeline'),button=rect('.qualityBadge');
+          const menu=rect('#qualityMenu'),button=rect('.qualityBadge');
           const covers=box=>box.top<menu.bottom-1&&box.bottom>menu.top+1&&box.left<menu.right-1&&box.right>menu.left+1;
-          return {edge:Math.min(menu.left,menu.top,innerWidth-menu.right,innerHeight-menu.bottom),title:covers(info),seek:covers(rail),button:covers(button)};
+          return {edge:Math.min(menu.left,menu.top,innerWidth-menu.right,innerHeight-menu.bottom),gap:button.top-menu.bottom,button:covers(button)};
         });
-        assert(layout.edge>=5&&!layout.title&&!layout.seek&&!layout.button,'quality panel should avoid the title, timeline and trigger '+JSON.stringify(layout));
+        assert(layout.edge>=5&&layout.gap>=2&&layout.gap<16&&!layout.button,'popover should open next to the quality button '+JSON.stringify(layout));
       }
-      await page.keyboard.press('Escape');await page.locator('#qualityMenu').waitFor({state:'hidden'});
-      await click('#lyricSource');await page.waitForSelector('#sourcePicker .sourceOption');
+      await click('#qualityMenu [data-source-mode=lyrics]');await page.waitForSelector('#sourcePicker .sourceOption');
       await page.waitForTimeout(460);await shot('lyric-source');
       if(!shotsOnly){
         const covered=await page.evaluate(()=>{
           const b=document.querySelector('#sourcePicker').getBoundingClientRect();
-          return ['.stageMeta','.timeline','#grabber','#lyricSource','.qualityBadge'].filter(selector=>{
+          return ['.stageMeta button','.timeline','#grabber','.qualityBadge'].filter(selector=>{
             const c=document.querySelector(selector).getBoundingClientRect();
             return c.width>0&&c.left<b.right&&c.right>b.left&&c.top<b.bottom&&c.bottom>b.top;
           });

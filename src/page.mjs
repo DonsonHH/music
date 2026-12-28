@@ -82,7 +82,7 @@ export function clientSource(root,urls){
     .replace('// settings module',()=>read('settings.js'))
     .replace('// organize module',()=>read('organize.js'))
     .replace('// lyric motion module',()=>read('lyric-motion.js'))
-    .replace('// stage module',()=>read('player.js'))
+    .replace('// stage module',()=>read('player.js')+'\n'+read('player-menu.js'))
     .replace('// interface module',()=>read('interface.js')+'\nconst glassAsset='+JSON.stringify(material)+';\n'+read('glass.js'))
     .replace('// personal module',()=>read('personal.js'))
     .replace('// cover module',()=>read('covers.js'))

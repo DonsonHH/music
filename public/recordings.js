@@ -68,17 +68,18 @@ function shownLyricProvider(){
   return lyricProvider||(actual?.id===current.id&&!selected&&playingDetails?.source)||actual?.source;
 }
 function paintLyricSource(){
-  const trigger=$('lyricSource');
-  trigger.hidden=!canChoose(current);
-  if(trigger.hidden){trigger.replaceChildren();return}
   const source=shownLyricProvider(),label=sources[source]||'自动';
-  if(sourceSheet?.mode==='lyrics'&&sourceSheet.id===current.id){
+  $('verses').setAttribute('aria-label',source?'歌词 · '+label:'歌词');
+  if(sourceSheet?.mode==='lyrics'&&sourceSheet.id===current?.id){
     const note=sourcePicker.querySelector('[data-choice=auto] small');
     if(note)note.textContent=autoLyricLabel(current.id);
   }
-  updateGlassLabel(trigger,icon('lyrics',16)+platformBadge(source,label)+icon('down',14));
-  trigger.title='切换歌词源，当前'+label;
+  const trigger=$('qualityMenu').querySelector('[data-source-mode=lyrics]');
+  if(!trigger||trigger.dataset.song!==current?.id)return;
+  const action=current.source==='local'?'在线匹配歌词':'切换歌词源';
+  trigger.title=action+'，当前'+label;
   trigger.setAttribute('aria-label',trigger.title);
+  updateGlassLabel(trigger,(providerMark(source)||icon('lyrics',17))+action);
 }
 function closeSource(focus=false,immediate=false){
   const state=sourceSheet;
@@ -167,12 +168,16 @@ async function matchSources(state,retry=false){
     }
   }
 }
-function showSources(button){
+function showSources(button,origin){
   const id=button.dataset.song||current?.id,mode=button.dataset.sourceMode;
   if(!canChoose(get(id)))return;
   if(sourceSheet?.anchor===button)return closeSource(true);
-  const anchor=button.closest('#qualityMenu')?qualityAnchor:button.closest('dialog')?
-    (isShown(stageUI)?$('lyricSource'):document.querySelector('main [data-do="more:'+CSS.escape(id)+'"]')||document.querySelector('.qualityBadge')):button;
+  let anchor=origin||button;
+  if(button.closest('#qualityMenu'))anchor=qualityAnchor;
+  else if(button.closest('dialog')){
+    const row=document.querySelector('main [data-do="more:'+CSS.escape(id)+'"]');
+    anchor=!isShown(stageUI)&&row||document.querySelector('.qualityBadge');
+  }
   closePanels(true);
   sourceSheet={id,mode,anchor,fromRow:button.classList.contains('sourceChip')};
   setSurface(sourcePicker,true);anchor?.setAttribute('aria-expanded','true');

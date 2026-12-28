@@ -18,7 +18,7 @@ body.light [data-glass-target]{--glass-tint:#faf8ff}
 body.immersive [data-glass-target]{--glass-tint:#262234}
 /* A transparent white wash is not a white page. GlassLayer reads the first
    painted ancestor to pick dark/light optics, so leave that to the panel. */
-body :is(#account,#arrows,#search,#controls,.glassChoice,.prefLevel,.browseFilter,.qualityBadge,.sourceChip,.browseActions,.prefTabs,.browseTabs)[data-glass-target]{background-color:transparent}
+body :is(#account,#arrows,#search,.glassChoice,.prefLevel,.browseFilter,.sourceChip,.browseActions,.prefTabs,.browseTabs)[data-glass-target]{background-color:transparent}
 /* A positioned popover trigger (e.g. return to the current line) must not
    change its containing block as a result of getting an optical skin. */
 :where([data-glass-target]){position:relative}
@@ -31,13 +31,18 @@ dm-skin[data-glass-host]{
 .heroActs [data-glass=tinted]>dm-skin{background-color:#f7f4ff}
 [data-glass=hybrid]>dm-skin,[data-glass=frosted]>dm-skin{background:transparent}
 body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
-body [data-glass-mounted]{box-shadow:none!important;background:transparent!important;border-color:transparent!important}
+body [data-glass-mounted]:where(:not(#player *,#stage *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
 /* Keep white and secondary labels readable during the brightest press.
    Only the optical backing is blended, never the control or its content. */
-body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]){
+body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *)){
   background:color-mix(in srgb,var(--glass-tint) 78%,transparent)!important
 }
 body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted])>dm-skin[data-glass-ready]{opacity:.62}
+/* A hover must not replace the transport's clear backing with an opaque
+   dark tile. Keep its normal surface and blend only the optical highlights. */
+body :is(#player,#stage) [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:.24;mix-blend-mode:screen}
+body :is(#player,#stage) [data-glass-mounted]:not(:hover,:focus-visible,:active)>dm-skin[data-glass-ready]{opacity:0}
+body.immersive #player #tools .ic:hover,body.immersive #player #tools .qualityBadge:hover{background-color:#ffffff26;color:white}
 body #search[data-glass-mounted]:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 body.still dm-skin{display:none}
 /* Portal frames are only present while the kit owns a menu transition.
@@ -48,12 +53,12 @@ dm-bridge{position:absolute;inset:0;display:block;isolation:isolate;pointer-even
 dm-bridge[data-glass-ready]{background:transparent}
 button:has(>dm-bridge){position:relative;isolation:isolate}
 button:has(>dm-bridge)>dm-skin,button.glassChoice:has(>dm-bridge)::after{display:none}
-body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#sourcePicker){
+body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker){
   position:relative;inset:auto!important;z-index:auto;transform:none;scale:none;
   transition:none;pointer-events:auto;box-shadow:none;background:transparent;
   backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent
 }
-body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#sourcePicker){
+body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker){
   opacity:var(--glass-out,0)
 }
 body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
@@ -61,6 +66,17 @@ body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
    readable throughout a cold shader link as well as on renderer failure. */
 body:is(:not(.light),.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#232133;color:#fff;border-color:#ffffff38}
 body.light:not(.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#faf8ff;color:#211b30}
+/* The full player is a dark scene even when the page behind it is light. */
+body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu){
+  color-scheme:dark;--font:#faf9ff;--muted:#d5d0e2;--accent:#d4bfff;--ink:#faf9ff;
+  --float:#232133f2;--modal:#232133f2;--tile:#ffffff0f;--tile-top:#ffffff23;--hover:#ffffff1c;
+  --cup:linear-gradient(140deg,#ffffff14,#ffffff08);--wash:#ffffff18;--chip:#b89cff38;--active:#aa89f638;
+  --sheet-wash:linear-gradient(140deg,#ffffff0c,transparent);--glaze:linear-gradient(135deg,#ffffff0a,transparent);
+  --glassLip:inset 0 0 0 1px #ffffff2b,inset 0 1px #ffffff18;--wellEdge:inset 0 0 0 1px #ffffff17;
+  --tile-rim:inset 0 0 0 1px #ffffff27;--lensShadow:0 2px 6px #09052615
+}
+body.immersive :is(#qualityMenu,#sourcePicker) .sourceActions button{color:var(--font)}
+body.immersive #qualityMenu .levelStops{color:white}
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   dm-skin{display:none}
 }
@@ -296,12 +312,20 @@ body.still .switchGlass.sliding .switchDrop{transform:translate3d(var(--drop-pos
   height:40px;min-height:40px
 }
 #player #controls .ic,#player #controls .mainPlay,#player #tools>.ic{width:40px}
-#player #tools .qualityBadge{border-radius:20px}
+#player #tools .qualityBadge{border-radius:20px;flex:none}
+/* Let the volume rail yield space before the platform icon or tier does. */
+body:not(.immersive) #player .volumeBox{min-width:88px;flex:0 1 auto}
+body:not(.immersive) #player .volumeBox .liquidRange{min-width:40px;flex:0 1 auto}
+body:not(.immersive) #player .volumeBox #volume{max-width:100%}
+@media(min-width:1331px) and (max-width:1499px){
+  body:not(.immersive) #player #tools{gap:8px}
+  body:not(.immersive) #player .volumeBox #volume{width:clamp(40px,calc(30vw - 360px),88px)}
+}
+@media(min-width:951px) and (max-width:970px){body:not(.immersive) #player .volumeBox{display:none}}
 #player #controls{padding:0;gap:clamp(6px,.8vw,14px)}
 #player #controls .ic:not(.mainPlay){background:none;box-shadow:none}
 body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min-height:48px}
 #stage .stageTop>.ic,#stage .stageActions .ic,#stage .stageMeta .ic{width:40px;height:40px}
-#stage #lyricSource{height:40px}
 #stage .stageActions{gap:8px}
 #stage .stageMeta{column-gap:8px}
 .track .ic,#content .track .ic,#queue .track .ic{width:32px;height:32px;min-width:32px}
@@ -340,10 +364,19 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
   #content .prefTabs button{padding-inline:6px}
   body.immersive #player #controls{gap:7px;padding-inline:6px}
 }
+/* At phone widths a complete automatic tier and logo would displace
+   the song. Share a compact first line, with the actual tier below it. */
+@media(max-width:440px){
+  body:not(.immersive) #player #tools .qualityBadge:has(.autoLevel){
+    display:grid;grid-template-columns:auto auto;grid-template-rows:15px 14px;gap:1px 4px;
+    justify-content:center;align-content:center;padding-inline:5px
+  }
+  body:not(.immersive) #tools .qualityBadge:has(.autoLevel) b{display:contents}
+  body:not(.immersive) #tools .qualityBadge .autoLevel{grid-column:1/-1;text-align:center}
+  body:not(.immersive) #tools .qualityBadge .platformMark{justify-self:end}
+  body:not(.immersive) #tools .qualityBadge b>span:first-child{justify-self:start}
+}
 @media(max-width:359px){
-  /* On a narrow dock keep the title and the chosen tier. The full format
-     and bitrate remain in the quality popover and accessible name. */
-  body:not(.immersive) #tools .qualityBadge small{display:none}
   body:not(.immersive) #tools .qualityBadge{padding-inline:4px;min-width:40px}
 }
 @media(max-width:379px){

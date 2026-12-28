@@ -70,7 +70,7 @@ try{
   await page.locator('audio').evaluate(a=>a.currentTime=27.3);
   await wait(()=>document.querySelector('#now .dockLine').textContent==='Second');
   await click('.qualityBadge');await chooseLevel(page,'标准');
-  await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.currentTime>26&&!a.seeking&&document.querySelector('.qualityBadge').title.includes('kbps')});
+  await wait(()=>{const a=document.querySelector('audio');return a.paused&&a.currentTime>26&&!a.seeking&&document.querySelector('#qualityReadout').textContent.includes('kbps')});
   await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent==='Second',null,{timeout:3000});
   assert(await paused());assert(await page.locator('#now .dockLine').isVisible());
   assert(await page.locator('#qualityMenu').isVisible());
@@ -92,7 +92,7 @@ try{
   const restored=()=>wait(()=>{
     const a=document.querySelector('audio');
     return window.tierChanges.at(-1)==='standard'&&a.readyState>=2&&!a.seeking&&!a.error&&
-      document.querySelector('.qualityBadge').title.includes('标准')&&document.querySelector('#now .dockLine').textContent;
+      document.querySelector('#qualityReadout').textContent.includes('kbps')&&document.querySelector('#now .dockLine').textContent;
   });
   let release;
   holdLossless=new Promise(resolve=>{release=resolve});
@@ -110,7 +110,7 @@ try{
   release();holdLossless=null;
   await restored();
   assert(await page.locator('#qualityMenu').isVisible(),'the reopened picker follows the recovery in place');
-  assert.equal(await page.locator('.qualityBadge b').innerText(),'标准');
+  assert.equal(await page.locator('.qualityBadge b').innerText(),'较高品质','the fixture always serves the same 206 kbps MP3');
   assert.equal(await dial.getAttribute('aria-valuetext'),'Hi-Res','recovery does not override the live pointer');
   await page.mouse.move(box.x+box.width*.05,box.y+box.height/2);await page.mouse.up();
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
@@ -203,10 +203,10 @@ try{
   console.log(engine,width,'navigation, long queue and paused removal passed');
   await nav('#playlistNav [data-view=p-test]');await page.waitForSelector('main .empty');
   await click('#now .open');await click('.stageMeta [data-do^="more:"]');
-  assert.equal(await page.locator('dialog [data-do^="unlist:"]').count(),0);
-  assert.equal(await page.locator('dialog [data-do^="enqueue:"]').count(),0);
-  assert.equal(await page.locator('dialog [data-do^="addTo:"]').count(),1);
-  await click('dialog [data-do=close]');
+  assert.equal(await page.locator('#playerMenu [data-do^="unlist:"]').count(),0);
+  assert.equal(await page.locator('#playerMenu [data-do^="enqueue:"]').count(),0);
+  assert.equal(await page.locator('#playerMenu [data-do^="addTo:"]').count(),1);
+  await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
   const emptyList=await page.locator('main .empty').elementHandle();
   const savedButton=await page.locator('.stageMeta [data-do^="like:"]').elementHandle();
   await page.locator('.stageMeta [data-do^="like:"]').focus();
@@ -219,8 +219,8 @@ try{
   await click('[data-do=collapse]');
   await nav('#playlistNav [data-view=p-all]');await click('#now .open');
   await click('.stageMeta [data-do^="more:"]');
-  assert.equal(await page.locator('dialog [data-do^="unlist:"]').count(),1);
-  await click('dialog [data-do=close]');
+  assert.equal(await page.locator('#playerMenu [data-do^="unlist:"]').count(),1);
+  await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
   await page.waitForSelector('#verses .active');
   console.log(engine,width,'contextual song actions and focus passed');
   await page.waitForFunction(()=>document.querySelector('#sleeve img')?.naturalWidth>0);

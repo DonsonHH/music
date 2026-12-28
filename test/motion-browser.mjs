@@ -72,8 +72,8 @@ async function scenario(width){
    await page.waitForSelector('#stage',{state:'hidden'});
    assert(await page.locator('#qualityMenu').evaluate(el=>!el.hidden&&!el.inert&&el.contains(document.activeElement)),
      'a finishing stage exit must not dismiss a newly opened picker');
-   const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('#player').boundingBox();
-   assert(popup.y+popup.height<=dock.y+1,'the surviving picker is anchored to the compact bar');
+   const popup=await page.locator('#qualityMenu').boundingBox(),dock=await page.locator('.qualityBadge').boundingBox();
+   assert(Math.abs(dock.y-popup.y-popup.height-8)<3,'the surviving picker is anchored to the compact badge');
    await click('[data-do=speed]');await chooseLevel(page,'1.25×');
     assert.equal(await page.locator('audio').evaluate(a=>a.playbackRate),1.25);
    assert(await page.locator('#qualityMenu').isVisible());

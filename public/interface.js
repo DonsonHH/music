@@ -232,7 +232,8 @@ function paintRange(input,ratio){
     rangeStates.set(input,state);rangeSize.observe(parent);
   }
   state.ratio=Math.min(1,Math.max(0,ratio));
-  input.style.setProperty('--pct',100*state.ratio+'%');state.draw();
+  const rail=input.id==='seek'||input.id==='volume'?parent:input;
+  rail.style.setProperty('--pct',100*state.ratio+'%');state.draw();
 }
 const switches=new WeakMap();
 function setDrop(input,press){
@@ -273,7 +274,7 @@ let light,lightTargetNode,lightX=0,lightY=0,hoverButton;
 const pressTargets=new Map(),pressure=new WeakMap();
 // Hover and keyboard users get the same short label. Holding an icon on
 // touch reveals its meaning without accidentally downloading or playing.
-const helpSelector='.glyphAction:not(:disabled),.sourceChip,#lyricSource,.platformBadge[title],button.ic[title]:enabled,.qualityHead button[title]:enabled';
+const helpSelector='.glyphAction:not(:disabled),.sourceChip,.platformBadge[title],button.ic[title]:enabled,.qualityHead button[title]:enabled';
 let hintWait,hintNode,hintOwner,heldHint,blockHintClick;
 function closeHint(){
   clearTimeout(hintWait);
@@ -281,7 +282,7 @@ function closeHint(){
 }
 function showHint(el){
   const dialog=el.closest('dialog');
-  if(!el.isConnected||!el.title||el.closest('[hidden],[inert]')||modal.open!==!!dialog||dialog&&!isShown(dialog))return closeHint();
+  if(!el.isConnected||!el.title||el.getAttribute('aria-expanded')==='true'||el.closest('[hidden],[inert]')||modal.open!==!!dialog||dialog&&!isShown(dialog))return closeHint();
   const node=hintNode=document.createElement('div');
   node.id='actionHint';node.setAttribute('aria-hidden','true');node.textContent=el.title;
   (dialog||document.body).append(node);
@@ -294,7 +295,7 @@ function showHint(el){
   node.style.top=y-box.top+(dialog?.scrollTop||0)+'px';
 }
 function helpOwner(node){
-  return node.closest('.glyphAction:not(:disabled),.sourceChip,#lyricSource')||node.closest(helpSelector);
+  return node.closest('.glyphAction:not(:disabled),.sourceChip')||node.closest(helpSelector);
 }
 document.addEventListener('pointerover',event=>{
   if(event.pointerType!=='mouse'||!finePointer.matches||event.buttons)return;
@@ -314,7 +315,7 @@ document.addEventListener('focusin',event=>{
 });
 document.addEventListener('pointerdown',event=>{
   blockHintClick=null;closeHint();
-  if(event.pointerType!=='touch'||!event.isPrimary)return;
+  if(event.pointerType!=='touch'||!event.isPrimary||event.target.closest('[data-do=loop]'))return;
   const el=helpOwner(event.target);
   if(!el)return;
   hintOwner=el;heldHint={id:event.pointerId,x:event.clientX,y:event.clientY};

@@ -8,6 +8,10 @@ const sourceIds=Object.keys(sourceNames);
 // the player, never used as a promise that a particular recording has a tier.
 export const audioLevels=Object.freeze({low:'流畅',standard:'标准',higher:'较高品质',high:'高品质',
   ultra:'超高品质',lossless:'无损',hires:'Hi-Res',atmos:'全景声',atmos_51:'全景声 5.1',master:'母带'});
+const bitrates={low:64,standard:128,higher:192,high:320};
+const rateOverrides={soda:{standard:64,higher:128},bilibili:{standard:132,high:192},
+  jamendo:{low:96,standard:112},joox:{low:96}};
+export const tierBitrate=(source,tier)=>rateOverrides[source]?.[tier]||bitrates[tier];
 export const lookupText=text=>String(text||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 export const matchesSong=(t,q)=>!q||t&&[t.title,t.artist,t.album].some(x=>lookupText(x).includes(q));
 export const musicSupport=Object.freeze({

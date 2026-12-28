@@ -163,8 +163,9 @@ async function exercise(width,height){
     assert.equal(await p.locator('dialog[open]').count(),0);
     await chooseLevel(p,'无损');
     await p.waitForFunction(()=>{const a=document.querySelector('audio');return a.src.includes('quality=lossless')&&a.paused&&!a.seeking&&a.currentTime>=26});
-    await p.waitForFunction(()=>document.querySelector('.qualityBadge').textContent.includes('MP3'));
-    assert.match(await p.locator('.qualityBadge').textContent(),/无损/);
+    await p.waitForFunction(()=>document.querySelector('#qualityReadout').textContent.includes('MP3'));
+    assert.equal(await p.locator('#qualityTitle').textContent(),'无损');
+    assert.doesNotMatch(await p.locator('.qualityBadge').textContent(),/MP3|kbps|无损/);
     assert(await p.locator('#qualityMenu').isVisible());
     assert.match(await p.locator('#qualityMenu [data-stream-info]').textContent(),/MP3.*kbps/);
     await p.keyboard.press('Escape');

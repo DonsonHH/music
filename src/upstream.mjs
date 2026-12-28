@@ -3,7 +3,7 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {matchQuery,sameCredits} from './variants.mjs';
-import {allowedTrack,sourceNames,previewSource,audioLevels} from './music-rules.mjs';
+import {allowedTrack,sourceNames,previewSource,audioLevels,tierBitrate} from './music-rules.mjs';
 import {mp3FrameDuration} from './files.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
@@ -169,9 +169,6 @@ function metadata(t){
 // v1.1.12 inspect can return a lower rendition with valid=true. Only retain
 // positive, recording-specific evidence, never a provider URL or credentials.
 const qqMedia={M500:'standard',M800:'high',O801:'ultra',F000:'lossless',Q000:'atmos',Q001:'atmos_51',AI00:'master'};
-const bitrates={low:64,standard:128,higher:192,high:320};
-const rateOverrides={soda:{standard:64,higher:128},bilibili:{standard:132,high:192},
-  jamendo:{low:96,standard:112},joox:{low:96}};
 function inspectedFile(data,source,tier){
   if(data?.valid!==true||data.preview_only!==false)return;
   if(typeof data.url!=='string'||!/^https?:\/\//i.test(data.url))return;
@@ -188,9 +185,9 @@ function inspectedFile(data,source,tier){
   const prefix=source==='qq'&&filename.match(/^(M500|M800|O801|F000|Q000|Q001|AI00)[\w-]+\.(mp3|ogg|flac)$/i);
   if(prefix){
     const id=qqMedia[prefix[1].toUpperCase()];
-    const type=prefix[2].toLowerCase();
-    if(type!==(id==='ultra'?'ogg':bitrates[id]?'mp3':'flac'))return;
-    if(rate&&bitrates[id]&&Math.abs(rate-bitrates[id])>bitrates[id]*.22)return;
+    const type=prefix[2].toLowerCase(),expected=tierBitrate(source,id);
+    if(type!==(id==='ultra'?'ogg':expected?'mp3':'flac'))return;
+    if(rate&&expected&&Math.abs(rate-expected)>expected*.22)return;
     return {id};
   }
   if(/\.(?:flac|ape|alac|wav)$/i.test(filename)){
@@ -200,7 +197,7 @@ function inspectedFile(data,source,tier){
     if(tier==='lossless')return {id:tier};
     return;
   }
-  const expected=rateOverrides[source]?.[tier]||bitrates[tier];
+  const expected=tierBitrate(source,tier);
   if(!expected||!rate||Math.abs(rate-expected)>expected*.15)return;
   // Jamendo's 96k MP3 and 112k Ogg overlap at the edges of their
   // estimated bitrates. Never infer a second choice from the same file.
@@ -304,6 +301,15 @@ async function startedAudio(response,t,attachment=false){
   });
   const started=new Response(body,{status:response.status,headers:response.headers});
   const facts={};
+  // Reuse the first playback bytes. FLAC STREAMINFO carries the sample
+  // rate and bit depth even when the provider supplies no tier name.
+  if(prefix.length>=26&&/^bytes 0-/.test(response.headers.get('content-range')||'bytes 0-')){
+    const b=Buffer.from(prefix.buffer,prefix.byteOffset,26);
+    if(b.readUInt32BE(0)===0x664c6143&&(b[4]&127)===0&&b.readUIntBE(5,3)===34){
+      const rate=b.readUInt32BE(18)>>>12,bits=((b.readUInt16BE(20)>>>4)&31)+1;
+      if(rate>0&&bits>=4)facts.observedQuality=rate>48000&&bits>16?'hires':'lossless';
+    }
+  }
   if(duration>0&&duration<86400)facts.observedDuration=duration;
   if(t.preview||previewSource(t.source)||duration>0&&duration<60&&(!t.duration||t.duration>=60))facts.preview=true;
   mediaFacts.set(started,facts);
