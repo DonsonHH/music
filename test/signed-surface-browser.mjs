@@ -566,6 +566,71 @@ async function settingsControls(){
   assert(await filter.isEnabled());
   await page.close();console.log(engine,'settings controls',ready?'registry widgets':'native');
 }
+async function coldPopup(){
+  if(engine!=='chromium')return;
+  const page=await open('dark',false);
+  await page.locator('#account [data-do=preferences]').click();
+  const priority=page.locator('[data-pref=priority]');
+  await priority.hover();await waitForOptics(page);
+  if(!await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative)){
+    await page.close();return;
+  }
+  await page.locator('[data-pref=priority][data-glass-mounted]').waitFor();
+  // Hold only the driver's completion signal for new programs. Keep real
+  // compilation and rendering, and detect calls that would synchronously wait.
+  await page.evaluate(()=>{
+    const gl=WebGL2RenderingContext.prototype,link=gl.linkProgram,read=gl.getProgramParameter;
+    const source=gl.shaderSource,attach=gl.attachShader,frames=new WeakSet();
+    const pending=new WeakSet(),state=window.coldLinks={menus:0,blocked:0,hold:true};
+    gl.shaderSource=function(shader,code){
+      if(code.includes('#define FRAME\n'))frames.add(shader);
+      return source.call(this,shader,code);
+    };
+    gl.attachShader=function(p,shader){
+      if(frames.has(shader))state.menus++;
+      return attach.call(this,p,shader);
+    };
+    gl.linkProgram=function(p){pending.add(p);return link.call(this,p)};
+    gl.getProgramParameter=function(p,key){
+      if(state.hold&&pending.has(p)){
+        if(key===0x91b1)return false; // COMPLETION_STATUS_KHR
+        if(key===this.LINK_STATUS)state.blocked++;
+      }
+      return read.call(this,p,key);
+    };
+  });
+  const menu=page.getByRole('listbox',{name:'优先音源'});
+  await priority.click();await menu.waitFor();
+  await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(()=>window.coldLinks.menus),0,'a dismissed popup should not queue a cold menu shader');
+  await priority.click();await menu.waitFor();
+  await page.waitForFunction(()=>window.coldLinks.menus>0);
+  await page.waitForTimeout(560);
+  const result=await menu.evaluate(el=>{
+    const frame=el.parentElement,box=el.getBoundingClientRect();
+    return {...window.coldLinks,opaque:getComputedStyle(frame).backgroundColor,
+      legible:+getComputedStyle(el).opacity>.95,interactive:el.contains(document.elementFromPoint(box.left+box.width/2,box.top+30))};
+  });
+  assert.equal(result.blocked,0,'a menu cannot wait on a cold GL link on the UI thread');
+  assert.match(result.opaque,/^rgb\(/,'an unpainted popup needs a readable solid backing');
+  assert(result.legible&&result.interactive);
+  await photo(page,'cold-menu');
+  await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
+  await menu.waitFor({state:'detached'});
+  assert.equal(await priority.getAttribute('value'),'qq');
+  await page.evaluate(()=>{window.coldLinks.hold=false});
+  await priority.click();await menu.waitFor();
+  await page.waitForFunction(()=>{
+    const frame=document.querySelector('.glassOptions')?.parentElement;
+    return frame?.matches('dm-popup')&&frame.querySelector(':scope > canvas[data-painted]')?.width>1&&
+      getComputedStyle(frame).backgroundColor==='rgba(0, 0, 0, 0)';
+  },null,{timeout:25000});
+  await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});
+  assert(await priority.evaluate(el=>el===document.activeElement));
+  console.log(engine,'cold menu stays readable and interactive without a blocking link, then draws glass');
+  await page.close();
+}
 async function popovers(){
   const page=await open('dark',false);
   const press=sel=>page.locator(sel).first().click();
@@ -619,6 +684,7 @@ try{
   if(run('cancel'))await cancelDrag();
   if(run('forced'))await contrastMode();
   if(run('widgets'))await settingsControls();
+  if(run('cold'))await coldPopup();
   if(run('popovers'))await popovers();
   if(run('fields'))await fields();
   if(run('slide'))await removeLocal();

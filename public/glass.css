@@ -57,9 +57,10 @@ body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#quality
   opacity:var(--glass-out,0)
 }
 body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
-body:not(.light) dm-popup[data-glass-popup][data-glass-off],
-body.immersive dm-popup[data-glass-popup][data-glass-off]{background:#232133;color:#fff;border-color:#ffffff38}
-body.light:not(.immersive) dm-popup[data-glass-popup][data-glass-off]{background:#faf8ff;color:#211b30}
+/* A canvas acquires its size before its first draw. Keep real menu content
+   readable throughout a cold shader link as well as on renderer failure. */
+body:is(:not(.light),.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#232133;color:#fff;border-color:#ffffff38}
+body.light:not(.immersive) dm-popup[data-glass-popup]:is([data-glass-off],:not(:has(>canvas[data-painted]))){background:#faf8ff;color:#211b30}
 @media(prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce),(forced-colors:active){
   dm-skin{display:none}
 }

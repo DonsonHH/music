@@ -38,16 +38,72 @@ const tokens=actionSource.replace(/\/\/[^\n]*/g,'').split(/[\s`'"${}]+/);
 const utilities=tailwind.build([...tokens,'bg-violet-200','text-violet-950','bg-rose-600','text-white']);
 const actionCSS=require('esbuild').transformSync(utilities,{loader:'css',minify:true,target:'es2022'}).code;
 if(!actionCSS.includes('.h-10')||!actionCSS.includes('.platformCheck'))throw Error('Missing action button utilities');
-// Do not rewrite components, shader code or the DOM snapshotter. Omit only
-// the two speculative universal preloads from the web bundle. They block
-// Chrome's shared ANGLE driver, even when the page has no animated surface.
+// Adapt scheduling only in the web bundle. Check every seam against the
+// pinned source. The worker and the registry files keep the original code.
 const engine=read(join(vendor,'engine.ts'));
-const preloads='const LAST = [EVERY, EVERY & ~FACED]';
-if(engine.split(preloads).length!==2)throw Error('Review upstream precompile schedule');
+function schedule(source,anchor,replacement){
+  if(source.split(anchor).length!==2)throw Error('Review upstream shader scheduling at '+anchor);
+  return source.replace(anchor,()=>replacement);
+}
+// Avoid starting two universal shaders on every page. A later, less common
+// shader (e.g. the first connected menu) may still have a cold driver cache.
+let webEngine=schedule(engine,'const LAST = [EVERY, EVERY & ~FACED]','const LAST: number[] = []');
+const parallel="const beside = gl.getExtension('KHR_parallel_shader_compile')";
+webEngine=schedule(webEngine,parallel,parallel+'\n  if (!beside) return null');
+// Starting the transient neck shader for a menu that disappears at once
+// can stall the *next* page on the same GPU process even after this closes.
+// Let the first frame-bearing view settle before opting into that family.
+const start='const start = (parts: number) => {';
+webEngine=schedule(webEngine,start,`let framesWanted = false
+  ${start}
+    if (!framesWanted && (parts & PARTS.frame)) return undefined`);
+webEngine=schedule(webEngine,'gl.linkProgram(started)','gl.linkProgram(started)\n    gl.flush()');
+// pick returns undefined while a link is in flight and null on actual failure.
+// Never ask for LINK_STATUS until the nonblocking completion query succeeds.
+const pick='const pick = (need: number): Drawing | null';
+webEngine=schedule(webEngine,pick,pick+' | undefined');
+webEngine=schedule(webEngine,'      take(p)\n',`      if (!finished(p)) return undefined
+      take(p)
+`);
+const draw='const draw = (v: GlassView, refresh: boolean, repaint: boolean';
+webEngine=schedule(webEngine,draw,`const pending = new WeakMap<GlassView, { attempts: number, queued: boolean }>()
+  const retryDelay = 80
+  const deferPaint = (v: GlassView) => {
+    const wait = pending.get(v) ?? { attempts: 0, queued: false }
+    if (wait.queued) return
+    // Count actual retries, so a background tab can't exhaust the budget.
+    if (wait.attempts * retryDelay >= 15000) return giveUp(null)
+    wait.queued = true
+    pending.set(v, wait)
+    setTimeout(() => {
+      if (pending.get(v) !== wait) return
+      if (dead || !views.has(v)) return pending.delete(v)
+      wait.queued = false
+      wait.attempts++
+      v.repaint = v.dirty = true
+      wake()
+    }, retryDelay)
+  }
+  `+draw);
+const select='const into = pick(needOf(m, count > 0, passes))';
+webEngine=schedule(webEngine,select,`const required = needOf(m, count > 0, passes)
+    if (!framesWanted && (required & PARTS.frame)) {
+      framesWanted = (pending.get(v)?.attempts ?? 0) * retryDelay >= 480
+    }
+    const into = !framesWanted && (required & PARTS.frame) ? undefined : pick(required)
+    if (into === undefined) {
+      on.sent.length = 0
+      return deferPaint(v)
+    }
+    if (pending.has(v)) pending.delete(v)`);
+const drawn='    v.drawn?.()';
+webEngine=schedule(webEngine,drawn,`    if (v.canvas.parentElement?.localName === 'dm-popup' && !v.canvas.hasAttribute('data-painted'))
+      v.canvas.setAttribute('data-painted', '')
+`+drawn);
 const built=await require('esbuild').build({
   plugins:[{name:'on-demand-programs',setup(build){
     build.onLoad({filter:/[/\\]liquid-glass[/\\]engine\.ts$/},()=>({
-      contents:engine.replace(preloads,'const LAST: number[] = []'),loader:'ts',resolveDir:vendor
+      contents:webEngine,loader:'ts',resolveDir:vendor
     }));
   }}],
   absWorkingDir:root,entryPoints:['deploy/optics.jsx'],jsx:'automatic',nodePaths:[deps],bundle:true,platform:'browser',
