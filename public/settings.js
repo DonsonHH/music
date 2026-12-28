@@ -222,7 +222,10 @@ let qualityAnchor=null,qualityControl,qualityTop,qualitySheet;
 // URL, grant, playback observation or an unsuccessful probe in web storage.
 const inspectedTiers=new Map();
 let staleLevels='',inspectionVersion='',inspectionChecked=0;
+const inspectionInterval=60000;
+const validVersion=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
 function syncInspectionVersion(version='',reload=true){
+  if(!validVersion(version))version='';
   inspectionChecked=Date.now();
   if(version===inspectionVersion)return;
   inspectionVersion=version;
@@ -574,28 +577,39 @@ function syncRendition(sheet){
   if(kind==='track')inspectQuality(sheet);
   else if(!sheet.speed)showDial(sheet);
 }
+function watchInspection(sheet){
+  clearTimeout(sheet.versionTimer);
+  // Session checks only read the profile's generation. Schedule from the
+  // last successful check, including a more recent response to /quality.
+  const remaining=()=>inspectionChecked+inspectionInterval-Date.now();
+  const verify=async()=>{
+    if(sheet!==qualitySheet||sheet.kind!=='track')return;
+    if(remaining()<=0)await recheck();
+    if(sheet===qualitySheet&&sheet.kind==='track')watchInspection(sheet);
+  };
+  sheet.versionTimer=setTimeout(verify,document.hidden?inspectionInterval:Math.max(1000,remaining()));
+}
 async function inspectQuality(sheet){
   sheet.request?.abort();
-  // Focus already rechecks the session. For a continuously active page,
-  // verify at most once a minute and only while these choices are visible.
+  const controller=sheet.request=new AbortController();
   clearTimeout(sheet.versionTimer);
-  const verify=()=>{
-    if(sheet!==qualitySheet||sheet.kind!=='track')return;
-    if(Date.now()-inspectionChecked>=60000)recheck();
-    sheet.versionTimer=setTimeout(verify,60000);
-  };
-  sheet.versionTimer=setTimeout(verify,Math.max(0,60000-(Date.now()-inspectionChecked)));
   sheet.source=playingDetails?.source||current.source;
   let key=inspectionKey(sheet);
   const entry=inspectedTiers.get(key),retry=sheet.state==='unknown'||staleLevels===sheet.id;
-  if(!retry&&entry?.until>Date.now()&&!audio.error){
+  if(!retry&&entry?.until>Date.now()&&!audio.error&&Date.now()-inspectionChecked>=inspectionInterval){
+    sheet.state='checking';sheet.tiers=[];
+    if(!sheet.speed)showDial(sheet);
+    await recheck();
+    if(controller.signal.aborted||leaving||sheet!==qualitySheet)return;
+  }
+  if(!retry&&entry?.until>Date.now()&&!audio.error&&key===inspectionKey(sheet)&&Date.now()-inspectionChecked<inspectionInterval){
+    watchInspection(sheet);
     sheet.tiers=entry.tiers;sheet.state='ready';sheet.ref='';
     if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
     else updateAutoButton(sheet);
     return;
   }
   inspectedTiers.delete(key);
-  const controller=sheet.request=new AbortController();
   const params=new URLSearchParams(playParams||mediaQuery(current));
   if(retry)params.set('refresh','1');
   sheet.tiers=[];sheet.state='checking';sheet.ref='';
@@ -604,14 +618,15 @@ async function inspectQuality(sheet){
     const result=await request('quality/'+sheet.id+'?'+params,undefined,false,controller.signal);
     if(controller.signal.aborted||leaving||!owner||sheet!==qualitySheet||current?.id!==sheet.id)return;
     if(!Object.hasOwn(platformNames,result.source)||playingDetails?.source&&playingDetails.source!==result.source)throw Error();
-    if(result.inspectionVersion){
+    if(validVersion(result.inspectionVersion)){
       syncInspectionVersion(result.inspectionVersion,false);
       key=inspectionKey(sheet);
-    }
+    }else key=undefined;
     sheet.source=result.source;
     if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
+    if(sheet.state==='ready')watchInspection(sheet);
     if(staleLevels===sheet.id)staleLevels='';
     if(key&&sheet.state==='ready'&&!result.partial&&key===inspectionKey(sheet)&&!audio.error){
       if(inspectedTiers.size>=96)inspectedTiers.delete(inspectedTiers.keys().next().value);

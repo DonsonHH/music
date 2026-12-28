@@ -92,11 +92,13 @@ function armExpiry(ms){
   clearTimeout(expiry);
   if(owner)expiry=setTimeout(clearSession,Math.max(0,ms));
 }
-let checkingSession=false,loadedLibrary=false;
-async function recheck(){
-  if(!loadedLibrary||leaving||document.hidden||checkingSession)return;
+let checkingSession,loadedLibrary=false;
+function recheck(){
+  if(!loadedLibrary||leaving||document.hidden)return;
+  return checkingSession??=readSession().finally(()=>{checkingSession=null});
+}
+async function readSession(){
   const previous=viewer?.id,version=inspectionVersion;
-  checkingSession=true;
   try{
     const data=await request('session');
     if(leaving||viewer?.id!==previous)return;
@@ -118,7 +120,7 @@ async function recheck(){
     }
   }catch{
     if(owner&&!leaving&&viewer?.id===previous&&inspectionVersion===version)syncInspectionVersion();
-  }finally{checkingSession=false}
+  }
 }
 window.addEventListener('storage',e=>{if(owner&&e.key==='dm.logout'||e.key==='dm.accountChange')clearSession()});
 window.addEventListener('pageshow',event=>{if(event.persisted)recheck()});

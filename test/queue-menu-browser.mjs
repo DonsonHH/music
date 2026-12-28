@@ -77,6 +77,8 @@ try{
   if(shots)await mkdir(shots,{recursive:true});
   const login=await page.request.post(origin+'/api/login',{headers:{origin,'x-donson':'1'},data:{username:'demo',password}});
   assert(login.ok());
+  const session=await (await page.request.get(origin+'/api/session')).json();
+  let omitVersion=false;
   await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({quality:'auto'})));
   await page.route('**/*',r=>{
     const u=new URL(r.request().url()),p=u.pathname;
@@ -92,7 +94,8 @@ try{
     }
     if(p.startsWith('/api/lyrics/'))return r.fulfill({json:{source:'qq',lrc:'[00:00]海风经过\n[00:04]拂过灯塔'}});
     if(p.startsWith('/api/quality/')){
-      probes++;return r.fulfill({json:{source:'qq',tiers:['standard','high','lossless'],state:'ready'}});
+      const headers=omitVersion?{}:{'X-Music-Levels-Version':session.inspectionVersion};
+      probes++;return r.fulfill({headers,json:{source:'qq',tiers:['standard','high','lossless'],state:'ready'}});
     }
     return r.continue();
   });
@@ -155,7 +158,6 @@ try{
   assert.deepEqual(colors[0],colors[1]);await shot('quality');
   await close('#qualityMenu');await one(badge).click();await one('#qualityLevel').waitFor();assert.equal(probes,1);
   // A different device can replace or lose the grant without a storage event.
-  const session=await (await page.request.get(origin+'/api/session')).json();
   const regainFocus=async()=>{
     const received=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/session');
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
@@ -170,6 +172,22 @@ try{
   await close('#qualityMenu');session.inspectionVersion='b'.repeat(24);
   await regainFocus();await one(badge).click();await one('#qualityLevel').waitFor();assert.equal(probes,3);
   await close('#qualityMenu');
+  const validation=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/session');
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+61000});
+  await one(badge).click();await validation;await one('#qualityLevel').waitFor();
+  assert.equal(probes,3,'a current session reuses the ladder without another resolver query');
+  await close('#qualityMenu');
+  session.inspectionVersion='c'.repeat(24);omitVersion=true;
+  await regainFocus();
+  for(const count of [4,5]){
+    await one(badge).click();await one('#qualityLevel').waitFor();
+    assert.equal(probes,count,'an unversioned result cannot prime the next open');await close('#qualityMenu');
+  }
+  session.inspectionVersion='invalid';omitVersion=false;
+  for(const count of [6,7]){
+    await one(badge).click();await one('#qualityLevel').waitFor();
+    assert.equal(probes,count,'malformed versions are not cache keys');await close('#qualityMenu');
+  }
   await one(button).click();await settle(queue);
   assert(await one(queue).evaluate(p=>['h2','.track:not(.current) strong','.track time'].every(s=>{
     const rgb=getComputedStyle(p.querySelector(s)).color.match(/\d+/g);
