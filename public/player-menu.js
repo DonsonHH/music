@@ -10,7 +10,12 @@ function closePlayerMenu(focus=false,immediate=false){
 }
 function placePlayerMenu(){
   if(!menuTrigger)return;
-  if(!menuTrigger.isConnected||!menuTrigger.getClientRects().length)return closePlayerMenu(false,true);
+  if(!menuTrigger.isConnected||!menuTrigger.getClientRects().length){
+    const returnToPlay=menuTrigger.dataset.do==='loop'&&playerMenu.contains(document.activeElement);
+    closePlayerMenu(false,true);
+    if(returnToPlay)$('controls').querySelector('.mainPlay')?.focus({preventScroll:true});
+    return;
+  }
   placeListeningMenu(playerMenu,menuTrigger);
 }
 function openPlayerMenu(button,label,groups,last=false){

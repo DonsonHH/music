@@ -100,6 +100,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       // from a picker opened mid-transition, and reanchor it to the dock.
       if(isShown($('qualityMenu')))positionQuality();
       if(sourceSheet)placeSource();
+      placePlayerMenu();
       if(!modal.open&&!sourceSheet&&!isShown($('qualityMenu'))&&
           (document.activeElement===document.body||stageUI.contains(document.activeElement)))
         $('now').querySelector('button')?.focus({preventScroll:true});

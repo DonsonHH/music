@@ -49,8 +49,12 @@ try{
   await page.route('**/api/explore?*',r=>r.fulfill({json:{items:[],tracks:[]}}));
   let tiers=['standard','high','lossless'];
   await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers}}));
+  let waitDetails;
   let delivered={source:'qq',format:'FLAC',observedDuration:120,bytes:25560000,preview:false};
-  await page.route('**/api/active/*',r=>r.fulfill({json:delivered}));
+  await page.route('**/api/active/*',async r=>{
+    await waitDetails?.promise;
+    await r.fulfill(delivered?{json:delivered}:{status:503,json:{error:'未能确认音质'}});
+  });
   await page.route('**/api/lyrics/*',r=>r.fulfill({json:{source:'netease',lrc:'[00:00]窗边落下一场雨\n[00:09]远处亮起第一盏灯\n[00:19]听见海风\n[00:41]沿着海岸走'}}));
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#browseHome').waitFor();
   await click('#now .open');await stage.locator('.stageMeta').waitFor();
@@ -103,6 +107,30 @@ try{
   await panel.locator('#qualityLevel').press('End');await panel.locator('#qualityLevel').press('Enter');
   await page.waitForFunction(()=>document.querySelector('#qualityReadout').innerText.includes('256 kbps'));
   assert.equal(await badge.innerText(),'待确认','a 256 kbps MP3 must not be labelled lossless');
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  tiers=['standard','high'];await badge.click();await waitForPanel();
+  waitDetails=Promise.withResolvers();delivered={source:'qq',format:'FLAC',observedDuration:120,bytes:25560000,preview:false};
+  await click('[data-do=autoTier]');
+  const range=panel.locator('#qualityLevel');const box=await range.boundingBox();
+  await range.evaluate(el=>el.addEventListener('pointerdown',e=>window.activePointer=e.pointerId,{once:true}));
+  await page.mouse.move(box.x+box.width-25,box.y+box.height/2);await page.mouse.down();
+  waitDetails.resolve();await page.waitForFunction(()=>document.querySelector('#qualityReadout').innerText.includes('FLAC'));
+  assert.equal(await range.getAttribute('max'),'100','a late automatic tier never moves a held slider');
+  await range.evaluate(el=>el.dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.activePointer})));
+  await page.mouse.up();assert.equal(await range.inputValue(),'200','cancel exposes the newly confirmed actual position');
+  assert.equal(await panel.locator('#qualityTitle').innerText(),'自动（无损）');
+  await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+  await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'qq',state:'unknown',tiers:[]}}),{times:1});
+  await badge.click();await panel.locator('[data-do=retryTiers]').waitFor();
+  assert.equal(await panel.locator('#qualityTitle').innerText(),'自动（无损）','the current stream remains known when manual inspection fails');
+  assert.equal(await range.count(),0);
+  tiers=['standard','high','lossless'];await click('[data-do=retryTiers]');await waitForPanel();
+  delivered=null;const unavailable=page.waitForResponse(r=>r.url().includes('/api/active/')&&r.status()===503);
+  await range.press('End');await range.press('Enter');await unavailable;
+  await page.waitForFunction(()=>document.querySelector('.qualityBadge b').textContent==='待确认');
+  await click('[data-do=autoTier]');
+  assert.equal(await panel.locator('#qualityTitle').innerText(),'自动','a failed active lookup cannot certify the best available tier');
+  assert.equal(await badge.innerText(),'自动');
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
   const more=stage.getByRole('button',{name:'更多操作'}),menu=page.getByRole('menu');
   await more.click();
@@ -209,6 +237,19 @@ try{
     await menu.waitFor({state:'hidden'});await touch.tap();assert.equal(await mode(),'顺序播放');
     await input.detach();
   }
+  // The toolbar stays interactive throughout exit. Interrupt it before
+  // the compact dock hides the repeat button and its anchored menu.
+  await touch.focus();
+  const duringExit=await page.evaluate(()=>{
+    const press=key=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    press('Escape');press('ArrowDown');
+    return !document.querySelector('#playerMenu').hidden;
+  });
+  assert(duringExit);
+  await stage.waitFor({state:'hidden'});
+  assert(await menu.isHidden(),'a menu must close when the compact dock hides its anchor');
+  assert(await page.locator('#controls .mainPlay:focus').count(),'return to the visible transport control');
+  await click('#now .open');await page.waitForTimeout(475);
   await page.emulateMedia({reducedMotion:'reduce'});
   await click('[data-do=collapse]');assert(await stage.isHidden());
   await click('#now .open');assert.equal(await stage.evaluate(el=>el.getAnimations().length),0);

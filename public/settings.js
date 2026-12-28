@@ -159,7 +159,7 @@ function deliveredTier(){
 }
 function autoTier(sheet){
   const actual=deliveredTier();
-  if(actual||playingDetails)return actual;
+  if(actual||playingDetails||audio.getAttribute('src'))return actual;
   if(!sheet||sheet.kind!=='track'||sheet.id!==current?.id||sheet.state!=='ready'||audio.error)return;
   // The provider chooses the rendition. Show its best compatible verified
   // target pending playback, without inserting an extra stop in the slider.
@@ -171,7 +171,7 @@ function shortQuality(){
   if(!current)return qualityLabels[prefs.quality];
   if(playingDetails?.preview??(current.preview||qualitySheet?.id===current.id&&qualitySheet.state==='preview'))return '试听';
   if(qualityFor()==='auto')return automaticLabel(autoTier(qualitySheet));
-  if(!playingDetails&&!audio.error)return qualityLabels[qualityFor()];
+  if(!playingDetails&&!audio.error&&!audio.getAttribute('src'))return qualityLabels[qualityFor()];
   return qualityLabels[deliveredTier()]||'待确认';
 }
 function updateStream(){
@@ -244,7 +244,13 @@ function syncOpenQuality(velocity){
   if(!qualitySheet||!isShown(panel))return;
   const auto=panel.querySelector('[data-do=autoTier]');
   auto.setAttribute('aria-pressed',String(!auto.disabled&&selectedTier()==='auto'));
-  if(qualitySheet.kind==='guest'&&!qualitySheet.speed)$('qualityTitle').textContent=selectedTier()==='auto'?shortQuality():'当前音源';
+  if(!qualitySheet.speed){
+    if(qualitySheet.kind==='guest')$('qualityTitle').textContent=selectedTier()==='auto'?shortQuality():'当前音源';
+    if(qualitySheet.kind==='track'&&qualitySheet.state==='unknown'){
+      const actual=deliveredTier();
+      $('qualityTitle').textContent=actual?selectedTier()==='auto'?automaticLabel(actual):qualityLabels[actual]:'音质待确认';
+    }
+  }
   const single=panel.querySelector('[data-do=onlyTier]');
   if(single){
     const tier=qualitySheet.tiers[0];
@@ -424,7 +430,10 @@ function qualityDial(panel,tiers,selection){
     clearTimeout(pointer.rest);
     pointer=null;slider.step=100;
     animate('width',0);animate('height',0);
-    if(cancel)commit(currentLevel(),0);
+    // A new automatic-only stop can arrive while pointer capture holds
+    // the old scale steady. Rebuild it before restoring the selection.
+    if(cancel&&!speed&&marker!==autoMarker(qualitySheet))showDial(qualitySheet);
+    else if(cancel)commit(currentLevel(),0);
     else selectQuality(tier,velocity);
   }
   slider.onpointerdown=e=>{
