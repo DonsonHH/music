@@ -9,6 +9,31 @@ import {tmpdir} from 'node:os';
 import {once} from 'node:events';
 import {buildServer} from '../server.mjs';
 import {serveMedia} from '../src/media.mjs';
+import {sources} from '../src/sources.mjs';
+
+test('quality choices expire after a day, are private to a grant and never retain a partial ladder for a day',async t=>{
+  let now=Date.now(),calls=0;
+  t.mock.method(Date,'now',()=>now);
+  const {owner,guest}=sources({upstream:'http://127.0.0.1:1',ownerUpstream:'http://127.0.0.1:2'});
+  const track={source:'qq',remoteId:'demo',duration:100};
+  const client={async inspectLevels(_,signal,meta){
+    calls++;if(calls===5)meta.reason='timeout';
+    return {source:'qq',tiers:['high'],state:'ready'};
+  }};
+  async function read(pool,grant,refresh=false){
+    const trace={};
+    await pool.trackLevels(client,track,new AbortController().signal,trace,refresh,grant);
+    return trace;
+  }
+  await read(owner,'a');now+=23*3600000;
+  assert.equal((await read(owner,'a')).remainingMs,3600000);
+  assert.equal(calls,1);
+  await read(guest,'a');await read(owner,'b');assert.equal(calls,3);
+  now+=3600000;await read(owner,'a');assert.equal(calls,4);
+  owner.retireLevels('qq');await read(owner,'a');
+  now+=13000;await read(owner,'a');assert.equal(calls,6);
+  await read(owner,'a',true);assert.equal(calls,7);
+});
 
 test('an active preview discovered during an outstanding quality inspection overrides its manual tiers',async()=>{
  const active={source:'qq',remoteId:'demo',id:'s-private'};

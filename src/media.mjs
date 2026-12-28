@@ -42,7 +42,10 @@ export async function serveMedia(req,res,kind,track,context){
       return json(res,{source:latest.source,tiers:[],state:'preview'});
     }
     if(levels.state!=='ready')trace.kind=levels.state;
-    return json(res,levels);
+    if(trace.cached&&levels.state==='ready')res.setHeader('X-Music-Levels-TTL',String(trace.remainingMs));
+    // A rate limit or timeout can leave a usable but incomplete subset.
+    // It may be displayed now, never remembered as a whole day's ladder.
+    return json(res,trace.reason&&levels.state==='ready'?{...levels,partial:true}:levels);
   }
   if(kind==='active'){
     if(!file)return json(res,dl.details(track));

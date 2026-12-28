@@ -68,8 +68,8 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
         signal.throwIfAborted();
         const key=JSON.stringify([track.source,track.remoteId,track.duration,track.extra,revision]);
         const now=Date.now(),cached=levels.get(key);
-        if(cached?.until>now&&(!refresh||cached.value.state!=='unknown'||cached.meta.reason==='limited')){
-          Object.assign(trace,cached.meta,{cached:true});
+        if(cached?.until>now&&(!refresh||cached.meta.reason==='limited')){
+          Object.assign(trace,cached.meta,{cached:true,remainingMs:cached.until-now});
           return cached.value;
         }
         let job=checking.get(key);
@@ -86,7 +86,9 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
           job.result.then(value=>{
             if(controller.signal.aborted||checking.get(key)!==job)return;
             if(levels.size>=48)levels.delete(levels.keys().next().value);
-            levels.set(key,{value,meta,until:Date.now()+(value.state==='ready'&&!meta.reason?90000:12000)});
+            // Per-profile memory only. Partial checks are short-lived and
+            // binding changes retire this provider's entries and in-flight work.
+            levels.set(key,{value,meta,until:Date.now()+(value.state==='ready'&&!meta.reason?86400000:12000)});
           },()=>{});
         }else trace.shared=true;
         job.users++;

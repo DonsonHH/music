@@ -476,8 +476,10 @@ export class MusicDL {
         try{
           const response=await this.request('inspect',{...metadata(t),quality:tier},limited,{},6000);
           if(response.status===429)stop=true;
+          else if(response.status>=500)trace.reason='upstream';
           const data=JSON.parse(await smallText(response,65536));
           if(data?.reason==='rate_limited')stop=true;
+          else if(['upstream_timeout','upstream_unavailable'].includes(data?.reason))trace.reason='upstream';
           if(data?.valid===true&&data.preview_only===true)preview=true;
           const match=inspectedFile(data,source,tier);
           if(!match)continue;
@@ -489,7 +491,7 @@ export class MusicDL {
             const top=premium.indexOf(match.id);
             if(top>0)candidates.push(...premium.slice(0,top).filter(id=>!candidates.includes(id)));
           }
-        }catch{signal.throwIfAborted()}
+        }catch{signal.throwIfAborted();trace.reason='upstream'}
       }
     };
     await Promise.all([worker(),worker()]);

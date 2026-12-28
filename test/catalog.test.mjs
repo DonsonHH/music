@@ -55,6 +55,20 @@ test('the default version filter hides DJ and tempo edits without treating ordin
     assert.equal(allowedTrack({title,duration:180}),true,title);
   }
 });
+test('aggregate search skips unreliable providers, explicit searches still reach them',async()=>{
+  for(const type of ['song','album','playlist']){
+    const f=fixture((_,p)=>type==='song'?song(p.get('sources'),'21','Lake'):item(p.get('sources'),'21',type));
+    await f.explore({op:'search',q:'Lake',type,source:'all',short:'0'});
+    const searched=f.calls.map(([,p])=>p.get('sources'));
+    assert.ok(searched.includes('qq')&&searched.includes('netease')&&searched.includes('apple'));
+    for(const source of ['soda','jamendo']){
+      assert.ok(!searched.includes(source),source+' should be opt-in for '+type);
+      const before=f.calls.length;
+      await f.explore({op:'search',q:'Lake',type,source,short:'0'});
+      assert.deepEqual(f.calls.slice(before).map(([,p])=>p.get('sources')),[source]);
+    }
+  }
+});
 test('a source search ranks the exact title first, filters previews, preserves only resolver identifiers',async()=>{
   const {calls,stored,explore}=fixture(()=>song('migu','3|2|ZQ','Falling Into You')+
     song('migu','4|2|ZQ','Falling',180,{copyright_id:'a12',content_id:4,format_type:'ZQ',resource_type:'2',url:'hidden',access_token:'hidden'})+
@@ -609,7 +623,7 @@ test('recording groups separate alternate edits, unknown performers and duration
   assert.equal(tracks.find(t=>t.title==='A (Live)').variants.length,2);
   assert.ok(versions.every(title=>tracks.find(t=>t.title===title)?.variants.length===1));
 });
-test('a stalled binding lookup shares the search budget and never promotes a membership-only source',async()=>{
+test('a stalled binding lookup shares the match budget and never promotes a membership-only source',async()=>{
   let active=0,peak=0;
   const f=fixture(async(_,p)=>{
     peak=Math.max(peak,++active);
@@ -618,15 +632,16 @@ test('a stalled binding lookup shares the search budget and never promotes a mem
     if(source==='qq')return song('qq','4','Lake');
     if(source==='soda')return song('soda','5','Lake',185,{only_vip_playable:true});
     return '没有找到';
-  },{getBindings:async signal=>{
+  },{lookup:()=>({id:'s-seed',title:'Lake',artist:'Cora',duration:185,source:'kuwo'}),getBindings:async signal=>{
     peak=Math.max(peak,++active);
     try{await delay(10000,undefined,{signal})}finally{active--}
     return new Map([['soda','never']]);
   }});
-  const result=await f.explore({q:'Lake'},AbortSignal.timeout(5500));
+  const result=await f.explore({op:'match',id:'s-seed'},AbortSignal.timeout(5500));
   assert.ok(peak<=6);assert.equal(active,0);
-  assert.deepEqual(result.tracks.flatMap(t=>t.variants.map(v=>[v.source,v.bound])),[['qq',false]]);
-  assert.equal(result.filtered,1);assert.match(result.warnings.join(' '),/授权/);
+  assert.ok(f.calls.some(([,p])=>p.get('sources')==='soda'));
+  assert.deepEqual(result.tracks.map(v=>[v.source,v.bound]),[['qq',false]]);
+  assert.match(result.warnings.join(' '),/授权/);
 });
 test('merged pagination counts songs before slicing, remembers only the displayed candidates and rechecks permissions',async()=>{
   let bound='qq';
@@ -783,7 +798,7 @@ test('a match requires usable song metadata and ignores stale, missing and link-
 });
 test('unmerged search distributes equal matches across sources and avoids preview-only calls while the filter is on',async()=>{
   const f=fixture((path,p)=>p.getAll('sources').map(source=>
-    Array.from({length:12},(_,i)=>song(source,String(i),'Lake')).join('')).join(''));
+    Array.from({length:15},(_,i)=>song(source,String(i),'Lake')).join('')).join(''));
   const query={op:'search',q:'Lake',source:'all',merge:0};
   const first=await f.explore(query);
   assert.equal(first.more,true);assert.equal(first.tracks.length,60);

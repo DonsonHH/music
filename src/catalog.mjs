@@ -168,7 +168,10 @@ function plan(params,items,lookup){
   // search would discard every one of those results. Selecting one explicitly
   // still checks the service and explains what was filtered.
   const skipSamples=op==='search'&&type==='song'&&source==='all'&&params.get('short')!=='0';
-  const sources=source==='all'?allowed.filter(s=>!skipSamples||!['apple','spotify'].includes(s)):[source];
+  // Keep single-provider search, saved playlists and explicit links available.
+  const sources=source==='all'?allowed.filter(s=>
+    !(op==='search'&&['soda','jamendo'].includes(s))&&
+    !(skipSamples&&['apple','spotify'].includes(s))):[source];
   return {op,page,path:paths[op]||'search',args:op==='search'?{q,type}:{},title:titles[op]||q,sources};
 }
 

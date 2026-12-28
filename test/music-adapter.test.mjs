@@ -52,14 +52,14 @@ test('album and playlist search isolate provider errors and cancellation stops q
       return;
     }
     const source=p.get('sources');
-    if(source==='jamendo')return res.writeHead(502).end();
+    if(source==='kugou')return res.writeHead(502).end();
     res.end('<button data-source="'+source+'" data-content-type="'+p.get('type')+'" data-name="River" data-external-id="9"></button>');
   });
   const catalog=catalogFor(client);
   for(const type of ['album','playlist']){
     const r=await catalog.explore(new URLSearchParams({q:'River',type}));
-    assert.deepEqual(r.items.map(i=>i.source),r.sources.filter(s=>s!=='jamendo'));
-    assert.deepEqual(r.warnings,['Jamendo 暂时无法连接。']);
+    assert.deepEqual(r.items.map(i=>i.source),r.sources.filter(s=>s!=='kugou'));
+    assert.deepEqual(r.warnings,['酷狗音乐 暂时无法连接。']);
   }
   const ctl=new AbortController();
   const pending=catalog.explore(new URLSearchParams({q:'cancel'}),ctl.signal);
