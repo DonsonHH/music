@@ -124,6 +124,7 @@ async function scenario(width){
         const buttons=[...document.querySelectorAll('#controls button,#tools button,#stage .stageTop button,#stage .stageMeta button,#seek,#volume')];
         const sizes=buttons.map(x=>[x.dataset.do||x.id,x.getBoundingClientRect()]).filter(([,r])=>r.width);
         const bad=sizes.filter(([,r])=>r.x<-.1||r.right>innerWidth+.1||r.top<-.1||r.bottom>innerHeight+.1).map(([k])=>k);
+        for(const [name,r] of sizes)if(['seek','volume'].includes(name)&&r.height<24)bad.push(name+' drag area');
         for(const [name,a] of sizes)for(const [other,b] of sizes){
           if(name!==other&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)bad.push(name+' / '+other);
         }

@@ -382,7 +382,7 @@ body:not(.colorMarks) .markFill,.colorMarks .markLine{display:none}
 #sourcePicker.shortPicker .pickerHead{min-height:34px}
 #sourcePicker.shortPicker .sourceOption{min-height:44px}
 #sourcePicker.shortPicker .matchNote{padding-top:6px}
-#qualityMenu.shortPicker{padding:6px 10px;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain}
+#qualityMenu.shortPicker{padding:6px 10px 10px;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain}
 #qualityMenu.shortPicker .qualityHead{margin:0}
 #qualityMenu.shortPicker .levelRail{height:42px;margin-top:1px}
 #qualityMenu.shortPicker .levelTrack{inset-block:9px}

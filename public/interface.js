@@ -51,7 +51,21 @@ document.addEventListener('keydown',event=>{
   requestAnimationFrame(()=>{
     const target=document.activeElement;
     if(event.defaultPrevented||target===event.target||!$('content').contains(target))return;
-    const control=target.closest('.browseRows.choosing .track,dm-widget,.liquidRange,.switchGlass')||target;
+    const row=target.closest('.browseRows.choosing .track');
+    if(row){
+      // A browser can consider the row visible even under the sticky
+      // selection toolbar. Its measured height changes when actions wrap.
+      const bar=$('content').querySelector('.browseBatch.selecting');
+      if(bar){
+        const top=bar.getBoundingClientRect().bottom+4,bottom=$('player').getBoundingClientRect().top-4;
+        const box=row.getBoundingClientRect();
+        const r=box.height<=bottom-top?box:target.getBoundingClientRect();
+        const delta=r.top<top?r.top-top:Math.max(0,r.bottom-bottom);
+        if(delta)pane.scrollBy({top:delta,behavior:'instant'});
+        return;
+      }
+    }
+    const control=target.closest('dm-widget,.liquidRange,.switchGlass')||target;
     control.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
   });
 },true);

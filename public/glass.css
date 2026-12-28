@@ -378,6 +378,13 @@ body.immersive #player #controls{gap:clamp(10px,1.6vw,28px);padding:4px 10px;min
 }
 @media(max-width:359px){
   body:not(.immersive) #tools .qualityBadge{padding-inline:4px;min-width:40px}
+  body:not(.immersive) #player #tools .qualityBadge:has(.platformMark):not(:has(.autoLevel)){
+    flex-direction:column;justify-content:center;gap:1px;padding:2px 4px
+  }
+  body:not(.immersive) #player #tools .qualityBadge:has(.autoLevel){padding-inline:3px}
+  body:not(.immersive) #player #tools .qualityBadge .autoLevel>span{display:none}
+  body:not(.immersive) #player #now .mini img{width:32px;height:32px}
+  body:not(.immersive) #player{padding-inline:6px}
 }
 @media(max-width:379px){
   header #arrows .ic,header #arrows [data-do=back]:not(:disabled),header #account .ic,header #account .profile{width:38px}

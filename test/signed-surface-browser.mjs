@@ -163,9 +163,12 @@ async function focusClearance(){
   assert(await first.evaluate(e=>document.activeElement===e));
   await page.locator('[data-do="browse:select"]').click();
   const checkboxes=page.locator('[data-track-select]');
-  await checkboxes.first().focus();
-  for(const key of ['Tab','Shift+Tab'])for(let i=0;i<12;i++)assert(await step(key));
-  assert(await checkboxes.first().evaluate(e=>document.activeElement===e));
+  for(const [width,height] of [[568,320],[320,568],[390,844]]){
+    await page.setViewportSize({width,height});
+    await checkboxes.first().focus();
+    for(const key of ['Tab','Shift+Tab'])for(let i=0;i<12;i++)assert(await step(key));
+    assert(await checkboxes.first().evaluate(e=>document.activeElement===e));
+  }
   assert.equal(await page.locator('[data-track-select]:checked').count(),0);
   console.log(engine,'settings and search keyboard focus clear of both fixed bars');
   await page.close();

@@ -383,9 +383,13 @@ async function review(width,height,storageState,extra=false){
           }
           const dy=samples.sort((a,b)=>Math.abs(b[0]-b[2])-Math.abs(a[0]-a[2]))[0];
           a.pause();
-          await Promise.race([Promise.allSettled(b.getAnimations({subtree:true}).map(x=>x.finished)),
-            new Promise(resolve=>setTimeout(resolve,2000))]);
-          await new Promise(resolve=>requestAnimationFrame(resolve));
+          // A line sliding underneath a stationary pointer can start a
+          // short hover transition after the original motions have begun.
+          // Bound the whole wait, including any newly started transitions.
+          const deadline=performance.now()+2000;
+          do{
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+          }while(performance.now()<deadline&&b.getAnimations({subtree:true}).some(x=>x.playState==='running'));
           const row=curr.getBoundingClientRect(),box=b.getBoundingClientRect();
           return {hit,dy,timing,anchor:(row.y+row.height/2-box.y)/box.height,active:curr.textContent,
             rest:Math.abs(y(curr)-y(next)),animating:b.getAnimations({subtree:true}).filter(x=>x.playState==='running').length};

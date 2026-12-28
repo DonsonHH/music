@@ -73,6 +73,18 @@ try{
   assert(await badge.locator('.pm-qq').count());
   assert.doesNotMatch(await badge.getAttribute('title'),/FLAC|kbps|1704/);
   assert.match(await panel.locator('#qualityReadout').innerText(),/FLAC.*1704/);
+  const resize=async(width,height)=>{
+    await page.setViewportSize({width,height});
+    // WebKit can report its new viewport before firing resize. Observe
+    // the first painted layout and its ResizeObserver delivery.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  };
+  await resize(568,320);
+  const landscape=await metrics();console.log(engine,'landscape',landscape);
+  assert.deepEqual(landscape.overflow,[0,0],'no scrollbar on the short landscape picker');
+  assert(Math.abs(landscape.gap-8)<3,JSON.stringify(landscape));
+  await resize(2278,1237);
+  assert(Math.abs((await metrics()).gap-8)<3);
   for(const selector of ['#seek','#volume']){
     const rail=await page.locator(selector).evaluate(input=>{
       const style=side=>getComputedStyle(input.parentElement,side);

@@ -260,12 +260,12 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
   .stageMeta strong{font-size:17px}.stageMeta small{font-size:11px;margin:0}
   #verses{--cue-base:clamp(17px,min(6.25cqw,5.6dvh),24px)}
   #verses button{padding:7px 0}
-  .immersive #player{padding:0 0 max(8px,env(safe-area-inset-bottom));grid-template-rows:20px 1fr}
+  .immersive #player{padding:0 0 max(8px,env(safe-area-inset-bottom));grid-template-rows:24px 1fr}
   .immersive #controls{padding:0 9px;gap:4px}
   .immersive #controls .ic{width:38px;height:38px}
   .immersive #controls .mainPlay svg{width:27px;height:27px}
   .immersive #tools .qualityBadge{padding-inline:9px;flex-direction:column;gap:0}
-  .immersive #player #seek{height:18px}
+  .immersive #player #seek{height:24px}
   .immersive #tools [data-do=lyricView]{margin-right:42px}
   .immersive .volumeBox{display:none}
 }

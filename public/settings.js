@@ -196,7 +196,7 @@ function updateStream(){
     el.setAttribute('aria-controls','qualityMenu');
     if(badge){
       const mark=providerMark(sourceKey);
-      const text=quality.startsWith('自动（')?'<span>自动</span><span class="autoLevel">'+esc(quality.slice(2))+'</span>':esc(quality);
+      const text=quality.startsWith('自动（')?'<span>自动</span><span class="autoLevel"><span>（</span>'+esc(quality.slice(3,-1))+'<span>）</span></span>':esc(quality);
       updateGlassLabel(el,mark+'<b>'+text+'</b>');
     }
   }
