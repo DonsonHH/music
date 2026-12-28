@@ -221,13 +221,20 @@ let qualityAnchor=null,qualityControl,qualityTop,qualitySheet;
 // Only the verified choices live here. Never persist a track list, stream
 // URL, grant, playback observation or an unsuccessful probe in web storage.
 const inspectedTiers=new Map();
-let staleLevels='';
+let staleLevels='',inspectionVersion='',inspectionChecked=0;
+function syncInspectionVersion(version='',reload=true){
+  inspectionChecked=Date.now();
+  if(version===inspectionVersion)return;
+  inspectionVersion=version;
+  inspectedTiers.clear();
+  if(reload&&qualitySheet?.kind==='track')inspectQuality(qualitySheet);
+}
 function inspectionKey(sheet){
   const source=sheet.source,grant=platformData[source];
   // An automatic fallback can resolve to a different recording on each play.
   const take=source!==current.source?new URLSearchParams(playParams).get('take'):'';
-  if(grant?.expired||source!==current.source&&!take)return;
-  return JSON.stringify([viewer.id,coverRevision,sheet.id,source,take,grant?.revision,current.duration,current.bound]);
+  if(!inspectionVersion||grant?.expired||source!==current.source&&!take)return;
+  return JSON.stringify([viewer.id,inspectionVersion,coverRevision,sheet.id,source,take,grant?.revision,current.duration,current.bound]);
 }
 function forgetInspection(id){
   if(!id)staleLevels='';
@@ -287,6 +294,7 @@ function syncOpenQuality(velocity){
 }
 function hideQuality(focus=false,immediate=false){
   const panel=$('qualityMenu');
+  clearTimeout(qualitySheet?.versionTimer);
   qualitySheet?.request?.abort();qualitySheet?.layout.disconnect();qualitySheet=null;
   if(panel.hidden)return;
   qualityControl?.dispose();qualityControl=null;
@@ -568,8 +576,18 @@ function syncRendition(sheet){
 }
 async function inspectQuality(sheet){
   sheet.request?.abort();
+  // Focus already rechecks the session. For a continuously active page,
+  // verify at most once a minute and only while these choices are visible.
+  clearTimeout(sheet.versionTimer);
+  const verify=()=>{
+    if(sheet!==qualitySheet||sheet.kind!=='track')return;
+    if(Date.now()-inspectionChecked>=60000)recheck();
+    sheet.versionTimer=setTimeout(verify,60000);
+  };
+  sheet.versionTimer=setTimeout(verify,Math.max(0,60000-(Date.now()-inspectionChecked)));
   sheet.source=playingDetails?.source||current.source;
-  const key=inspectionKey(sheet),entry=inspectedTiers.get(key),retry=sheet.state==='unknown'||staleLevels===sheet.id;
+  let key=inspectionKey(sheet);
+  const entry=inspectedTiers.get(key),retry=sheet.state==='unknown'||staleLevels===sheet.id;
   if(!retry&&entry?.until>Date.now()&&!audio.error){
     sheet.tiers=entry.tiers;sheet.state='ready';sheet.ref='';
     if(!sheet.speed)showDial(sheet,document.activeElement===sheet.loadingFocus);
@@ -586,6 +604,10 @@ async function inspectQuality(sheet){
     const result=await request('quality/'+sheet.id+'?'+params,undefined,false,controller.signal);
     if(controller.signal.aborted||leaving||!owner||sheet!==qualitySheet||current?.id!==sheet.id)return;
     if(!Object.hasOwn(platformNames,result.source)||playingDetails?.source&&playingDetails.source!==result.source)throw Error();
+    if(result.inspectionVersion){
+      syncInspectionVersion(result.inspectionVersion,false);
+      key=inspectionKey(sheet);
+    }
     sheet.source=result.source;
     if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];

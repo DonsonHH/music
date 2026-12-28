@@ -204,7 +204,7 @@ const scenarios={
    await click('main [data-track="l-brief"] [data-do^="more:"]');
    assert.match(await page.locator('main [data-track="l-brief"] .meta small').innerText(),/星海/);
    assert(await page.locator('#playerMenu [data-source-mode=audio]').isVisible());
-   await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+   await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
    await click('main [data-track="l-brief"] .rowPlay');
    await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.currentTime>.1&&a.duration>0&&a.duration<60});
    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');

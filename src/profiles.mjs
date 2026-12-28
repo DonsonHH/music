@@ -62,5 +62,7 @@ export function profiles(folder,pools,onChange,onExpired){
     clearInterval(timer);
     for(const p of entries.values())p.pool.reset();
   }
-  return {use,forget,publicLibrary:()=>entries.get('owner')?.library.snapshot(false),close};
+  // Session checks must not load a library or wake an idle resolver.
+  const inspectionVersion=id=>entries.get(id)?.accounts.inspectionVersion();
+  return {use,forget,inspectionVersion,publicLibrary:()=>entries.get('owner')?.library.snapshot(false),close};
 }

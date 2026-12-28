@@ -31,7 +31,7 @@ function updateLyricButton(){
   if(!button)return;
   const focus=!stageUI.hidden&&stageUI.classList.contains('alternate');
   const showLyrics=stageUI.hidden||(portrait()?!focus:focus);
-  button.innerHTML=icon(showLyrics?'lyrics':'artwork',21);
+  updateGlassLabel(button,icon(showLyrics?'lyrics':'artwork',21));
   button.title=stageUI.hidden?'沉浸歌词':showLyrics?'展开歌词':'大封面';
   button.setAttribute('aria-label',button.title);
   button.setAttribute('aria-pressed',String(!showLyrics));

@@ -107,7 +107,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
       if(params.has('profile')&&params.get('profile')!==userId)fail(404,'曲目不存在');
       const secure=origin?'; Secure':'';
       const setSession=(id,ttl)=>res.setHeader('Set-Cookie',(origin?'__Host-dm=':'dm=')+id+'; HttpOnly; Path=/; SameSite=Strict; Max-Age='+ttl+secure);
-      const summary=()=>({owner:signedIn,user:viewer,policy:identity.policy(),remaining:signedIn?session.expires-Date.now():0});
+      const summary=()=>({owner:signedIn,user:viewer,policy:identity.policy(),remaining:signedIn?session.expires-Date.now():0,
+        inspectionVersion:signedIn?people.inspectionVersion(userId):undefined});
       const sessionValid=()=>!signal.aborted&&!!session&&sessions.get(sid)===session;
       function requireUser(){if(!sessionValid())fail(401,'请先登录')}
       async function readChange(limit){
@@ -127,7 +128,7 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         try{snapshot=people.use(user.id,cleanup).library.snapshot(true)}
         catch{return json(res,{ok:true,user,libraryPending:true})}
         return json(res,{ok:true,user,library:{owner:true,user,policy:identity.policy(),
-          remaining:sessionMs,...snapshot}});
+          remaining:sessionMs,inspectionVersion:people.inspectionVersion(user.id),...snapshot}});
       }
       if(!write&&path==='/api/session')return json(res,summary());
       if(write&&path==='/api/login'){

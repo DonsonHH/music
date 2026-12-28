@@ -95,7 +95,7 @@ function armExpiry(ms){
 let checkingSession=false,loadedLibrary=false;
 async function recheck(){
   if(!loadedLibrary||leaving||document.hidden||checkingSession)return;
-  const previous=viewer?.id;
+  const previous=viewer?.id,version=inspectionVersion;
   checkingSession=true;
   try{
     const data=await request('session');
@@ -105,6 +105,7 @@ async function recheck(){
     policy=data.policy;
     if(owner){
       armExpiry(data.remaining);
+      if(inspectionVersion===version)syncInspectionVersion(data.inspectionVersion);
       if(controlsChanged){
         if(menuTrigger?.dataset.do.startsWith('more:'))closePlayerMenu(true,true);
         if(modal.querySelector('[data-do^="download:"]')||modal.querySelector('[data-do^="downloadPart:"]'))modal.close();
@@ -115,7 +116,9 @@ async function recheck(){
       if(!policy.registrationOpen)button?.remove();
       else if(!button)$('login').insertAdjacentHTML('afterend',registerLink());
     }
-  }catch{}finally{checkingSession=false}
+  }catch{
+    if(owner&&!leaving&&viewer?.id===previous&&inspectionVersion===version)syncInspectionVersion();
+  }finally{checkingSession=false}
 }
 window.addEventListener('storage',e=>{if(owner&&e.key==='dm.logout'||e.key==='dm.accountChange')clearSession()});
 window.addEventListener('pageshow',event=>{if(event.persisted)recheck()});
@@ -158,8 +161,10 @@ async function request(path,data,raw,signal){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
     throw Object.assign(problem(undefined,json?.error||'连接失败'),{ref:hasRef?ref:''});
   }
-  if(path.startsWith('quality/')&&r.headers.has('x-music-levels-ttl'))
-    json.remainingMs=Number(r.headers.get('x-music-levels-ttl'));
+  if(path.startsWith('quality/')){
+    if(r.headers.has('x-music-levels-ttl'))json.remainingMs=Number(r.headers.get('x-music-levels-ttl'));
+    json.inspectionVersion=r.headers.get('x-music-levels-version');
+  }
   return json;
 }
 async function refresh(initial){
@@ -180,6 +185,7 @@ async function refresh(initial){
     trail=[{view:'home',top:0}];at=0;view='home';settingsTab='playback';platformData={};cancelAccountCheck();
     hydratePreferences();
   }
+  syncInspectionVersion(data.inspectionVersion,false);
   armExpiry(data.remaining);library=data.tracks;loadedLibrary=true;
   mixes[0].ids=['coast','morning','radio','evening','summit','tide',...library.filter(t=>t.public&&t.source!=='studio').map(t=>t.id)];
   for(const t of [...(data.recent||[]),...library])db.set(t.id,t);
@@ -390,27 +396,30 @@ async function search(){
 }
 
 function player(){
-  cancelRepeat();closePlayerMenu(false,true);hideQuality();
+  cancelRepeat();hideQuality($('qualityMenu').contains(document.activeElement));
+  const refocus=syncPlaybackMenu();
   $('player').classList.toggle('idle',!current);
   if(!current){
     $('now').innerHTML=`<span class="idleMusic">${icon('music',22)}</span><small>选择一首歌</small>`;
     controlButtons();tintPlayer(null);
-    $('tools').innerHTML='<button class="qualityBadge" data-do="quality"></button>'+btn('queue','播放队列','songs',22);
+    if(!queueTrigger()||$('volume'))$('tools').innerHTML='<button class="qualityBadge" data-do="quality"></button>'+btn('queue','播放队列','songs',22);
     progress();updateStream();queueState();renderQueue();return;
   }
   const t=current;
   $('now').innerHTML=`<button data-do="stage" class="open"><span class="mini">${picture(t)}${icon('up',20)}</span><span class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small><small class="dockLine" hidden></small></span></button>${heart(t.id)}`;
   tintPlayer(t);controlButtons();
-  $('tools').innerHTML='<button class="qualityBadge" data-do="quality">'+shortQuality()+'</button>'+
-    '<div class="volumeBox">'+btn('mute',audio.muted||!audio.volume?'取消静音':'静音',audio.muted||!audio.volume?'mute':'volume',19)+
-    `<span class="liquidRange"><input type="range" id="volume" aria-label="音量" min="0" max="100" value="${audio.muted?0:Math.round(audio.volume*100)}"><i class="rangeOrb" aria-hidden="true"></i></span></div>`+
+  // Keep the queue's real trigger and its glass connection across advances.
+  if(!$('volume'))$('tools').innerHTML='<button class="qualityBadge" data-do="quality"></button>'+
+    '<div class="volumeBox">'+btn('mute','静音','volume',19)+
+    '<span class="liquidRange"><input type="range" id="volume" aria-label="音量" min="0" max="100"><i class="rangeOrb" aria-hidden="true"></i></span></div>'+
     btn('lyricView','沉浸歌词','lyrics',21)+btn('queue','播放队列','songs',22);
-  updateLyricButton();
+  updateLyricButton();syncVolume();
   queueState();
-  paint($('volume')); progress();updateStream();
+  progress();updateStream();
   paintDockLine();
   if(isShown(queuePanel)){renderQueue(true);placeQueue()}
   if(!$('stage').hidden)stageArt();
+  if(refocus)sleeve.querySelector('[data-do^="more:"]')?.focus({preventScroll:true});
 }
 function controlButtons(){
   const bar=$('controls');
@@ -751,12 +760,18 @@ $('seek').oninput=e=>{
   else {const key=playKey;audio.addEventListener('loadedmetadata',()=>{if(key===playKey)requestSeek(audio.duration*ratio)},{once:true})}
   scrollUntil=0;
 };
+function syncVolume(){
+  const muted=audio.muted||!audio.volume,volume=$('volume');
+  volume.value=muted?0:Math.round(audio.volume*100);paint(volume);
+  const mute=$('tools').querySelector('[data-do="mute"]');
+  const label=muted?'取消静音':'静音';
+  if(mute.title===label)return;
+  updateGlassLabel(mute,icon(muted?'mute':'volume',19));
+  mute.title=label;mute.setAttribute('aria-label',label);
+}
 $('tools').oninput=e=>{
   if(e.target.id!=='volume')return;
-  audio.muted=false;audio.volume=e.target.value/100;save('volume',audio.volume);paint(e.target);
-  const mute=$('tools').querySelector('[data-do="mute"]');
-  mute.innerHTML=icon(audio.volume?'volume':'mute');
-  mute.title=audio.volume?'静音':'取消静音';mute.setAttribute('aria-label',mute.title);
+  audio.muted=false;audio.volume=e.target.value/100;save('volume',audio.volume);syncVolume();
 };
 // Only labelled production roles count as credits. Ordinary lyrics containing
 // a colon and titles without a role stay on the sung timeline.
@@ -1136,7 +1151,7 @@ async function action(code,trigger){
   case 'prev':step(-1);break;
   case 'loop':case 'queueLoop':selectRepeat((loop+1)%3,act==='loop');break;
   case 'shuffle':case 'queueShuffle':random=!random;controlButtons();if(act==='shuffle')toast(random?'随机播放':'已关闭随机播放');break;
-  case 'mute':audio.muted=!audio.muted;if(!audio.volume){audio.volume=.65;audio.muted=false}player();break;
+  case 'mute':audio.muted=!audio.muted;if(!audio.volume){audio.volume=.65;audio.muted=false}syncVolume();break;
   case 'queue':showQueue();break;
   case 'findQueue':findInQueue($('queueFind').parentElement.hidden);break;
   case 'resetQueueFind':case 'locateCurrent':findInQueue(false);break;

@@ -60,6 +60,10 @@ async function qrImage(data,source,signal){
 export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}){
   const pending=new Map(),busy=new Set(),lastStart=new Map();
   const revisions=new Map(),reads=new Map();
+  // Public, opaque and local to this one profile. No credential hash or
+  // binding identifier is needed for another tab/device to discard its UI.
+  let version=randomBytes(12).toString('hex');
+  function changeVersion(){version=randomBytes(12).toString('hex')}
   function revision(name,value){
     const fingerprint=createHash('sha256').update(value||'').digest('hex');
     const previous=revisions.get(name);
@@ -68,6 +72,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       // The first read identifies the existing resolver state, even if it
       // already has a saved grant. Writes still invalidate the whole pool.
       const inspection=previous?id:'';
+      if(previous)changeVersion();
       revisions.set(name,{fingerprint,id,inspection});
     }
     return revisions.get(name).id;
@@ -84,7 +89,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     signal.throwIfAborted();
     if(version!==checkRevision)error(409,'平台检查已更新');
   }
-  function invalidate(){bindingGeneration++;resetCheck();ownerPool.reset();onBindingChange()}
+  function invalidate(){bindingGeneration++;changeVersion();resetCheck();ownerPool.reset();onBindingChange()}
   // The resolver caches its list of QQ tiers for the life of a binding.
   // Recheck the same public reference on demand, separate from stream startup.
   // Neither the resolved URL nor raw platform diagnostics belong in the API.
@@ -159,6 +164,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       // claiming that the credential has expired. Keep the two distinct.
       const expiredWarning=name==='qq'?/expired|未登录|失效|过期|invalid (cookie|token)/i.test(warning):
         /expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
+      const wasExpired=!!grant.expired;
       if(bound&&expiredWarning){
         if(!grant.expired){
           // A later positive status may restore this credential. Neither
@@ -168,6 +174,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
         }
         grant.expired=true;
       }else if(name!=='qq'&&!warning&&settings?.audioQualityOptions?.[name]?.length)grant.expired=false;
+      if(wasExpired!==!!grant.expired)changeVersion();
       // Reading the cookie list alone never clears a confirmed expiry. A
       // new credential gets its own fresh revision in revision() above.
       const expired=bound&&!!grant.expired;
@@ -364,5 +371,5 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     const grant=revisions.get(source);
     return busy.has(source)||grant?.expired?null:grant?.inspection??'';
   }
-  return {handle,forget,boundSources,inspectionGrant,isBusy:()=>busy.size>0||reads.size>0};
+  return {handle,forget,boundSources,inspectionGrant,inspectionVersion:()=>version,isBusy:()=>busy.size>0||reads.size>0};
 }

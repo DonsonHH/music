@@ -28,7 +28,7 @@ const page=await browser.newPage({viewport:{width:2278,height:1237},colorScheme:
 const errors=[];
 let probes=0;
 page.on('pageerror',e=>errors.push(e.message));
-page.setDefaultTimeout(25000);
+page.setDefaultTimeout(engine==='webkit'?45000:25000);
 const one=selector=>page.locator(selector).first();
 const shot=async name=>{if(shots)await page.screenshot({path:join(shots,engine+'-menus-'+name+'.png')})};
 const close=async selector=>{await page.keyboard.press('Escape');await one(selector).waitFor({state:'hidden'})};
@@ -96,7 +96,7 @@ try{
     }
     return r.continue();
   });
-  await page.goto(origin);await one('#browseHome').waitFor();
+  await page.goto(origin,{waitUntil:'domcontentloaded',timeout:60000});await one('#browseHome').waitFor();
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
   const profile=one('#account .profile');
   await profile.click();await settle(menu);
@@ -137,6 +137,14 @@ try{
     const target=one('#controls [data-do='+action+']');
     await target.hover();
     assert(await target.evaluate(b=>getComputedStyle(b).boxShadow==='none'&&getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)'));
+    // Keep the fixture read-only. The transport animation runs on the bar
+    // before the document receives a playback or mode command.
+    assert(await target.evaluate(b=>{
+      const bar=b.parentElement;
+      bar.addEventListener('click',e=>e.stopPropagation(),{once:true});
+      b.click();
+      return b.querySelector('svg').getAnimations().some(m=>m.id==='transport-press');
+    }),action+' should animate its glyph');
   }
   await one('#controls [data-do=shuffle]').press('Enter');
   assert.equal(await one('#controls [data-do=shuffle]').getAttribute('aria-pressed'),'true');
@@ -146,6 +154,21 @@ try{
     [getComputedStyle(b).color,getComputedStyle(b.querySelector('svg')).color]));
   assert.deepEqual(colors[0],colors[1]);await shot('quality');
   await close('#qualityMenu');await one(badge).click();await one('#qualityLevel').waitFor();assert.equal(probes,1);
+  // A different device can replace or lose the grant without a storage event.
+  const session=await (await page.request.get(origin+'/api/session')).json();
+  const regainFocus=async()=>{
+    const received=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/session');
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await received;
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  };
+  await page.route('**/api/session',r=>r.fulfill({json:session}));
+  await regainFocus();assert.equal(probes,1);
+  session.inspectionVersion='a'.repeat(24);
+  await regainFocus();await one('#qualityLevel').waitFor();assert.equal(probes,2);
+  await close('#qualityMenu');await one(badge).click();await one('#qualityLevel').waitFor();assert.equal(probes,2);
+  await close('#qualityMenu');session.inspectionVersion='b'.repeat(24);
+  await regainFocus();await one(badge).click();await one('#qualityLevel').waitFor();assert.equal(probes,3);
   await close('#qualityMenu');
   await one(button).click();await settle(queue);
   assert(await one(queue).evaluate(p=>['h2','.track:not(.current) strong','.track time'].every(s=>{

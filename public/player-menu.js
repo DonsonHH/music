@@ -3,6 +3,21 @@
 const playerMenu=$('playerMenu');
 let menuTrigger,menuTop;
 const menuLayout=new ResizeObserver(placePlayerMenu);
+function syncPlaybackMenu(){
+  if(!menuTrigger)return;
+  if(!menuTrigger.isConnected||!current&&menuTrigger.dataset.do==='loop'){
+    closePlayerMenu(false,true);return;
+  }
+  // Only a change in this recording's eligibility for "play next"
+  // invalidates its actions. Leave unrelated tracks and the account alone.
+  const action=menuTrigger.dataset.do;
+  if(!action.startsWith('more:'))return;
+  const queuedAction=!!playerMenu.querySelector('[data-do^="enqueue:"]');
+  if(queuedAction===(action.slice(5)!==current?.id))return;
+  const focused=playerMenu.contains(document.activeElement),onSleeve=sleeve.contains(menuTrigger);
+  closePlayerMenu(focused&&!onSleeve,true);
+  return focused&&onSleeve;
+}
 function closePlayerMenu(focus=false,immediate=false){
   const button=menuTrigger;menuTrigger=null;
   menuLayout.disconnect();

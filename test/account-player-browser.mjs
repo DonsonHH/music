@@ -35,7 +35,7 @@ const source=await listen(createServer(async(req,res)=>{
     if(req.method==='POST'){link=false;return res.end('{}')}
     return res.end(JSON.stringify(link?{netease:'unit-test'}:{}));
   }
-  if(path==='/music/lyric')return res.end('[00:00]Opening\n[00:10]First\n[00:24]Second\n[00:32]Third\n[01:00]Bridge');
+  if(path==='/music/lyric')return res.end('[00:00]Opening\n[00:10]First\n[00:24]Second\n[00:32]Third\n[01:00]Bridge across the northern bay in the light of the last summer afternoon');
   if(path==='/music/cover_proxy')return sendFile(req,res,resolve(link?'public/art/evening.webp':'public/art/morning.webp')).catch(()=>res.destroy());
   if(path==='/music/download'){
     const tier=new URL(req.url,'http://localhost').searchParams.get('quality');
@@ -78,6 +78,12 @@ try{
   await page.keyboard.press('Escape');
   await page.locator('[data-pref=offset]').fill('5');assert.equal(await line(),'Third');
   await page.locator('[data-pref=offset]').fill('0');assert.equal(await line(),'Second');
+  const dockHeart=page.locator('#now [data-do^="like:"]'),heartBox=await dockHeart.boundingBox();
+  await page.locator('audio').evaluate(a=>a.currentTime=63);
+  await wait(()=>document.querySelector('#now .dockLine').textContent.startsWith('Bridge across'));
+  if(heartBox)assert(Math.abs((await dockHeart.boundingBox()).x-heartBox.x)<1,'a long lyric must not move the heart');
+  await page.locator('audio').evaluate(a=>a.currentTime=27.3);
+  await wait(()=>document.querySelector('#now .dockLine').textContent==='Second'&&!document.querySelector('audio').seeking);
   assert(await paused());
   console.log(engine,width,'paused lyrics and offset passed');
   // Count changes to the selected rendition, not the browser's Range requests.
@@ -199,8 +205,25 @@ try{
   await click('#tools [data-do=queue]');await click('#queue .current [data-do^="dequeue:"]');
   await wait(()=>document.querySelector('#queue .current')?.dataset.track==='s-76'&&document.querySelector('audio').currentTime>.12);
   assert(!await paused());assert(await aligned());
+  const queueAnchor=await page.locator('#tools [data-do=queue]').elementHandle();
+  const finishSong=()=>page.locator('audio').evaluate(a=>a.dispatchEvent(new Event('ended')));
+  await finishSong();
+  await wait(()=>document.querySelector('#queue .current')?.dataset.track==='s-77'&&document.querySelector('audio').currentTime>.1);
+  assert(await queueAnchor.evaluate(b=>b.isConnected&&b.getAttribute('aria-expanded')==='true'));
   await page.keyboard.press('Escape');await click('.mainPlay');
   await wait(()=>document.querySelector('audio').paused);
+  if(width>970){
+    for(const [selector,id] of [['#account .profile','s-78'],['main [data-do="more:s-74"]','s-79']]){
+      await click(selector);await page.waitForSelector('#playerMenu button:focus');
+      const focused=await page.locator('#playerMenu button:focus').elementHandle();
+      await finishSong();
+      await page.waitForSelector('#now [data-do="like:'+id+'"]');
+      await wait(()=>!document.querySelector('audio').paused);
+      assert(await focused.evaluate(b=>b.isConnected&&b===document.activeElement),'automatic advance keeps unrelated menus usable');
+      await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
+      await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
+    }
+  }
   console.log(engine,width,'navigation, long queue and paused removal passed');
   await nav('#playlistNav [data-view=p-test]');await page.waitForSelector('main .empty');
   await click('#now .open');await click('.stageMeta [data-do^="more:"]');

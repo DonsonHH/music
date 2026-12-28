@@ -438,7 +438,7 @@ const discovery=(()=>{
     return `<div class="browseTitle${showCover?' remoteAlbum':isSearch?' searchHeading':''}">
       ${showCover?`<span class="browseArt browseHeadArt">${collectionArt(item,true)}</span>`:''}
       <div><h1 title="${esc(title)}">${esc(title)}</h1>${byline?`<small>${byline}</small>`:''}</div>
-      ${isSearch&&visible.length?`<span class="resultCount" aria-label="已加载 ${visible.length} 首">${visible.length} 首</span>`:''}
+      ${isSearch&&visible.length?`<span class="resultCount">已加载 ${visible.length} 首</span>`:''}
       ${extra}</div>
       ${tabs||selector||includeFilter?`<div class="browseTools">${tabs}${selector}${includeFilter?trackFilter(e):''}${find}</div>`:''}
       ${includeFilter?filters():''}${finder(e)}`;

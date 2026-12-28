@@ -265,15 +265,25 @@ function expiringSource(){
 }
 test('expiry followed by confirmation of the same binding must not revive cached premium tiers',async t=>{
  const {opts,state}=expiringSource(),{login,req}=await fixture(t,opts),sid=await login();
+ const peer=await login(),version=async()=> (await (await req('session',peer)).json()).inspectionVersion;
+ assert(!Object.hasOwn(await (await req('session')).json(),'inspectionVersion'));
+ const baseline=await version();
+ assert.match(baseline,/^[a-f0-9]{24}$/);
+ assert.equal((await (await req('library',sid)).json()).inspectionVersion,baseline);
  const status=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.netease;
  const read=async()=> (await (await req('quality/s-private',sid)).json()).tiers;
  const before=await status();
  assert.deepEqual(await read(),['standard','lossless']);
+ assert.equal(await version(),baseline,'reading a saved binding preserves the cache');
  state.expired=true;state.premium=false;
  assert((await status()).expired);
+ const expired=await version();
+ assert.notEqual(expired,baseline);
  assert.deepEqual(await read(),[]);
  state.expired=false;const restored=await status();
  assert(!restored.expired);
+ assert.notEqual(await version(),expired);
+ assert.notEqual(await version(),baseline);
  assert.equal(restored.revision,before.revision,'no credential was changed');
  assert.deepEqual(await read(),['standard']);
 });
@@ -326,6 +336,8 @@ test('a replaced grant cancels its pending track inspection and cached checks ca
    return {valid:true,preview_only:false,url:'https://example.invalid/'+(old?'F000old.flac':'M500new.mp3')};
  }});
  cookies.qq='old-cookie';const sid=await login();
+ const other=await login(),version=async()=> (await (await req('session',other)).json()).inspectionVersion;
+ const oldVersion=await version();
  const inspect=()=>req('quality/s-private?scope=owner',sid);
  const previous=inspect();await started.promise;
  const {id}=await (await req('platform',sid,{action:'start',source:'qq'})).json();
@@ -333,7 +345,10 @@ test('a replaced grant cancels its pending track inspection and cached checks ca
  replacement=true;release.resolve();
  assert.equal(result.status,200);assert.equal((await result.json()).status,'success');
  assert.equal((await previous).status,409,'the superseded request is stale, not a resolver outage');
- assert.deepEqual((await (await inspect()).json()).tiers,['standard']);
+ const fresh=await inspect(),newVersion=await version();
+ assert.notEqual(newVersion,oldVersion);
+ assert.equal(fresh.headers.get('x-music-levels-version'),newVersion);
+ assert.deepEqual((await fresh.json()).tiers,['standard']);
  assert(calls.filter(c=>c.path==='inspect').length<=6);
 });
 test('unconfirmed quality inspections and limits have a private reference without resolver details',async t=>{
