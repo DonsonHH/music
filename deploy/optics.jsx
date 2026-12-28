@@ -6,7 +6,7 @@ import {GlassActionButton} from '../vendor/liquid-glass/glass-action-button';
 import {GlassSlideToConfirm} from '../vendor/liquid-glass/glass-slide-to-confirm';
 import {GlassLens} from '../vendor/liquid-glass/glass-lens';
 import {openPopup,closePopup,detachPopup,clearPopups} from './music-popup';
-import {fields,releaseFields} from './music-widgets';
+import {fields,releaseFields,actionGroup} from './music-widgets';
 import {GlassLayer} from '../vendor/liquid-glass/glass-layer';
 import {getGlassEngine,setGlassTempo} from '../vendor/liquid-glass/engine';
 import {sweepFrom,sweepPage} from '../vendor/liquid-glass/glass-sweep';
@@ -252,6 +252,9 @@ function sync(){
 }
 window.dmGlass={
   show,clear,mountCheck,confirmLocal,
+  actionGroup(bar){
+    if(ready&&activate())actionGroup(bar);
+  },
   fields(container,onInput){
     if(ready&&activate())fields(container,onInput);
   },

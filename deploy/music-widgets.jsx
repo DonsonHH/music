@@ -5,6 +5,41 @@ import {flushSync} from 'react-dom';
 import {RangeSlider} from '../vendor/liquid-glass/controls/RangeSlider';
 import {Switch} from '../vendor/liquid-glass/controls/Switch';
 import {Checkbox} from '../vendor/liquid-glass/controls/Checkbox';
+import {GlassButtonGroup,GlassButtonGroupItem} from '../vendor/liquid-glass/glass-button-group';
+
+// Enhance just the one visible batch toolbar. The unmounted native toolbar
+// is also the recovery path if the renderer or connection is lost.
+let batch;
+function releaseBatch(){
+  if(!batch)return;
+  const {root,slot,bar}=batch;batch=null;
+  const command=slot.contains(document.activeElement)&&document.activeElement.dataset.do;
+  if(slot.isConnected){
+    slot.replaceWith(bar);
+    if(command)bar.querySelector(`[data-do="${CSS.escape(command)}"]`)?.focus({preventScroll:true});
+  }
+  root.unmount();
+}
+export function actionGroup(bar){
+  if(!bar||bar.closest('dm-actions')||bar.contains(document.activeElement)||bar.matches(':active'))return;
+  releaseBatch();
+  const slot=document.createElement('dm-actions');
+  const root=createRoot(slot,{onUncaughtError:()=>queueMicrotask(()=>{if(slot===batch?.slot)releaseBatch()})});
+  const buttons=Array.from(bar.querySelectorAll('button'));
+  batch={bar,slot,root};
+  bar.replaceWith(slot);
+  try{
+    flushSync(()=>root.render(
+      <GlassButtonGroup aria-label={bar.getAttribute('aria-label')} size="lg" surface="hybrid" loop className="browseActions">
+        {buttons.map(b=><GlassButtonGroupItem key={b.dataset.do} className={b.className}
+            aria-label={b.getAttribute('aria-label')} title={b.title} data-do={b.dataset.do}>
+          {/* Only the app's built-in SVG glyph, never provider HTML. */}
+          <span aria-hidden="true" dangerouslySetInnerHTML={{__html:b.querySelector('svg').outerHTML}}/>
+        </GlassButtonGroupItem>)}
+      </GlassButtonGroup>
+    ));
+  }catch{releaseBatch()}
+}
 
 const items=new Map();
 const inputSelector='input[data-pref],input[data-discovery-filter]';
@@ -62,6 +97,7 @@ function release(slot){
   root.unmount();
 }
 export function releaseFields(all=false){
+  if(batch&&(all||!batch.slot.isConnected))releaseBatch();
   for(const el of items.keys())if(all||!el.isConnected)release(el);
 }
 function mount(input,onInput){

@@ -7,7 +7,7 @@ import {GlassPopupAnchor,GlassPopupSurface,useGlassPopup} from '../vendor/liquid
 
 const open=new Map();
 function Connected({trigger,frame,opening}){
-  const popup=useGlassPopup({opening,tempo:'quick',surface:'hybrid'});
+  const popup=useGlassPopup({opening,tempo:opening==='morph'?'default':'quick',surface:'hybrid'});
   return <>
     {createPortal(<GlassPopupAnchor popup={popup}/>,trigger)}
     {createPortal(<GlassPopupSurface popup={popup}/>,frame)}
