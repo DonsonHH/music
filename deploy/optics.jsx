@@ -280,5 +280,10 @@ reduce.addEventListener('change',sync);
 navigator.connection?.addEventListener?.('change',sync);
 // A retained lens is only a rendering cache. Never keep old account surfaces.
 window.addEventListener('dm:glass-clear',clear);
+window.addEventListener('dm:glass-unavailable',()=>{
+  // Existing hosts get their lost() callback first. Keep the open native
+  // controls and focus in place, but do not enhance any new ones.
+  enabled=ready=false;
+},{once:true});
 const current=document.querySelector('[data-glass]:hover,[data-glass]:active');
 if(current&&!document.getElementById('player'))show(current);

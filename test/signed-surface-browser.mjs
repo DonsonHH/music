@@ -580,20 +580,23 @@ async function coldPopup(){
   // compilation and rendering, and detect calls that would synchronously wait.
   await page.evaluate(()=>{
     const gl=WebGL2RenderingContext.prototype,link=gl.linkProgram,read=gl.getProgramParameter;
-    const source=gl.shaderSource,attach=gl.attachShader,frames=new WeakSet();
-    const pending=new WeakSet(),state=window.coldLinks={menus:0,blocked:0,hold:true};
+    const source=gl.shaderSource,attach=gl.attachShader,frames=new WeakSet(),menus=new WeakSet();
+    const pending=new WeakSet(),state=window.coldLinks={menus:0,queries:0,blocked:0,hold:true};
     gl.shaderSource=function(shader,code){
       if(code.includes('#define FRAME\n'))frames.add(shader);
       return source.call(this,shader,code);
     };
     gl.attachShader=function(p,shader){
-      if(frames.has(shader))state.menus++;
+      if(frames.has(shader)){menus.add(p);state.menus++}
       return attach.call(this,p,shader);
     };
     gl.linkProgram=function(p){pending.add(p);return link.call(this,p)};
     gl.getProgramParameter=function(p,key){
       if(state.hold&&pending.has(p)){
-        if(key===0x91b1)return false; // COMPLETION_STATUS_KHR
+        if(key===0x91b1){ // COMPLETION_STATUS_KHR
+          if(menus.has(p))state.queries++;
+          return false;
+        }
         if(key===this.LINK_STATUS)state.blocked++;
       }
       return read.call(this,p,key);
@@ -619,6 +622,12 @@ async function coldPopup(){
   await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
   await menu.waitFor({state:'detached'});
   assert.equal(await priority.getAttribute('value'),'qq');
+  await page.waitForTimeout(450);
+  const abandoned=await page.evaluate(()=>window.coldLinks.queries);
+  assert(abandoned>0,'the driver probe must observe an unfinished menu shader');
+  await page.waitForTimeout(650);
+  assert.equal(await page.evaluate(()=>window.coldLinks.queries),abandoned,
+    'closing a cold popup stops polling its driver even if it never finishes');
   await page.evaluate(()=>{window.coldLinks.hold=false});
   await priority.click();await menu.waitFor();
   await page.waitForFunction(()=>{

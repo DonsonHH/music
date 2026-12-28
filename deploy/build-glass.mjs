@@ -50,14 +50,41 @@ function schedule(source,anchor,replacement){
 let webEngine=schedule(engine,'const LAST = [EVERY, EVERY & ~FACED]','const LAST: number[] = []');
 const parallel="const beside = gl.getExtension('KHR_parallel_shader_compile')";
 webEngine=schedule(webEngine,parallel,parallel+'\n  if (!beside) return null');
+// Both the renderer and the cross-fade mixer can request a program before
+// the idle warm-up sees it. Each program is linked once. Share a short
+// negative result across animation frames and keep a completed result.
+const completion='const compiled = (program: WebGLProgram) => !beside || !!gl.getProgramParameter(program, beside.COMPLETION_STATUS_KHR)';
+webEngine=schedule(webEngine,completion,`const nextCheck = new WeakMap<WebGLProgram, number>()
+  const compiled = (program: WebGLProgram) => {
+    const due = nextCheck.get(program)
+    if (due === 0) return true
+    const now = performance.now()
+    if (due && now < due) return false
+    const done = !!gl.getProgramParameter(program, beside.COMPLETION_STATUS_KHR)
+    nextCheck.set(program, done ? 0 : now + 64)
+    return done
+  }`);
+const mixer='if (!m || m.sure) return !!m';
+webEngine=schedule(webEngine,mixer,mixer+'\n    if (!compiled(m.program)) return false');
 // Starting the transient neck shader for a menu that disappears at once
 // can stall the *next* page on the same GPU process even after this closes.
 // Let the first frame-bearing view settle before opting into that family.
 const start='const start = (parts: number) => {';
-webEngine=schedule(webEngine,start,`let framesWanted = false
+webEngine=schedule(webEngine,start,`const warmUntil = new WeakMap<WebGLProgram, number>()
+  const linkBudget = 15000
+  let framesWanted = false
   ${start}
     if (!framesWanted && (parts & PARTS.frame)) return undefined`);
-webEngine=schedule(webEngine,'gl.linkProgram(started)','gl.linkProgram(started)\n    gl.flush()');
+webEngine=schedule(webEngine,'gl.linkProgram(started)',`gl.linkProgram(started)
+    gl.flush()
+    warmUntil.set(started, performance.now() + linkBudget)`);
+// Visible menus own their retry timers. An abandoned menu must not keep
+// the idle warm-up alive. Bound speculative work for other programs too.
+const cold='const cold = [...programs.values()].filter(';
+webEngine=schedule(webEngine,cold,`const now = performance.now()
+    const cold = [...programs.values()].filter(p =>
+      !(p.parts & PARTS.frame) && now < (warmUntil.get(p.started) ?? 0)
+    ).filter(`);
 // pick returns undefined while a link is in flight and null on actual failure.
 // Never ask for LINK_STATUS until the nonblocking completion query succeeds.
 const pick='const pick = (need: number): Drawing | null';
@@ -72,7 +99,7 @@ webEngine=schedule(webEngine,draw,`const pending = new WeakMap<GlassView, { atte
     const wait = pending.get(v) ?? { attempts: 0, queued: false }
     if (wait.queued) return
     // Count actual retries, so a background tab can't exhaust the budget.
-    if (wait.attempts * retryDelay >= 15000) return giveUp(null)
+    if (wait.attempts * retryDelay >= linkBudget) return giveUp(null)
     wait.queued = true
     pending.set(v, wait)
     setTimeout(() => {
@@ -100,6 +127,9 @@ const drawn='    v.drawn?.()';
 webEngine=schedule(webEngine,drawn,`    if (v.canvas.parentElement?.localName === 'dm-popup' && !v.canvas.hasAttribute('data-painted'))
       v.canvas.setAttribute('data-painted', '')
 `+drawn);
+webEngine=schedule(webEngine,'    engine = after\n',`    engine = after
+    if (after === null) window.dispatchEvent(new Event('dm:glass-unavailable'))
+`);
 const built=await require('esbuild').build({
   plugins:[{name:'on-demand-programs',setup(build){
     build.onLoad({filter:/[/\\]liquid-glass[/\\]engine\.ts$/},()=>({
