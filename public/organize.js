@@ -479,7 +479,8 @@ async function commitPlaylist(panel,list,ids,name){
     }
     if(!active())return;
     const action=picking?'fillList':'more:'+ids[0];
-    const opener=$('content').querySelector('[data-do="'+CSS.escape(action)+'"]');
+    const root=!picking&&isShown(stageUI)?sleeve:$('content');
+    const opener=root.querySelector('[data-do="'+CSS.escape(action)+'"]');
     hideDialog();toast(picking?'已添加 '+ids.length+' 首':'已加入「'+(list?.name||name)+'」',true);
     const restore=()=>{if(!modal.open&&opener?.isConnected)opener.focus({preventScroll:true})};
     if(modal.open)modal.addEventListener('close',restore,{once:true});else restore();

@@ -150,11 +150,22 @@ function stageArt(){
     edge.addEventListener('lostpointercapture',cancelEdge);
     edge.addEventListener('pointercancel',cancelEdge);
   }
-  sleeve.querySelector('.stageMeta').innerHTML=`<div class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}${t.album&&t.album!==t.title?' · '+esc(t.album):''}</small></div>
-    ${heart(t.id)}${btn('more:'+t.id,'更多操作','more',24)}`;
-  const more=sleeve.querySelector('.stageMeta [data-do^="more:"]');
-  more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls','playerMenu');
-  more.setAttribute('aria-expanded','false');
+  const meta=sleeve.querySelector('.stageMeta');
+  // A library refresh can complete while the listener has moved focus.
+  // Keep both action buttons for this recording, including their glass.
+  if(!meta.firstElementChild){
+    meta.innerHTML='<div class="meta"><strong></strong><small></small></div>'+heart(t.id)+btn('more:'+t.id,'更多操作','more',24);
+    const more=meta.querySelector('[data-do^="more:"]');
+    more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls','playerMenu');
+    more.setAttribute('aria-expanded','false');
+  }
+  meta.querySelector('strong').textContent=t.title;
+  meta.querySelector('small').textContent=t.artist+(t.album&&t.album!==t.title?' · '+t.album:'');
+  const like=meta.querySelector('[data-do^="like:"]'),liked=likes.includes(t.id);
+  if(like.classList.contains('liked')!==liked){
+    like.classList.toggle('liked',liked);like.title=liked?'取消喜欢':'喜欢';
+    like.setAttribute('aria-label',like.title);updateGlassLabel(like,icon('heart',20,liked));
+  }
   progress();
 }
 function applyColors(colors,dim=0){

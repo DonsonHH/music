@@ -516,3 +516,15 @@ test('active FLAC quality uses its stream header, never the nominal bitrate or t
     assert.equal(client.details(item).observedQuality,expected);
   }
 });
+
+test('reported quality uses only compatible provider tiers and rejects ambiguous rates',async()=>{
+  const {qualityFromRate}=await import('../src/music-rules.mjs');
+  assert.equal(qualityFromRate('bilibili',192),'high');
+  assert.equal(qualityFromRate('soda',64),'standard');
+  assert.equal(qualityFromRate('soda',128),'higher');
+  assert.equal(qualityFromRate('qq',192),undefined);
+  assert.equal(qualityFromRate('qq',256),undefined);
+  assert.equal(qualityFromRate('netease',192),'higher');
+  assert.equal(qualityFromRate('qq',320),'high');
+  assert.equal(qualityFromRate('spotify',128),undefined);
+});

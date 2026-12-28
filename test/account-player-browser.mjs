@@ -220,6 +220,15 @@ try{
   await nav('#playlistNav [data-view=p-all]');await click('#now .open');
   await click('.stageMeta [data-do^="more:"]');
   assert.equal(await page.locator('#playerMenu [data-do^="unlist:"]').count(),1);
+  const moreButton=page.locator('.stageMeta [data-do^="more:"]');
+  const unlist=page.locator('#playerMenu [data-do^="unlist:"]');
+  await page.route('**/api/lists',route=>route.fulfill({status:409,json:{error:'歌单修改冲突'}}),{times:1});
+  await unlist.click();await wait(()=>document.querySelector('#notice').textContent.includes('歌单修改冲突'));
+  assert(await moreButton.evaluate(b=>b===document.activeElement));
+  await moreButton.click();await unlist.click();
+  await wait(()=>document.querySelector('#notice').textContent.includes('已从歌单移除'));
+  assert(await moreButton.evaluate(b=>b===document.activeElement),'the current stage keeps focus after the library refresh');
+  await moreButton.click();assert.equal(await unlist.count(),0);
   await page.keyboard.press('Escape');await page.locator('#playerMenu').waitFor({state:'hidden'});
   await page.waitForSelector('#verses .active');
   console.log(engine,width,'contextual song actions and focus passed');

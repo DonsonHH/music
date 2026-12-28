@@ -3,21 +3,12 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {matchQuery,sameCredits} from './variants.mjs';
-import {allowedTrack,sourceNames,previewSource,audioLevels,tierBitrate} from './music-rules.mjs';
+import {allowedTrack,sourceNames,previewSource,audioLevels,tierBitrate,compatibleQuality as qualityFor} from './music-rules.mjs';
 import {mp3FrameDuration} from './files.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
 const platforms = ['netease','qq','kuwo','kugou'];
 export {allowedTrack,sourceNames};
-function qualityFor(source,requested){
-  if(previewSource(source))return 'preview';
-  if(['master','ultra','atmos','atmos_51'].includes(requested)&&source!=='qq')requested='lossless';
-  if(requested==='higher'&&!['netease','joox','jamendo','soda','fivesing'].includes(source))requested='high';
-  if(requested==='low'&&!['jamendo','joox','qianqian','migu','bilibili'].includes(source))requested='standard';
-  if(requested==='hires'&&['qq','qianqian','jamendo','joox'].includes(source))return 'lossless';
-  if(requested==='lossless'&&source==='bilibili'||source==='fivesing'&&['lossless','hires'].includes(requested))return 'high';
-  return requested;
-}
 export const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, (_,e) => {
   const n = Number(e.slice(1).replace(/^x/i,'0x'));
   return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[e] ?? (n>=0 && n<=0x10ffff?String.fromCodePoint(n):'');

@@ -49,10 +49,11 @@ playerMenu.addEventListener('click',event=>{
   event.stopPropagation();
   const item=event.target.closest('button');
   if(!menuTrigger||!item)return;
-  if(item.dataset.sourceMode)return showSources(item,menuTrigger);
+  const trigger=menuTrigger;
+  if(item.dataset.sourceMode)return showSources(item,trigger);
   closePlayerMenu(true);
   if(item.dataset.repeat!==undefined)return selectRepeat(Number(item.dataset.repeat));
-  if(item.dataset.do)action(item.dataset.do).catch(e=>toast(e.message));
+  if(item.dataset.do)action(item.dataset.do,trigger).catch(e=>toast(e.message));
 });
 function dismissPlayerMenu(event){
   if(menuTrigger&&!playerMenu.contains(event.target)&&!menuTrigger.contains(event.target))closePlayerMenu();

@@ -22,6 +22,24 @@ export const musicSupport=Object.freeze({
   recommend:['netease','qq','kugou','kuwo','spotify']
 });
 export const previewSource=source=>source==='apple'||source==='spotify';
+export function compatibleQuality(source,requested){
+  if(previewSource(source))return 'preview';
+  if(['master','ultra','atmos','atmos_51'].includes(requested)&&source!=='qq')requested='lossless';
+  if(requested==='higher'&&!['netease','joox','jamendo','soda','fivesing'].includes(source))requested='high';
+  if(requested==='low'&&!['jamendo','joox','qianqian','migu','bilibili'].includes(source))requested='standard';
+  if(requested==='hires'&&['qq','qianqian','jamendo','joox'].includes(source))return 'lossless';
+  if(requested==='lossless'&&source==='bilibili'||source==='fivesing'&&['lossless','hires'].includes(requested))return 'high';
+  return requested;
+}
+// The same nominal bitrate can identify a different tier on each platform.
+export function qualityFromRate(source,rate){
+  if(!rate||!Object.hasOwn(sourceNames,source))return;
+  const matches=Object.keys(bitrates).filter(id=>{
+    const expected=tierBitrate(source,id);
+    return compatibleQuality(source,id)===id&&Math.abs(rate-expected)<=expected*.15;
+  });
+  if(matches.length===1)return matches[0];
+}
 const versionWord=/\b(?:live|remix|demo|bootleg|acoustic|instrumental|karaoke|cover|rework|mashup)\b|现场|演唱会|混音|伴奏|翻唱|试唱|清唱|纯音乐版|加速版|降速版/i;
 const editWord=/\b(?:dj|spee?d[\s‐‑–—-]*up|slowed|nightcore)\b|慢速版/i;
 const editSuffix=/[\s‐‑–—·:|\p{Script=Han}-](?:dj(?:\s*(?:mix|edit|舞曲))?|spee?d[\s‐‑–—-]*up|slowed(?:\s*down)?(?:\s*(?:(?:[+&/]|and)\s*)?reverb)?|nightcore)(?:\s*(?:ver\.?|version|版))?$|慢速版$/iu;

@@ -874,6 +874,11 @@ function more(id,button,last=false){
       (isAdmin?option('visibility:'+id,t.public?'转为私人曲目':'加入公开精选',t.public?'lock':'radio'):''):'');
   const remove=(mine?.ids.includes(id)?option('unlist:'+id,'从这张歌单移除','close'):'')+
     (owner&&t.saved&&t.source!=='studio'?option('remove:'+id,'从曲库移除','trash'):'');
+  if(button?.closest('dialog')&&isShown(stageUI)){
+    hideDialog(true);
+    if(current?.id!==id)return;
+    button=sleeve.querySelector('.stageMeta [data-do^="more:"]');
+  }
   if(button?.closest('.stageMeta'))return openPlayerMenu(button,'更多操作',[quick,tools,remove],last);
   songSheet(t,'<div class="songChoices"><div class="songQuick">'+quick+'</div>'+
     (tools?'<div class="songOptions">'+tools+'</div>':'')+(remove?'<div class="songRemove">'+remove+'</div>':'')+'</div>');
@@ -935,7 +940,7 @@ function saveGuestLists(next){
   saveGuest('lists',next);
   lists=next;pruneListHistory();shell();render();
 }
-async function updateList(data){
+async function updateList(data,fromPlayer=false){
   const panel=modal.firstElementChild;
   const active=()=>!leaving&&isShown(modal)&&panel&&modal.contains(panel);
   const index=data.track?visible.findIndex(t=>t.id===data.track):-1;
@@ -953,10 +958,18 @@ async function updateList(data){
       return {...l,ids:l.ids.filter(x=>x!==data.track)};
     }));
   }catch(error){
+    if(fromPlayer){
+      if(!leaving)toast(committed?'歌单已更新，刷新页面后查看':error.message);
+      return false;
+    }
     if(!active())return false;
     if(committed){hideDialog();toast('歌单已更新，刷新页面后查看');return false}
     if(modal.querySelector('form'))throw error;
     formError(modal.querySelector('.songChoices')||modal,error.message);return false;
+  }
+  if(fromPlayer){
+    if(!leaving)toast('已从歌单移除',true);
+    return true;
   }
   if(!active())return false;
   modal.close();
@@ -1148,7 +1161,7 @@ async function action(code,trigger){
   }break;
   case 'addTo':playlistPicker(id);break;
   case 'put':await fileInList(extra,id);break;
-  case 'unlist':await updateList({id:view,track:id,remove:true});break;
+  case 'unlist':await updateList({id:view,track:id,remove:true},!!trigger?.closest('.stageMeta'));break;
   }
 }
 document.addEventListener('click',e=>{

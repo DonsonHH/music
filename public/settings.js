@@ -155,13 +155,7 @@ function deliveredTier(){
   if(Object.hasOwn(audioLevels,observedQuality))return observedQuality;
   if(['FLAC','ALAC','APE'].includes(format))return 'lossless';
   if(!['MP3','AAC','Ogg','M4A','MP4'].includes(format))return;
-  const rate=bitrate();
-  if(!rate)return;
-  const candidates=Object.keys(audioLevels).filter(id=>{
-    const expected=tierBitrate(source,id);
-    return expected&&Math.abs(rate-expected)<=expected*.15;
-  });
-  if(candidates.length===1)return candidates[0];
+  return qualityFromRate(source,bitrate());
 }
 function autoTier(sheet){
   const actual=deliveredTier();
@@ -175,8 +169,10 @@ function automaticLabel(tier){return tier?'自动（'+qualityLabels[tier]+'）':
 function shortQuality(){
   if(current&&!current.id.startsWith('s-'))return '原文件';
   if(!current)return qualityLabels[prefs.quality];
-  if(playingDetails?.preview??current.preview)return '试听';
-  return qualityFor()==='auto'?automaticLabel(autoTier(qualitySheet)):qualityLabels[deliveredTier()||qualityFor()];
+  if(playingDetails?.preview??(current.preview||qualitySheet?.id===current.id&&qualitySheet.state==='preview'))return '试听';
+  if(qualityFor()==='auto')return automaticLabel(autoTier(qualitySheet));
+  if(!playingDetails&&!audio.error)return qualityLabels[qualityFor()];
+  return qualityLabels[deliveredTier()]||'待确认';
 }
 function updateStream(){
   const title=document.querySelector('.prefHead strong');
@@ -205,9 +201,9 @@ function updateStream(){
     }
   }
   syncRendition(qualitySheet);
-  if(qualitySheet&&!qualitySheet.speed&&selectedTier()==='auto'){
-    if(qualitySheet.kind==='track'&&qualityControl)qualityControl.refreshAuto();
-    else if(qualitySheet.kind==='guest'||qualitySheet.tiers.length===1)syncOpenQuality();
+  if(qualitySheet&&!qualitySheet.speed&&!qualityControl?.previewing){
+    if(qualitySheet.marker!==autoMarker(qualitySheet))showDial(qualitySheet);
+    else if(selectedTier()==='auto')syncOpenQuality();
   }
   paintLyricSource();
   const artist=$('now').querySelector('.meta small');
@@ -236,6 +232,13 @@ function setSpeed(value){
 function currentLevel(){
   return qualitySheet?.speed?prefs.speed:selectedTier();
 }
+// A currently playing automatic rendition may be absent from /quality.
+// Let the listener see and keep it, but never request it as a manual tier.
+function autoMarker(sheet){
+  if(sheet.kind!=='track'||sheet.state!=='ready'||selectedTier()!=='auto')return;
+  const tier=deliveredTier();
+  if(tier&&!sheet.tiers.includes(tier))return tier;
+}
 function syncOpenQuality(velocity){
   const panel=$('qualityMenu');
   if(!qualitySheet||!isShown(panel))return;
@@ -244,7 +247,10 @@ function syncOpenQuality(velocity){
   if(qualitySheet.kind==='guest'&&!qualitySheet.speed)$('qualityTitle').textContent=selectedTier()==='auto'?shortQuality():'当前音源';
   const single=panel.querySelector('[data-do=onlyTier]');
   if(single){
-    single.textContent=selectedTier()==='auto'?automaticLabel(autoTier(qualitySheet)):qualityLabels[qualitySheet.tiers[0]];
+    const tier=qualitySheet.tiers[0];
+    const automatic=selectedTier()==='auto'&&autoTier(qualitySheet)===tier;
+    single.textContent=automatic?automaticLabel(tier):qualityLabels[tier];
+    single.setAttribute('aria-label',automatic?single.textContent+'，手动使用'+qualityLabels[tier]:'使用'+qualityLabels[tier]);
     single.setAttribute('aria-pressed',String(selectedTier()===qualitySheet.tiers[0]));
   }
   qualityControl?.commit(currentLevel(),velocity);
@@ -319,7 +325,9 @@ function positionQuality(){
 function qualityDial(panel,tiers,selection){
   const slider=$('qualityLevel'),thumb=panel.querySelector('.levelThumb'),fill=panel.querySelector('.levelFill');
   const lane=panel.querySelector('.levelLane'),last=tiers.length-1,speed=qualitySheet.speed;
+  const marker=qualitySheet.marker;
   const automatic=id=>id==='auto'&&qualitySheet.kind==='track'?autoTier(qualitySheet):undefined;
+  const choice=index=>marker&&tiers[index]===marker?'auto':tiers[index];
   const indexOf=id=>Math.max(0,tiers.indexOf(automatic(id)||id));
   const state={position:indexOf(selection)/last,width:0,height:0},springs={},moving=new Set();
   let width=slider.clientWidth,pointer,tracking=false,highlight='',lightweight=false,previewing=false;
@@ -363,7 +371,7 @@ function qualityDial(panel,tiers,selection){
   function preview(index,selected){
     previewing=selected===undefined;
     const id=tiers[index],auto=automatic(selected),marked=speed||previewing||selected===id||auto===id;
-    const label=speed?id+'×':selected==='auto'?automaticLabel(auto):marked?qualityLabels[id]:'选择音质';
+    const label=speed?id+'×':id===marker?automaticLabel(marker):selected==='auto'?automaticLabel(auto):marked?qualityLabels[id]:'选择音质';
     if(highlight===label)return;
     highlight=label;
     $('qualityTitle').textContent=(!speed&&qualitySheet.kind==='default'?'在线默认 · ':'')+label;
@@ -376,7 +384,7 @@ function qualityDial(panel,tiers,selection){
     slider.value=index*100;
     preview(index,id);animate('position',index/last,velocity);
   }
-  function confirm(){selectQuality(tiers[Math.round(slider.value/100)])}
+  function confirm(){selectQuality(choice(Math.round(slider.value/100)))}
   function move(e){
     if(pointer?.id!==e.pointerId)return;
     const {start,span,offset}=pointer;
@@ -412,7 +420,7 @@ function qualityDial(panel,tiers,selection){
     if(pointer?.id!==e.pointerId)return;
     if(!cancel)move(e);
     const velocity=pointer.tap!==undefined?undefined:e.timeStamp-pointer.time>80?0:pointer.velocity;
-    const tier=tiers[Math.round(slider.value/100)];
+    const tier=choice(Math.round(slider.value/100));
     clearTimeout(pointer.rest);
     pointer=null;slider.step=100;
     animate('width',0);animate('height',0);
@@ -450,7 +458,7 @@ function qualityDial(panel,tiers,selection){
   });
   resize.observe(slider);
   commit(selection);
-  return {commit,confirm,refreshAuto(){if(!previewing&&!pointer)commit('auto')},get dragging(){return !!pointer},dispose(){
+  return {commit,confirm,get previewing(){return previewing||!!pointer},get dragging(){return !!pointer},dispose(){
     resize.disconnect();
     const active=pointer;pointer=null;
     clearTimeout(active?.rest);
@@ -480,7 +488,9 @@ function showDial(sheet,focus=false){
   left.title=speed?'返回音质':'播放倍速 · '+prefs.speed+'×';
   left.setAttribute('aria-label',left.title);left.setAttribute('aria-pressed',String(speed));
   updateAutoButton(sheet);
-  const tiers=speed?playbackSpeeds:sheet.tiers;
+  sheet.marker=speed?undefined:autoMarker(sheet);
+  const tiers=speed?playbackSpeeds:sheet.marker?
+    Object.keys(audioLevels).filter(id=>id===sheet.marker||sheet.tiers.includes(id)):sheet.tiers;
   const name=speed?'播放倍速':sheet.kind==='default'?'在线默认音质':'本曲音质';
   actual.hidden=!speed&&!current;
   panel.setAttribute('aria-label',speed?'播放倍速':'音质与倍速');

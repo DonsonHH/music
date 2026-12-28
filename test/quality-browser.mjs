@@ -303,6 +303,7 @@ try{
   await page.route('**/api/quality/*',async r=>{await preview.promise;await r.fulfill({json:{source:'qq',tiers:[],state:'preview'}})},{times:1});
   await badge.click();await speed.click();await slider.waitFor();preview.resolve();
   await page.locator('[data-do=autoTier]:disabled').waitFor();
+  assert.equal(await badge.innerText(),'试听','inspection can confirm a sample ahead of playback');
   assert.equal(await slider.getAttribute('aria-label'),'播放倍速');
   await page.keyboard.press('Escape');
   await page.route('**/api/active/*',async r=>{
