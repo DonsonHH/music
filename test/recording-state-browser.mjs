@@ -246,6 +246,17 @@ const scenarios={
    await click('[data-do="browse:batch:play"]');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1&&window.startFeedback);
    assert.equal(await page.evaluate(()=>window.startFeedback),'已播放');
+
+   const pending=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
+   try{
+     await click('[data-do="browse:batch:play"]');
+     await click('[data-do="browse:select"]');
+     pending.release.resolve();
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+     await page.locator('[data-track-select]').first().check();
+     await click('[data-do="browse:batch:play"]');
+     assert.equal(await page.locator('#batchConfirm [data-do="browse:confirm"]').innerText(),'确认播放 1 首');
+   }finally{pending.release.resolve();handoff=null}
  },
  async qqPending({page,search,click,audio,pick}){
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};

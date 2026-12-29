@@ -728,8 +728,8 @@ const discovery=(()=>{
   },true);
   function feedback(e,label){
     clearTimeout(e.feedbackTimer);
-    e.feedback=label;
     if(e!==active||e.selecting)return;
+    e.feedback=label;
     selectionChanged(e);
     if(!label||e.playingId)return;
     e.feedbackTimer=setTimeout(()=>{
