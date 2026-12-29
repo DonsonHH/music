@@ -146,6 +146,17 @@ const scenarios={
      assert.equal(new URL(next).searchParams.get('fallback'),'0','a new preference only affects the next play');
    }finally{stall=null}
  },
+ async qqPinnedRestart({page,search,click,audio,pick}){
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.4&&document.querySelector('.qualityBadge').title.includes('QQ'));
+   const take=()=>audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
+   const first=await take();await pick('qq');
+   assert.equal(await take(),first,'pinning the current stream does not interrupt it');
+   await page.route('**/api/active/**',route=>route.fulfill({json:{restart:true}}));
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await page.waitForFunction(id=>new URL(document.querySelector('audio').src).searchParams.get('take')!==id,first);
+   assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('fallback')),'0','a manual pin takes precedence over the original request');
+ },
  async slowQQ({page,search,click,audio}){
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.3);
@@ -211,9 +222,17 @@ const scenarios={
  async cancelStart({page,search,click,audio}){
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
    try{
-     await search('授权状态');await page.locator('[data-do="browse:batch:play"]').press('Enter');
+     await search('授权状态');
+     // Expire the former loading-label timer while the response is still pending.
+     await page.evaluate(()=>{
+       const schedule=window.setTimeout;
+       window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===25000?0:ms,...args);
+     });
+     await page.locator('[data-do="browse:batch:play"]').press('Enter');
      await page.waitForFunction(()=>document.querySelector('audio').src.includes('/s-b?'));
      assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:cancel','keep the start control focused');
+     await click('[data-do="browse:select"]');await page.keyboard.press('Escape');
+     await page.locator('.browseActions button').first().focus();
      const button=page.locator('.browseActions button').first();
      assert.equal(await button.getAttribute('aria-label'),'取消加载');
      await page.keyboard.press('Enter');

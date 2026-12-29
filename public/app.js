@@ -539,6 +539,7 @@ function restartStream(){
   // Keep this play's source policy even if preferences changed mid-track.
   const params=new URLSearchParams(playParams);
   for(const key of ['retry','retryId','grant'])params.delete(key);
+  if(lockedRecording===current.id)params.set('fallback','0');
   params.set('take',newTake());
   rangeRestarted=true;delegated=false;playParams='?'+params;
   retryRendition('/api/audio/'+current.id+playParams);
@@ -588,7 +589,7 @@ function retryQuery(query,mode){
 }
 function setRetry(mode){playParams=retryQuery(playParams,mode)}
 function stopMedia(){
-  clearQQHelp();
+  discovery.endPlay('');clearQQHelp();
   cancelHandover();
   requestedLyrics=null;
   sourceReturn=null;lockedRecording='';

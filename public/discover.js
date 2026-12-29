@@ -454,7 +454,7 @@ const discovery=(()=>{
     const control=(act,label,ico,cls='')=>actionGlyph('browse:batch:'+act,label,ico,cls,none||e.batch||e.sending);
     const scope=!e.selecting&&e.result?.more&&e.params.op==='search';
     const playLabel=e.selecting?'播放':finding(e)?'播放结果':scope?'播放列表':'播放全部';
-    const play=e.batch||e.playingId?actionGlyph('browse:cancel','取消加载','close','primary loading'):
+    const play=e.batch||(!e.selecting&&e.playingId)?actionGlyph('browse:cancel','取消加载','close','primary loading'):
       control('play',e.feedback||playLabel,e.feedback==='已播放'?'check':'play','primary');
     const filter=actionGlyph('browse:filter','筛选','filter','browseFilter',!!e.batch);
     const download=can?control('download','下载','download','downloadTracks'):'';
@@ -504,7 +504,7 @@ const discovery=(()=>{
     if(!bar||!list)return;
     const focused=document.activeElement?.closest('.track')?.dataset.track;
     closeFilter();closeConfirmation();
-    clearTimeout(e.feedbackTimer);e.playingId=e.feedback='';
+    clearTimeout(e.feedbackTimer);e.feedback='';
     const returnTo=e.downloadOnly?'browse:batch:download':'browse:select';
     e.selecting=enabled;e.downloadOnly=enabled&&download;e.selected.clear();
     lockFinder(e);
@@ -731,11 +731,11 @@ const discovery=(()=>{
     e.feedback=label;
     if(e!==active||e.selecting)return;
     selectionChanged(e);
-    if(!label)return;
+    if(!label||e.playingId)return;
     e.feedbackTimer=setTimeout(()=>{
-      e.feedback='';e.playingId='';
+      e.feedback='';
       if(e===active&&!e.selecting)selectionChanged(e);
-    },label==='加载中'?25000:1400);
+    },1400);
   }
   for(const type of ['playing','pause'])document.addEventListener(type,event=>{
     const e=active;
@@ -745,12 +745,12 @@ const discovery=(()=>{
     e.playingId='';
     feedback(e,same&&type==='playing'?'已播放':'');
   },true);
-  function endPlay(){
+  function endPlay(label='重试'){
     if(!active?.playingId)return;
-    active.playingId='';feedback(active,'重试');
+    active.playingId='';feedback(active,label);
   }
   async function batch(e,action){
-    if(!e||e.batch||e.sending||(e.playingId&&action==='play'))return;
+    if(!e||e.batch||e.sending||(!e.selecting&&e.playingId&&action==='play'))return;
     if(!['play','queue','like','download','import'].includes(action))return;
     if(e.pending)return toast('列表正在加载，请稍后重试');
     if(action==='download'&&(typeof canDownload!=='function'||!canDownload()))return;
@@ -775,8 +775,9 @@ const discovery=(()=>{
     const ids=listed(e).filter(t=>!e.selecting||e.selected.has(t.id)).map(t=>t.id);
     if(!ids.length)return;
     if(ids.length>3000)return toast('单次最多处理 3000 首，请用多选分批处理');
-    if(e===active&&!e.selecting&&action==='play'){
-      e.playingId=ids[0];feedback(e,'加载中');
+    if(e===active&&action==='play'){
+      e.playingId=e.selecting?'':ids[0];
+      if(e.playingId)feedback(e,'加载中');
     }
     const title=e.params.op==='search'?e.params.q:titleOf(e);
     if(action!=='like')return musicBatch(action,ids,title);
