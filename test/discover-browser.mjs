@@ -21,7 +21,7 @@ function host(){
   const save=()=>{},toast=message=>$('notice').textContent=message;
   const setSurface=(el,open,finish)=>{if(!el)return;el.hidden=!open;if(!open)finish?.()};
   // This isolated catalog host has no renderer or animated page transition.
-  const connectSurface=()=>{};
+  const connectSurface=()=>{},placeListeningMenu=()=>{},effectsAllowed=()=>false;
   const syncSearch=()=>{},moveIndicator=()=>{},canAnimate=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
   // choices module
   const canDownload=()=>$('download').checked;
@@ -108,13 +108,14 @@ async function check(width){
     assert.equal(calls.at(-1).short,'1');assert.equal(calls.at(-1).clean,'1');
     await act('more');await tracks(3);await act('select');
     await main.locator('[data-track-select]').nth(1).check();await act('batch:queue');
+    assert.equal(await page.locator('#commands').textContent(),'');await act('confirm');
     assert.deepEqual(JSON.parse(await page.locator('#commands').textContent()).ids,['b']);
     await act('type:album');await main.getByText('一张<歌单>',{exact:true}).click();await tracks(2);
-    await act('batch:import');await main.getByText('第二页暂时不可用').waitFor();
+    await act('batch:play');await main.getByText('第二页暂时不可用').waitFor();
     assert.equal(JSON.parse(await page.locator('#commands').textContent()).action,'queue');
     await act('retry');await tracks(3);
     assert.equal(calls.at(-1).page,'2');assert.equal(calls.at(-1).retry,'1');
-    await act('batch:import');await page.waitForFunction(()=>document.querySelector('#commands').textContent.includes('"import"'));
+    await act('select');await act('all');await act('batch:import');await act('confirm');await page.waitForFunction(()=>document.querySelector('#commands').textContent.includes('"import"'));
     assert.deepEqual(JSON.parse(await page.locator('#commands').textContent()).ids,['a','b','c']);
     await query.evaluate(el=>{
       const event=new Event('paste',{bubbles:true,cancelable:true});
@@ -125,7 +126,7 @@ async function check(width){
     assert.equal(calls.at(-2).op,'link');
     await search('慢查询');await search('快速搜索');await tracks(2);await page.waitForTimeout(350);
     assert.equal(await query.inputValue(),'快速搜索');
-    await act('filter');await main.locator('[data-discovery-filter="short"]').uncheck();await tracks(2);
+    await act('filter');await main.locator('[data-discovery-filter="short"]').click();await tracks(2);
     assert.equal(calls.at(-1).short,'0');await fits();
     await search('重试');await main.getByText('暂时无法获取').waitFor();await act('retry');await tracks(2);
     await main.locator('[data-browse-source]').click();await page.getByRole('option',{name:'Spotify',exact:true}).click();

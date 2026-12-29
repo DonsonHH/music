@@ -552,21 +552,28 @@ async function settingsControls(){
   assert.equal(await motion.inputValue(),'100');
   if(ready)await page.locator('dm-widget[data-setting=font] canvas').waitFor({state:'attached',timeout:2900});
   await page.locator('#query').fill('海风');await page.locator('#query').press('Enter');
-  await press('.browseFilter');
-  const filter=page.getByRole('checkbox',{name:'隐藏不足 60 秒的试听'});
-  if(ready)await page.locator('dm-widget[data-filter=short] canvas').first().waitFor({state:'attached',timeout:3200});
-  assert.equal(await filter.count(),1);assert(await filter.isChecked());
-  await filter.press('Space');await page.waitForTimeout(360);
-  assert(!await filter.isChecked());
-  assert(await filter.evaluate(el=>el===document.activeElement),'an asynchronous search refresh retains filter focus');
-  await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');await page.waitForTimeout(360);
-  assert(await filter.isChecked()&&await filter.evaluate(el=>el===document.activeElement));
+  await page.waitForSelector('.browseRows .track');
+  const filter=page.locator('[data-discovery-filter=short]');
+  for(const checked of [true,false]){
+    await press('.browseFilter');await filter.waitFor();
+    assert.equal(await filter.count(),1);
+    const menu=await filter.evaluate(el=>el.getAttribute('role')==='menuitemcheckbox');
+    if(ready)assert(menu,'registry dropdown uses checkable menu entries');
+    assert.equal(await filter.isChecked(),checked);
+    if(checked)await photo(page,'filters');
+    if(menu){
+      await page.keyboard.press('End');await page.keyboard.press('Space');
+    }else await filter.press('Space');
+    await filter.waitFor({state:'hidden'});await page.waitForSelector('.browseRows .track');
+    await page.waitForFunction(()=>document.activeElement?.matches('.browseFilter'));
+  }
+  await press('.browseFilter');await filter.waitFor();assert(await filter.isChecked());
+  await page.keyboard.press('Escape');await filter.waitFor({state:'hidden'});
   assert.equal(await page.locator('audio').getAttribute('src'),null,'filter navigation never starts playback');
-  await photo(page,'filters');
   await page.locator('[data-do="browse:select"]').click();
-  assert(await filter.isDisabled());
+  assert(!await page.locator('.browseFilter').count());
   await page.locator('[data-do="browse:select"]').click();
-  assert(await filter.isEnabled());
+  assert(await page.locator('.browseFilter').isEnabled());
   await page.close();console.log(engine,'settings controls',ready?'registry widgets':'native');
 }
 async function coldPopup(){

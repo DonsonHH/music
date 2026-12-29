@@ -5,40 +5,98 @@ import {flushSync} from 'react-dom';
 import {RangeSlider} from '../vendor/liquid-glass/controls/RangeSlider';
 import {Switch} from '../vendor/liquid-glass/controls/Switch';
 import {Checkbox} from '../vendor/liquid-glass/controls/Checkbox';
-import {GlassButtonGroup,GlassButtonGroupItem} from '../vendor/liquid-glass/glass-button-group';
+import {GlassButtonGroup,GlassButtonGroupItem,GlassButtonGroupText} from '../vendor/liquid-glass/glass-button-group';
+import {GlassDropdownMenu,GlassDropdownMenuContent,GlassDropdownMenuTrigger} from '../vendor/liquid-glass/glass-dropdown-menu';
+import {MenuCheckboxItem} from '@ui-sdk/react/menu';
+import {GlassSearch} from '../vendor/liquid-glass/glass-search';
+import {GlassReveal,GLASS_REVEAL} from '../vendor/liquid-glass/glass-layer';
 
-// Enhance just the one visible batch toolbar. The unmounted native toolbar
-// is also the recovery path if the renderer or connection is lost.
-let batch;
-function releaseBatch(){
-  if(!batch)return;
-  const {root,slot,bar}=batch;batch=null;
-  const command=slot.contains(document.activeElement)&&document.activeElement.dataset.do;
+// Keep the app's original controls for renderer loss. Only the two compact
+// groups and one search field are mounted, regardless of the result count.
+const tools=new Map();
+function releaseTool(slot){
+  const entry=tools.get(slot);
+  if(!entry)return;
+  const {root,bar}=entry;tools.delete(slot);
+  const focused=slot.contains(document.activeElement),command=focused&&document.activeElement.dataset.do;
   if(slot.isConnected){
     slot.replaceWith(bar);
     if(command)bar.querySelector(`[data-do="${CSS.escape(command)}"]`)?.focus({preventScroll:true});
+    else if(focused)bar.querySelector('input')?.focus({preventScroll:true});
   }
   root.unmount();
 }
-export function actionGroup(bar){
-  if(!bar||bar.closest('dm-actions')||bar.contains(document.activeElement)||bar.matches(':active'))return;
-  releaseBatch();
-  const slot=document.createElement('dm-actions');
-  const root=createRoot(slot,{onUncaughtError:()=>queueMicrotask(()=>{if(slot===batch?.slot)releaseBatch()})});
-  const buttons=Array.from(bar.querySelectorAll('button'));
-  batch={bar,slot,root};
+function mountTool(bar,tag){
+  const slot=document.createElement(tag);
+  const root=createRoot(slot,{onUncaughtError:()=>queueMicrotask(()=>releaseTool(slot))});
+  tools.set(slot,{root,bar});
   bar.replaceWith(slot);
+  return slot;
+}
+export function actionGroup(current,bar,options,onFilter){
+  let slot=current.closest('dm-actions');
+  if(!slot){
+    if(current.contains(document.activeElement)||current.matches(':active'))return;
+    slot=mountTool(current,'dm-actions');
+  }
+  const entry=tools.get(slot);
+  if(!entry)return;
+  entry.bar=bar;
+  const group=<GlassButtonGroup aria-label={bar.getAttribute('aria-label')} size="lg" surface="hybrid" loop className={bar.className}>
+    {Array.from(bar.children).map(b=>{
+      if(b.matches('[aria-live]'))return <GlassButtonGroupText key="count" aria-live="polite">{b.textContent}</GlassButtonGroupText>;
+      if(b.tagName!=='BUTTON')return null;
+      const code=b.dataset.do,filter=code==='browse:filter',glyph=b.querySelector('svg');
+      // The built-in hover reveal would move a neighbouring target under a
+      // stationary pointer. Drive the same reveal from activation and focus.
+      const item=<GlassButtonGroupItem key={code} className={b.className+' transition-[padding] '+GLASS_REVEAL} disabled={b.disabled}
+          aria-label={b.getAttribute('aria-label')} title={b.title||undefined} data-do={code}
+          data-menu-trigger={filter?'':undefined} data-reveal={b.dataset.reveal}
+          aria-haspopup={b.getAttribute('aria-haspopup')||undefined} aria-busy={b.getAttribute('aria-busy')||undefined}>
+        {glyph?<GlassReveal word={b.dataset.reveal||b.title} shown={!!b.dataset.reveal} keep>
+          <span aria-hidden="true" dangerouslySetInnerHTML={{__html:glyph.outerHTML}}/>
+        </GlassReveal>:b.textContent}
+      </GlassButtonGroupItem>;
+      return filter?<GlassDropdownMenuTrigger asChild key={code}>{item}</GlassDropdownMenuTrigger>:item;
+    })}
+  </GlassButtonGroup>;
   try{
-    flushSync(()=>root.render(
-      <GlassButtonGroup aria-label={bar.getAttribute('aria-label')} size="lg" surface="hybrid" loop className="browseActions">
-        {buttons.map(b=><GlassButtonGroupItem key={b.dataset.do} className={b.className}
-            aria-label={b.getAttribute('aria-label')} title={b.title} data-do={b.dataset.do}>
-          {/* Only the app's built-in SVG glyph, never provider HTML. */}
-          <span aria-hidden="true" dangerouslySetInnerHTML={{__html:b.querySelector('svg').outerHTML}}/>
-        </GlassButtonGroupItem>)}
-      </GlassButtonGroup>
-    ));
-  }catch{releaseBatch()}
+    flushSync(()=>entry.root.render(!options?group:
+      <GlassDropdownMenu modal={false} surface="hybrid">
+        {group}
+        <GlassDropdownMenuContent className="collectionFilters" aria-label="筛选" sideOffset={8} collisionPadding={10}>
+          {options.map(([key,title,checked])=>
+            <MenuCheckboxItem key={key} value={key} data-discovery-filter={key} checked={checked} closeOnSelect
+              onCheckedChange={value=>queueMicrotask(()=>{if(slot.isConnected)onFilter(key,value)})}>
+              <span aria-hidden="true">{checked?'✓':''}</span>{title}
+            </MenuCheckboxItem>)}
+        </GlassDropdownMenuContent>
+      </GlassDropdownMenu>));
+  }catch{releaseTool(slot)}
+}
+export function collectionSearch(bar,find){
+  const input=bar.querySelector('input');
+  if(!input||input.value||input.disabled||bar.contains(document.activeElement))return;
+  const slot=mountTool(bar,'dm-find'),{root}=tools.get(slot);
+  // The result list already exists on the page. Use the field's expanding
+  // area for the match count instead of rendering the library a second time.
+  const count=bar.querySelector('small');
+  function update(value){
+    input.value=value;
+    if(!slot.isConnected||slot.closest('[inert]')||slot.matches('[data-composing]'))return;
+    count.textContent=find(value);
+    const output=slot.querySelector('output');
+    if(output)output.textContent=count.textContent;
+  }
+  try{
+    flushSync(()=>root.render(<GlassSearch arrive surface="hybrid" layers={[]} className="songSearch"
+      label={input.getAttribute('aria-label')} placeholder={input.placeholder} onQueryChange={update}
+      empty={<output ref={el=>{if(el)el.textContent=count.textContent}}/>}/>));
+    const field=slot.querySelector('input');
+    field.id=input.id;field.type='search';
+    field.addEventListener('compositionstart',()=>slot.dataset.composing='');
+    field.addEventListener('compositionend',()=>{delete slot.dataset.composing;update(field.value)});
+  }catch{releaseTool(slot)}
 }
 
 const items=new Map();
@@ -97,7 +155,7 @@ function release(slot){
   root.unmount();
 }
 export function releaseFields(all=false){
-  if(batch&&(all||!batch.slot.isConnected))releaseBatch();
+  for(const slot of tools.keys())if(all||!slot.isConnected)releaseTool(slot);
   for(const el of items.keys())if(all||!el.isConnected)release(el);
 }
 function mount(input,onInput){

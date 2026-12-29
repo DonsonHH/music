@@ -1,6 +1,7 @@
 # 浏览、听歌和管理
 
-- 搜索结果和歌单工具栏依次提供播放、导入、下载和多选。下载会根据权限显示。按 Tab 进入工具栏后，左右键移动，Home 和 End 跳到两端。光标悬停或键盘聚焦会显示操作名称。手机长按这些工具栏图标会显示提示。
+- 搜索结果和歌单工具栏依次提供播放、筛选、下载和多选。下载按权限显示。Tab 进入工具栏，左右键切换，Home 和 End 跳到两端。手机可长按图标查看提示。读取整张歌单时可点播放位置的取消按钮中止加载。
+- 下载先进入选曲。全选只勾选页面已显示的曲目，加载更多不会自动勾选新行。多选也可播放、导入歌单、加入队列或喜欢。点操作后核对曲数，再按确认。Esc 先收起确认框，再退出多选。
 - 切换分段选项时可以直接点目标，也可以从任一选项拖动到目标后松开。方向键选择，Home 和 End 到两端。拖动中不会发起新的搜索请求。
 - 进入平台歌单后，放大镜会在已加载的歌曲里查找歌名、歌手或专辑。查找状态下，整组操作只作用于匹配结果。需要更多歌曲时点「加载更多」。退出查找后恢复原列表。
 - 列表中的锁表示私人曲目。平台图标旁的加号与数字表示合并的其他音源数量。平台选择器、授权、报错与确认对话框保留完整名称。
@@ -10,6 +11,8 @@
 - 在设置中把动态光影调为零，关闭光影和背景模糊。系统的减少动态效果偏好关闭移动与弹性动画。光学层不可用时，基础控件仍然可用。管理中心跟随系统主题，在窄屏下按账号和事件分别分组。
 
 ## 沉浸播放器
+
+底栏爱心随曲名、歌手或当前歌词的可见宽度移动。暂停和恢复时，支持网页音量控制的设备会在约 0.34 秒内渐弱或渐强。中途再按可反向，滑杆保留设定音量。
 
 点封面从底栏展开播放器，点左上角或下拉顶部收回底栏。右上角的图标会随浏览器的全屏状态变化。开合不改变播放进度。超出宽度的歌名和歌手名会往返滚动。系统开启减少动态效果后直接切换，长标题可手动横向浏览。
 
@@ -28,12 +31,13 @@
 
 | 使用场景 | 交互 |
 | --- | --- |
-| 曲目操作 | 筛选旁的 [GlassButtonGroup](https://liquidglass.onemorethink.dev/docs/button-group) 共享一个外框。Tab 进入整组，方向键在组内移动，回车执行。多选时用吸顶工具栏，随勾选状态更新。 |
+| 曲目操作 | [GlassButtonGroup](https://liquidglass.onemorethink.dev/docs/button-group) 共享外框。按钮用 GlassReveal 展开操作名称，确认框使用 [Popover](https://liquidglass.onemorethink.dev/docs/popover) 的 GlassPopup 形变。多选时操作组吸顶。 |
+| 歌单内查找 | [GlassSearch](https://liquidglass.onemorethink.dev/docs/search) 展示匹配数量，下方曲目列表直接显示搜索结果。 |
 | 播放队列 | 从底栏队列按钮上方展开。按 / 搜索，按 Home 或 End 移到首尾，Esc 先退出查找，再收起队列。长队列一次最多挂载 96 行。 |
 | 搜索类型、设置分栏 | 用 [GlassLens](https://liquidglass.onemorethink.dev/docs/tabs) 显示选中位置。搜索框中预选类型不会自动提交关键词。 |
 | 设置里的单选列表、音质详情、同曲音源 | 使用 [GlassPopup](https://liquidglass.onemorethink.dev/docs/select) 的三种展开方式。列表从选择框拉开，音质面板沿按钮上缘展开，使用 [Popover](https://liquidglass.onemorethink.dev/docs/popover) 的 morph 动效。账号菜单、歌曲操作、循环模式、播放队列和音源选择使用 [Menu](https://liquidglass.onemorethink.dev/docs/menu) 的 grow 动效。 |
 | 外观和歌词调节 | 三个 [RangeSlider](https://liquidglass.onemorethink.dev/docs/slider) 共用一种样式。音质需要先预览再确认，保留独立的离散档位和原生滑杆。 |
-| 设置开关和筛选 | [Switch](https://liquidglass.onemorethink.dev/docs/switch) 用于开关，[Checkbox](https://liquidglass.onemorethink.dev/docs/checkbox) 用于组合筛选。多选歌曲保留原生复选框，避免为每行创建画布。 |
+| 设置开关和筛选 | 设置使用 [Switch](https://liquidglass.onemorethink.dev/docs/switch)，筛选使用 [GlassDropdownMenu](https://liquidglass.onemorethink.dev/docs/dropdown-menu) 和可勾选菜单项。每首歌曲保留原生复选框。 |
 | 检查授权与音质 | [GlassActionButton](https://liquidglass.onemorethink.dev/docs/action-button) 在检查期间保留焦点并阻止重复提交。切换页面后再回来会继续等待同一次检查，切换平台授权会放弃旧结果。各平台结果以对应行显示为准。 |
 | 删除本地音频副本 | 启用 [Slide to Confirm](https://liquidglass.onemorethink.dev/docs/slide-to-confirm) 时，拖动到末端或在滑杆上长按回车确认。部分滑动不会提交。普通歌单编辑沿用对话框。 |
 | 歌词和播放键 | 手动浏览歌词时，第一次 Esc 回到当前行，第二次才收起播放器。若有浮层，先关闭浮层。 |

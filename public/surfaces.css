@@ -71,7 +71,7 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 .tabLens{display:block;position:absolute;top:0;left:0;z-index:-1;pointer-events:none;
   border-radius:13px;background:var(--cup),var(--chip);box-shadow:var(--glassLip),var(--lensShadow)}
 #browsePicker{background:var(--glaze),var(--modal);box-shadow:var(--glassLip),var(--depth)}
-:is(#sourcePicker,#playerMenu,#queue,#modal,#notice,#qualityMenu,.glassOptions,.discovery .browseBatch.selecting){
+:is(#sourcePicker,#playerMenu,#queue,#modal,#notice,#qualityMenu,.glassOptions){
   background:var(--sheet-wash),var(--glaze),var(--float);
   box-shadow:var(--glassLip),var(--depth);border-color:transparent
 }
@@ -249,7 +249,7 @@ body.still :is(.jacket,.fallbackRecord svg){filter:none}
 body.still :is(#modal,.glassOptions,#sourcePicker,#playerMenu,#queue,#qualityMenu,#browsePicker,header,#player,#rail){-webkit-backdrop-filter:none;backdrop-filter:none}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
   #stage #artWash,.browseBackdrop img,.aurora i{filter:none;visibility:hidden}
-  #rail,header,body:not(.immersive) #player,#queue,#modal,#sourcePicker,#playerMenu,#qualityMenu,#browsePicker,.glassOptions,#notice,.discovery .browseBatch.selecting{
+  #rail,header,body:not(.immersive) #player,#queue,#modal,#sourcePicker,#playerMenu,#qualityMenu,#browsePicker,.glassOptions,#notice{
     background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none
   }
   .browseGrid .card,.collectionTop,.remoteAlbum,.prefBox,.sourceChip,.browseActions,.subactions .pill,.prefTabs,.browseTabs{background:var(--surface)}

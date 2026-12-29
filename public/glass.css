@@ -53,12 +53,12 @@ dm-bridge{position:absolute;inset:0;display:block;isolation:isolate;pointer-even
 dm-bridge[data-glass-ready]{background:transparent}
 button:has(>dm-bridge){position:relative;isolation:isolate}
 button:has(>dm-bridge)>dm-skin,button.glassChoice:has(>dm-bridge)::after{display:none}
-body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue){
+body dm-popup[data-glass-popup]>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue,#batchConfirm){
   position:relative;inset:auto!important;z-index:auto;transform:none;scale:none;
   transition:none;pointer-events:auto;box-shadow:none;background:transparent;
   backdrop-filter:none;-webkit-backdrop-filter:none;border-color:transparent
 }
-body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue){
+body dm-popup[data-glass-popup]:not([data-glass-off])>:is(.glassOptions,#qualityMenu,#playerMenu,#sourcePicker,#queue,#batchConfirm){
   opacity:var(--glass-out,0)
 }
 body dm-popup[data-ending-style]>[data-glass-list]{pointer-events:none}
@@ -81,7 +81,7 @@ body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu,#queue){
 body.immersive :is(#qualityMenu,#sourcePicker) .sourceActions button{color:var(--font)}
 /* Keep a steady reading surface over the engine's moving press highlight.
    A cold canvas should have the same base as a warm one. */
-body dm-popup[data-glass-popup]>:is(#queue,#qualityMenu){
+body dm-popup[data-glass-popup]>:is(#queue,#qualityMenu,#batchConfirm){
   background:color-mix(in srgb,var(--modal) 76%,transparent)
 }
 /* Keep the picker legible when the renderer refreshes its cached press highlight. */
@@ -372,14 +372,83 @@ body #player #controls .ic:not(.mainPlay):enabled:active svg{scale:.82;transitio
 body #player #controls .ic.accent svg{stroke-width:2.5}
 body #player #controls .ic.accent:not(.mainPlay){color:var(--accent)}
 body.immersive #player #controls .ic.accent:not(.mainPlay){color:#dccaff}
-.browseTools>.browseBatch:not(.selecting){margin:0;flex:none}
+.browseTools>.browseBatch:not(.selecting){margin:0;flex:none;max-width:100%}
+.browseTools:not(:has(>:not([hidden],[inert],:disabled))){display:none}
+.browseTools:has(.collectionFind){align-items:flex-start}
 .browseBatch dm-actions{display:flex;align-items:center;isolation:isolate}
-#content .browseBatch dm-actions .browseActions{border:0;box-sizing:border-box}
-#content .browseBatch dm-actions .browseActions[data-glass-ready]{background:transparent;box-shadow:none}
+#content .browseBatch [role=toolbar]{
+  display:inline-flex;flex-wrap:nowrap;align-items:center;gap:0;padding:4px;margin:0;border:0;border-radius:24px;
+  min-height:48px;box-sizing:border-box;background:var(--button-clear);box-shadow:var(--button-edge),var(--button-drop);
+  color:var(--font);font-size:14px;white-space:nowrap
+}
+#content .browseBatch.selecting [role=toolbar]{background:var(--modal)}
+#content .browseBatch dm-actions [role=toolbar][data-glass-ready]{background:transparent;box-shadow:none}
+#content .browseBatch [role=toolbar] button.glyphAction{
+  width:auto;min-width:40px;height:40px;min-height:40px;flex:none;border-radius:20px;
+  border:0;color:var(--font);font-size:14px;gap:0;white-space:nowrap;background:none;box-shadow:none
+}
+#content .browseBatch [role=toolbar] .glyphAction.primary{color:var(--tintInk);background:var(--tint)}
+#content .browseBatch [role=toolbar] button:is([data-reveal],[data-open-action],[aria-expanded=true]),.downloading .downloadTracks{--glass-open:1}
+#content .browseBatch dm-actions [role=toolbar] button.glyphAction{
+  --glass-gap:8px;padding-inline:calc(12px * var(--glass-open,0));transition-property:padding
+}
+#content .browseBatch dm-actions .browseActions button.glyphAction:focus-visible{--glass-open:1}
+#content .browseBatch [aria-busy=true] svg{visibility:hidden}
+#content .browseBatch [aria-busy=true]::before{
+  content:"";position:absolute;left:15px;top:12px;width:14px;height:14px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:collectionWait .8s linear infinite
+}
+@keyframes collectionWait{to{transform:rotate(1turn)}}
+#content .browseBatch [role=toolbar] button:focus-visible{outline-offset:-3px}
+#content .browseBatch .browseSelected button{min-width:40px;min-height:40px;border-radius:20px;padding:0 10px;color:var(--font)}
+#content .browseBatch .browseSelected>[aria-live]{font-size:13px;padding:0 8px;color:var(--muted);font-variant-numeric:tabular-nums;opacity:1}
+#content .browseBatch :is(.browseActions,.browseSelected):not([data-glass-host]) button:is([data-reveal],[data-open-action]){padding:0 12px;gap:6px}
+#content .browseBatch [role=toolbar]:not([data-glass-host]) button[data-reveal]::after{content:attr(data-reveal)}
+#content .browseBatch [role=toolbar]:not([data-glass-host]) button[data-open-action]::after{content:attr(title)}
 #content .browseBatch dm-actions .glyphAction>span{display:flex}
-#content .browseBatch dm-actions .glyphAction:not(.primary){color:inherit}
+.browseTools .collectionFind{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;width:min(394px,100%);min-width:0}
+.collectionFind .insetSearch,.collectionFind dm-find{display:flex;align-items:center;flex:1;min-width:0;height:48px}
+.collectionFind .insetSearch input{min-width:0;flex:1}
+.collectionFind .insetSearch small{font-size:12px;white-space:nowrap}
+.collectionFind dm-find .songSearch{width:100%}
+.collectionFind dm-find{display:block;z-index:2}
+.collectionFind dm-find input{font:inherit;color:inherit;border:0;box-shadow:none;padding:0;outline:none}
+.collectionFind dm-find input::placeholder{color:transparent}
+.collectionFind dm-find input::-webkit-search-cancel-button{cursor:pointer}
+.collectionFind dm-find [data-glass-host]{color:var(--font);background:var(--modal)}
+.collectionFind dm-find [data-glass-host][data-glass-ready]{background:transparent}
+.collectionFind dm-find .songSearch :has(>output){padding:6px 14px 10px;opacity:1;color:var(--font)}
+.collectionFind dm-find:has([data-state=open]){height:86px}
+.collectionFind:has([data-state=open]){align-items:flex-start}
+.collectionFind[inert]{opacity:.58}
+.browseTools .collectionFind>.ic{flex:none}
+#content .filterTray,.collectionFilters,#batchConfirm{
+  z-index:24;max-width:calc(100vw - 20px);padding:6px;border-radius:24px;
+  background:var(--modal);color:var(--font);box-shadow:var(--button-edge),var(--islandShadow);
+  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur)
+}
+.collectionFilters[role=menu]{min-width:244px;outline:none}
+#content .filterTray,#batchConfirm{position:fixed;width:max-content;overflow:hidden auto}
+#content .filterTray .browseChecks{display:grid;gap:0;background:none;margin:0;padding:0;box-shadow:none}
+#content .filterTray label,.collectionFilters [role=menuitemcheckbox]{
+  display:flex;align-items:center;position:relative;min-height:44px;padding:6px 14px;gap:10px;
+  border-radius:18px;font-size:14px;font-weight:500;cursor:pointer;outline-offset:-2px
+}
+.collectionFilters [role=menuitemcheckbox] span{width:18px;flex:none;color:var(--accent);font-weight:700}
+#content .filterTray label:hover,.collectionFilters [data-highlighted]{background:var(--hover)}
+#batchConfirm{display:flex;align-items:center;gap:4px;overflow:clip}
+#batchConfirm button{min-height:42px}
+#batchConfirm .pill{border-radius:21px;white-space:nowrap}
+#batchConfirm .ic{width:42px;flex:none}
 .browseTitle.searchHeading{gap:12px}
-.searchHeading .resultCount{flex:none;white-space:nowrap;color:var(--muted);font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}
+.browseTitle .resultCount{flex:none;white-space:nowrap;color:var(--muted);font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}
+@media(max-width:620px){
+  .browseTitle:not(.searchHeading) .resultCount{display:none}
+  .browseTools .collectionFind{width:100%}
+  #content .browseBatch [role=toolbar] button.glyphAction{font-size:13px}
+  #content .browseBatch .browseSelected>[aria-live]{padding:0 4px}
+  #content .browseBatch .browseSelected button{padding:0 7px}
+}
 #content .track .sourceChip{height:32px;min-height:32px}
 @media(max-width:970px){
   body{--head:64px}

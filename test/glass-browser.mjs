@@ -78,6 +78,10 @@ async function review(width,height,storageState,extra=false){
     if(!localStorage.getItem('dm.owner.preferences'))localStorage.setItem('dm.owner.preferences',JSON.stringify({dockLyrics:true,quality:'auto'}));
   });
   const click=async s=>{const el=page.locator(s).first();return mobile?el.tap():el.click()};
+  const batch=async action=>{
+    await click(`[data-do="browse:batch:${action}"]`);
+    await click('#batchConfirm [data-do="browse:confirm"]');
+  };
   const shot=async name=>{
     if(!output)return;
     await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(380);
@@ -538,9 +542,10 @@ async function review(width,height,storageState,extra=false){
       assert.equal(await page.evaluate(()=>document.activeElement.dataset.play),'s-more110');
       await page.keyboard.press('Tab');
       assert(await page.evaluate(()=>document.querySelector('#rightPane').scrollTop>2000),'do not send Tab back to the start of the list');
-      await click('[data-do="browse:filter"]');await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
-      assert(await page.locator('[data-discovery-filter=clean]').isDisabled(),'filters cannot silently replace a batch');
-      await click('[data-do="browse:select"]');assert(await page.locator('[data-discovery-filter=clean]').isEnabled());
+      await click('[data-do="browse:filter"]');await page.locator('[data-discovery-filter=clean]').waitFor();
+      await page.keyboard.press('Escape');await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+      assert.equal(await page.locator('.browseFilter:visible,[data-discovery-filter=clean]:visible').count(),0,'filters cannot silently replace a batch');
+      await click('[data-do="browse:select"]');assert(await page.locator('.browseFilter').isEnabled());
       await page.unroute('**/api/explore?*',large);await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
       const loaded=Promise.withResolvers(),finish=Promise.withResolvers();
       const delayed=async route=>{
@@ -645,6 +650,32 @@ async function review(width,height,storageState,extra=false){
       await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
     if(run('scope')&&!shotsOnly){
+      step='cancel playlist loading';
+      let release,started;
+      const held=new Promise(r=>release=r),pending=new Promise(r=>started=r);
+      const delayPage=async route=>{
+        const p=new URL(route.request().url()).searchParams;
+        if(p.get('op')!=='detail')return route.fallback();
+        const data=explore(p),later=p.get('page')==='2';
+        if(later){started();await held}
+        data.tracks=tracks.slice(later?8:0,later?12:8);data.more=!later;
+        await route.fulfill({json:data}).catch(()=>{});
+      };
+      await page.route('**/api/explore?*',delayPage);
+      await click('#browseHome .browseCompact button');await page.waitForSelector('.browseRows .track');
+      const before=await audio.getAttribute('src');
+      try{
+        await click('[data-do="browse:batch:play"]');
+        await page.waitForSelector('[data-do="browse:cancel"][aria-busy=true]');await pending;
+        await click('[data-do="browse:cancel"]');
+      }finally{release()}
+      await page.waitForSelector('[data-do="browse:batch:play"]');await settle();
+      assert.equal(await audio.getAttribute('src'),before,'a cancelled read must not replace the playing queue');
+      assert.equal(await page.locator('.browseRows .track').count(),8);
+      await page.unroute('**/api/explore?*',delayPage);
+      await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+    }
+    if(run('scope')&&!shotsOnly){
       step='partial collection';
       const pages=[],batches=[];
       const split=async route=>{
@@ -656,13 +687,28 @@ async function review(width,height,storageState,extra=false){
       };
       await page.route('**/api/explore?*',split);
       await click('#browseHome .browseCompact button');await page.locator('.browseRows .track').first().waitFor();
+      const tools=page.locator('.browseActions[role=toolbar]');
+      assert.deepEqual(await tools.locator('button').evaluateAll(bs=>bs.map(b=>b.dataset.do)),
+        ['browse:batch:play','browse:filter','browse:batch:download','browse:select']);
       await click('[data-do="browse:find"]');
       const field=page.locator('#withinCollection');
+      assert(await field.evaluate(el=>el===document.activeElement));
+      const untouched=await page.locator('.browseRows .track').count();
+      await field.evaluate(el=>{
+        el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'北岸');
+        el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true,data:'北岸'}));
+      });
+      assert.equal(await page.locator('.browseRows .track').count(),untouched,'do not filter during IME composition');
+      await field.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'北岸'})));
+      await page.waitForFunction(()=>document.querySelectorAll('.browseRows .track').length===2);
       await field.fill('日落');await field.fill('');
-      await click('[data-do="browse:batch:import"]');await page.locator('#importList').waitFor();
+      await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+      await batch('import');await page.locator('#importList').waitFor();
       assert.deepEqual(pages,[1],'clearing a search must not expand a batch to unseen pages');
       assert.equal(await page.locator('#modal h2').innerText(),'导入 11 首');
       await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await click('[data-do="browse:select"]');
       await field.fill('   ');
       assert.equal(await page.locator('[data-do="browse:batch:play"]').getAttribute('aria-label'),'播放结果');
       await page.route('**/api/download**',route=>{
@@ -670,13 +716,33 @@ async function review(width,height,storageState,extra=false){
         return route.fulfill({status:403,json:{error:'模拟下载已拦截'}});
       },{times:1});
       const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/download');
-      await click('[data-do="browse:batch:download"]');await denied;
-      assert.deepEqual(pages,[1]);assert.deepEqual(batches,[tracks.slice(0,11).map(t=>t.id)]);
-      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
-      await click('[data-do="browse:stopFind"]');await click('[data-do="browse:batch:import"]');
-      await page.locator('#importList').waitFor();assert.deepEqual(pages,[1,2]);
-      assert.equal(await page.locator('#modal h2').innerText(),'导入 22 首');
-      await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'hidden'});
+      await click('[data-do="browse:batch:download"]');
+      await page.waitForSelector('.browseBatch.selecting');
+      assert.equal(await page.locator('dialog[open],#batchConfirm:visible,[data-track-select]:checked').count(),0);
+      assert.equal(await page.locator('.selecting .browseActions button').count(),1,'only download should be offered in download selection');
+      await shot('download-selection');
+      assert.deepEqual(batches,[]);assert.deepEqual(pages,[1]);
+      await page.locator('[data-track-select]').nth(2).check();
+      await click('[data-do="browse:batch:download"]');await page.locator('#batchConfirm').waitFor();
+      assert.match(await page.locator('#batchConfirm').innerText(),/1 首/);
+      await shot('download-confirm');
+      assert(await page.locator('#batchConfirm').evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.left>=0&&r.right<=innerWidth+1&&r.bottom<=document.querySelector('#player').getBoundingClientRect().top+1&&el.scrollWidth<=el.clientWidth+1;
+      }),'confirmation stays reachable above the player');
+      await page.keyboard.press('Escape');assert.deepEqual(batches,[]);
+      assert.equal(await page.locator('[data-track-select]:checked').count(),1);
+      await page.locator('[data-track-select]').nth(6).check();
+      await batch('download');await denied;
+      assert.deepEqual(pages,[1]);assert.deepEqual(batches,[[tracks[2].id,tracks[6].id]]);
+      await click('[data-do="browse:select"]');
+      await click('[data-do="browse:stopFind"]');await click('[data-do="browse:batch:play"]');
+      await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+      assert.deepEqual(pages,[1,2]);
+      await click('#tools [data-do=queue]');
+      assert.equal(await page.locator('#queueTotal').textContent(),'22 首');
+      await page.keyboard.press('Escape');await click('.mainPlay');
+      await page.waitForFunction(()=>document.querySelector('audio').paused);
       await page.unroute('**/api/explore?*',split);
       await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
@@ -685,7 +751,7 @@ async function review(width,height,storageState,extra=false){
       await page.waitForSelector('.browseRows .track');await shot('remote');
       if(!shotsOnly){
         assert(await page.locator('.browseTitle img').count()>0,'use available track art when a collection has none');
-        const finder=page.getByRole('searchbox',{name:'在已加载歌曲中查找'});
+        const finder=page.locator('#withinCollection');
         await click('[data-do="browse:find"]');await finder.fill('北岸乐队');
         await page.waitForFunction(()=>document.querySelectorAll('.browseRows .track').length===13);
         assert.equal(await page.locator('.browseRows .track').count(),13);
@@ -695,7 +761,7 @@ async function review(width,height,storageState,extra=false){
         await click('[data-do="browse:select"]');
         await finder.fill('并不存在的标题');
         assert.equal(await page.locator('.browseRows .track').count(),0);
-        assert.equal(await page.locator('.browseActions [data-do="browse:batch:play"]:enabled').count(),0);
+        assert(await page.locator('.browseActions [data-do="browse:batch:play"]').isDisabled());
         await finder.press('Escape');
         assert.equal(await page.locator('.browseRows .track').count(),78);
       }
@@ -708,7 +774,7 @@ async function review(width,height,storageState,extra=false){
         const controls=group.getByRole('button');
         assert.equal(await controls.count(),4,'one glass group with four named shortcuts');
         const labels=await controls.evaluateAll(els=>els.map(b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.querySelector('svg')?.getBoundingClientRect().width,b.getBoundingClientRect().height]));
-        assert.deepEqual(labels.map(x=>x[0]),['播放列表','导入歌单','下载','多选']);
+        assert.deepEqual(labels.map(x=>x[0]),['播放列表','筛选','下载','多选']);
         assert(labels.every(([label,title,w,h])=>label===title&&w>=16&&h>=38),'each action has a glyph, hint, accessible name and hit target');
         assert(await page.locator('.browseRows .sourceChip').first().getAttribute('aria-label').then(v=>v.includes('QQ 音乐')));
         assert(await page.locator('.browseRows .sourceChip .platformMark').first().evaluate(el=>el.getBoundingClientRect().width>=16&&el.getBBox().width>0));
@@ -727,8 +793,8 @@ async function review(width,height,storageState,extra=false){
           await cdp.detach();
         }
         await controls.first().focus();await page.keyboard.press('ArrowRight');
-        assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:batch:import','toolbar arrows should not change track');
-        await page.waitForSelector('#actionHint:has-text("导入歌单")',{timeout:2000});
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:filter','toolbar arrows should not change track');
+        await page.waitForSelector('#actionHint:has-text("筛选"),dm-actions .browseFilter:focus-visible',{timeout:2000});
         await page.keyboard.press('End');await page.keyboard.press('Enter');
         assert(await page.locator('.browseSelected').isVisible());
         const marks=await page.locator('.browseRows .track').evaluateAll(rows=>rows.slice(0,4).map(row=>
@@ -738,7 +804,8 @@ async function review(width,height,storageState,extra=false){
         await page.waitForSelector('[data-do="browse:select"]');
         assert.equal(await page.locator('.browseActions [tabindex="0"]').count(),1);
         assert.equal(await page.locator('.browseActions button[tabindex="0"]').getAttribute('data-do'),'browse:select');
-        await click('[data-do="browse:batch:import"]');await page.waitForSelector('#importList');
+        await click('[data-do="browse:select"]');await click('[data-do="browse:all"]');
+        await batch('import');await page.waitForSelector('#importList');
         assert.equal(await page.locator('#actionHint').count(),0);
         await page.keyboard.press('Escape');await page.locator('#modal').waitFor({state:'hidden'});
       }

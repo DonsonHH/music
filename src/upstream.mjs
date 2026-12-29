@@ -628,20 +628,39 @@ export class MusicDL {
         if(candidate.requiresMembership&&this.options.short!==false&&
           !await this.canDownload(candidate,AbortSignal.any([attemptSignal,firstByte.signal])))return;
         const budget=AbortSignal.any([attemptSignal,firstByte.signal]);
-        const open=()=>this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
-          budget,range?{range}:{},limit);
+        // A connection reset can arrive between the 206 headers and the
+        // first byte. Only retry while nothing has reached the listener.
+        const open=async(readSignal=budget)=>{
+          const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
+            readSignal,range?{range}:{},limit);
+          if(readSignal.aborted){await response.body?.cancel();readSignal.throwIfAborted()}
+          if(![200,206].includes(response.status))return response;
+          if((continuation||canRace)&&!matchesRange(range,response,continuation?prior:null)||
+            !/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')||
+            response.headers.get('content-length')==='0'){
+            await response.body?.cancel();return;
+          }
+          return startedAudio(response,candidate);
+        };
         let response;
         if(this.options.retryTransient&&candidate===current&&current.source==='qq'){
-          try{response=await open()}catch(e){
-            if(!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET'].includes(e.code||e.cause?.code))throw e;
-          }
-          if(!response||[502,503,504].includes(response.status)&&!response.headers.has('retry-after')){
+          // Reserve one retry for a hanging continuation, never a second
+          // stream in parallel. Stop the timer before relaying any body.
+          const read=continuation?new AbortController():null;
+          const alarm=read&&setTimeout(()=>read.abort(),Math.min(3800,limit*.4));
+          try{response=await open(read?AbortSignal.any([budget,read.signal]):budget)}catch(e){
+            budget.throwIfAborted();
+            if(!read?.signal.aborted&&!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET','ERR_STREAM_PREMATURE_CLOSE'].includes(e.code||e.cause?.code))throw e;
+            response=null;
+          }finally{clearTimeout(alarm)}
+          if(response===null||[502,503,504].includes(response?.status)&&!response.headers.has('retry-after')){
             if(trace)trace.upstream=response?.status||0;
             await response?.body?.cancel();
             await delay(240,undefined,{signal:budget});
             response=await open();
           }
         }else response=await open();
+        if(!response)return;
         if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
         if(trace&&candidate===current&&!response.ok)trace.upstream=response.status;
         if(response.status===416){
@@ -654,17 +673,7 @@ export class MusicDL {
           }
           return response;
         }
-        if((continuation||canRace)&&!matchesRange(range,response,continuation?prior:null)){
-          await response.body?.cancel();return;
-        }
-        if([200,206].includes(response.status)&&/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')
-          &&response.headers.get('content-length')!=='0'){
-          const started=await startedAudio(response,candidate);
-          if(started&&(budget.aborted||this.options.short!==false&&mediaFacts.get(started).preview)){
-            await started.body.cancel();return;
-          }
-          return started;
-        }
+        if(mediaFacts.has(response)&&(this.options.short===false||!mediaFacts.get(response).preview))return response;
         await response.body?.cancel();
       }catch(e){
         if(trace&&candidate===current&&firstByte.signal.aborted)trace.kind='timeout';

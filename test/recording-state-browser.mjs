@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,writeFile,rm,mkdir,copyFile} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,mkdir,copyFile,readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {buildServer} from '../server.mjs';
@@ -30,7 +30,7 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0;
+let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0,stall;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end(JSON.stringify(qqFailure?{qq:qqFailure}:{}));
@@ -52,6 +52,12 @@ const provider=await serve(createServer(async(req,res)=>{
  }
  if(u.pathname.endsWith('/download')){
    if(qqFailure&&source==='qq')return res.writeHead(404).end();
+   if(stall&&source==='qq'&&(!req.headers.range||req.headers.range==='bytes=0-')){
+     const file=stall;stall=null;
+     res.writeHead(206,{'content-type':'audio/mpeg','accept-ranges':'bytes','content-length':file.length,
+       'content-range':`bytes 0-${file.length-1}/${file.length}`});
+     res.write(file.subarray(0,98304));return;
+   }
    if(autoFallback&&source==='soda')return res.writeHead(502).end();
    if(handoff&&source==='qq'){
      const h=handoff;h.started.resolve();await h.release.promise;
@@ -64,6 +70,78 @@ const provider=await serve(createServer(async(req,res)=>{
 const app=buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'});
 const base=await serve(app);
 const scenarios={
+ async volumeFade({page,search,click,audio}){
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('audio').readyState>=3);
+   await audio.evaluate(a=>{
+     const volume=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'volume');
+     window.samples=[];
+     Object.defineProperty(a,'volume',{...volume,set(value){
+       samples.push([performance.now(),value]);
+       volume.set.call(this,value);
+       if(volume.get.call(this)!==0)throw Error('quiet preload is required');
+     }});
+     const slider=document.querySelector('#volume');slider.value=74;slider.dispatchEvent(new Event('input',{bubbles:true}));
+   });
+   const ramp=async pause=>{
+     await page.evaluate(()=>{samples.length=0;window.begin=performance.now();document.querySelector('.mainPlay').click()});
+     await page.waitForFunction(pause=>document.querySelector('audio').paused===pause&&samples.length>1&&samples.at(-1)[1]===(pause?0:.74),pause,{timeout:3500})
+       .catch(async err=>{console.error('volume ramp',pause,await audio.evaluate(a=>[a.paused,a.readyState,a.muted,samples.length,samples.at(-1),a.currentTime]));throw err});
+     const {values,ms,level,stored}=await page.evaluate(()=>({values:samples.map(s=>s[1]),ms:samples.at(-1)[0]-begin,
+       level:document.querySelector('#volume').value,stored:localStorage.getItem('dm.volume')}));
+     assert(values.some(x=>x>.05&&x<.7)&&values.every((v,i)=>!i||(pause?v<=values[i-1]:v>=values[i-1])),JSON.stringify(values));
+     assert(ms>=285&&ms<900,`volume ramp ${ms} ms`);assert.equal(level,'74');assert.equal(stored,'0.74');
+     console.log(engine,pause?'pause':'resume',Math.round(ms),'ms',values.length,'samples');
+   };
+   await ramp(true);await ramp(false);
+   await click('.mainPlay');
+   await page.waitForFunction(()=>samples.at(-1)[1]<.71);
+   await page.evaluate(()=>document.querySelector('.mainPlay').click());
+   await page.waitForFunction(()=>samples.at(-1)[1]===.74);
+   assert(await audio.evaluate(a=>!a.paused&&a.volume===0));
+   await click('[data-do=mute]');await click('.mainPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').paused);
+   await click('.mainPlay');await page.waitForFunction(()=>!document.querySelector('audio').paused);
+   assert(await audio.evaluate(a=>a.muted&&a.volume===0));
+   await click('[data-do=mute]');assert.equal(await page.locator('#volume').inputValue(),'74');
+   await page.waitForFunction(()=>samples.at(-1)[1]===.74);
+   await page.evaluate(()=>{
+     document.querySelector('.mainPlay').click();
+     document.querySelector('#controls [data-do=next]').click();
+   });
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.6);
+   assert(await audio.evaluate(a=>!a.paused&&samples.at(-1)[1]===.74),'old fade must not pause the next track');
+ },
+ async qqStarved({page,search,click,audio}){
+   // Chromium can wait indefinitely on an open 206 without dispatching error.
+   if(engine!=='chromium'){
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.4);
+     const url=await audio.evaluate(a=>{a.dispatchEvent(new Event('waiting'));return a.src});
+     await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
+     assert.equal(await audio.evaluate(a=>a.src),url);return;
+   }
+   await search('授权状态');
+   stall=await readFile('starter/audio/evening.mp3');
+   try{
+     await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
+     const first=await audio.evaluate(a=>a.src);
+     const stuck=await audio.evaluate(a=>new Promise(resolve=>{
+       a.addEventListener('waiting',()=>resolve(a.currentTime),{once:true});
+       setTimeout(()=>resolve(-1),7000);
+     }));
+     assert(stuck>.15,'fixture must run out of data after starting');
+     await page.waitForFunction(({first,stuck})=>{
+       const a=document.querySelector('audio');
+       return a.src!==first&&!a.paused&&!a.error&&!a.seeking&&a.currentTime>stuck+.1;
+     },{first,stuck},{timeout:11000});
+     const next=await audio.evaluate(a=>a.src);
+     assert(await audio.evaluate((a,stop)=>a.currentTime<stop+2,stuck),'resume near the saved timestamp');
+     assert.equal(new URL(next).pathname,new URL(first).pathname);
+     assert.notEqual(new URL(next).searchParams.get('take'),new URL(first).searchParams.get('take'));
+   }finally{stall=null}
+ },
  async collectionRecovery({page,click}){
    let attempts=0;
    const summaries=[];
@@ -311,7 +389,7 @@ const scenarios={
    await page.locator('main .browseTitle').waitFor();
    assert.equal(stale,1);assert.match(await page.locator('main .browseTitle').innerText(),/月光曲/);
    await page.unroute('**/api/explore?op=match*',misses);
-   await search('受限');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
+   await search('受限');await click('.browseFilter');await click('[data-discovery-filter=short]');
    await page.waitForSelector('main .sourceChip');
    await click('#nav [data-view=library]');
    const saved=page.locator('main .track[data-track=s-a]');
@@ -322,7 +400,7 @@ const scenarios={
    assert.equal(await page.locator('#playerMenu [data-do^="download:"]').count(),1);
  },
  async lateLike({page,click,search}){
-   await search('新收藏');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
+   await search('新收藏');await click('.browseFilter');await click('[data-discovery-filter=short]');
    const row=page.locator('[data-track=s-new]');
    await row.locator('.previewTag').waitFor();
    const delay=Promise.withResolvers(),start=Promise.withResolvers();
@@ -412,7 +490,7 @@ const scenarios={
    assert(await audio.evaluate(a=>a.paused));
  },
  async preview({page,search,click}){
-   await search('受限');await click('.browseFilter');await page.uncheck('[data-discovery-filter=short]');
+   await search('受限');await click('.browseFilter');await click('[data-discovery-filter=short]');
    await page.waitForSelector('main .sourceChip');
    await click('.sourceChip');await page.waitForSelector('[data-audio-source=soda]');
    assert.match(await page.locator('[data-audio-source=soda]').innerText(),/试听/,'preserve current entitlement on a saved candidate');
@@ -449,7 +527,7 @@ assert(signIn.ok());
 const storageState=await signing.storageState();
 await signing.dispose();
 async function run(name,test){
- const page=await browser.newPage({viewport:{width:1300,height:820},reducedMotion:'reduce',storageState});
+ const page=await browser.newPage({viewport:{width:name==='volumeFade'?1550:1300,height:820},reducedMotion:'reduce',storageState});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(engine==='webkit'?48000:13000);
  const click=s=>page.locator(s).first().click(),audio=page.locator('audio');
  const search=async text=>{

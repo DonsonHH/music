@@ -253,22 +253,12 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   .subactions{margin:9px 0}
 }
 
-/* One sticky sheet for multi-select. Its controls stay put as counts change. */
+/* The sticky region is only as wide as the selection and action groups. */
 .browseActions .downloadTracks svg{transform:none}
 .discovery .browseBatch.selecting{
-  border-radius:var(--r-lg);border:1px solid var(--glint);padding:8px 10px;
-  background:var(--light-edge),var(--float);box-shadow:var(--edgeLight),var(--islandShadow);
-  -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur);
-  justify-content:space-between;gap:4px 8px;top:calc(var(--safeTop) + var(--head) + 7px)
+  position:sticky;top:calc(var(--safeTop) + var(--head) + 7px);width:fit-content;max-width:100%;
+  padding:0;gap:6px 8px;border:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none
 }
-.selecting .browseSelected{gap:10px;min-width:0;font-weight:500;font-variant-numeric:tabular-nums}
-.selecting .browseSelected .link{border-radius:var(--r-sm);min-height:40px;min-width:44px;padding:0 9px;font-size:14px}
-.selecting .browseSelected .link:first-child{background:var(--chip);box-shadow:var(--tile-rim)}
-.selecting .browseSelected .link:last-child{color:var(--muted)}
-.selecting .browseSelected span{white-space:nowrap}
-.selecting .browseActions{gap:5px;margin-left:auto}
-.selecting .browseActions .pill{height:40px;padding-inline:12px;font-size:13px}
-.selecting .browseActions .pill:not(.primary){background:var(--frost);box-shadow:var(--tile-rim)}
 .browseRows.choosing .track{scroll-margin-top:124px;border-radius:var(--r-md);padding-inline:9px}
 .browseRows.choosing .track:has(input:checked){background:var(--frost),var(--chip);box-shadow:var(--edgeLight),var(--tile-rim)}
 .browseRows.choosing input[data-track-select],.browseChecks input[type=checkbox]{appearance:none;width:22px;height:22px;position:relative;
@@ -279,33 +269,10 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
   content:"";width:9px;height:5px;transform:translateY(-1px) rotate(-45deg);border-left:2px solid var(--tintInk);border-bottom:2px solid var(--tintInk)}
 .browseRows.choosing .track>.ic,.browseRows.choosing .sourceChip{display:none}
 .browseRows.choosing .rowPlay{border-radius:var(--r-sm)}
-@media(max-width:1090px){
-  .selecting .browseActions .pill{padding-inline:11px}
-  .selecting .browseSelected{margin-right:0}
-}
-@media(max-width:780px),(min-width:971px) and (max-width:1130px){
-  .selecting .browseSelected{width:100%;justify-content:space-between}
-  .selecting .browseSelected button:last-child{margin-left:0}
-  .selecting .browseActions{display:grid;width:100%;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-  .selecting .browseActions .pill{padding:0 4px;gap:4px;border-radius:var(--r-sm);min-width:0}
-}
-@media(max-width:560px){
-  .discovery .browseBatch.selecting{padding:5px 7px 7px;gap:4px}
-  .selecting .browseActions .pill{height:48px;flex-direction:column;gap:1px;font-size:11px;line-height:1.3;font-weight:550}
-  .browseBatch.selecting .browseActions .pill svg{display:block}
-  .selecting .browseSelected{font-size:13px}
-  .browseRows.choosing .track{gap:12px;padding-inline:10px}
-}
-@media(max-height:480px) and (min-width:560px){
-  .discovery .browseBatch.selecting{padding:5px 8px}
-  .selecting .browseSelected,.selecting .browseActions{width:auto}
-  .selecting .browseActions .pill{min-width:44px}
-  .selecting .browseActions .pill span{display:none}
-  .selecting .browseActions .pill svg{display:block}
-  .browseRows.choosing .track{scroll-margin-top:65px}
-}
+@media(max-width:560px){.browseRows.choosing .track{gap:12px;padding-inline:10px}}
+@media(max-height:480px) and (min-width:560px){.browseRows.choosing .track{scroll-margin-top:65px}}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active){
-  #queue,#modal[data-panel],.discovery .browseBatch.selecting{background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none}
+  #queue,#modal[data-panel]{background:var(--side);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 @media(forced-colors:active){
   .browseRows.choosing input[data-track-select],.browseChecks input[type=checkbox]{appearance:auto}

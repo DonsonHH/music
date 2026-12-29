@@ -86,6 +86,12 @@ async function exercise(width,height){
   const p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(engine==='webkit'?48000:15000);
   const click=sel=>p.locator(sel).first().click(),action=k=>click('[data-do="'+k+'"]');
+  const importAlbum=async()=>{
+    if(!await p.locator('.browseBatch.selecting').count()){
+      await action('browse:select');await action('browse:all');
+    }
+    await action('browse:batch:import');await action('browse:confirm');
+  };
   const nav=async key=>{if(width<=970)await action('menu');await click('#nav [data-view="'+key+'"]')};
   const shot=key=>p.screenshot({path:join(output,engine+'-'+width+'-'+key+'.png')});
   const fits=async()=>assert.deepEqual(await p.evaluate(()=>['rightPane','player'].filter(id=>{
@@ -134,13 +140,13 @@ async function exercise(width,height){
     await p.focus('#query');await click('[data-browse-kind=album]');await p.fill('#query','海岸线');await p.press('#query','Enter');
     await click('main .card');await p.waitForSelector('.browseBatch');
     assert.equal(await p.locator('main .track').count(),6);
-    await action('browse:batch:import');await p.fill('#importName input','在路上');
+    await importAlbum();await p.fill('#importName input','在路上');
     await click('#importList button.primary');await p.waitForSelector('.sub h1:has-text("在路上")');
     if(width===1360){
       // Existing-playlist selector lives in the modal top layer, including
       // keyboard focus, validation, and the selected form value.
       await action('back');await p.waitForSelector('main .browseBatch');
-      await action('browse:batch:import');
+      await importAlbum();
       await click('#destination');await p.getByRole('option',{name:'在路上'}).click();
       assert(await p.locator('#importName').isHidden());
       assert(await p.locator('#importList').evaluate(el=>!!new FormData(el).get('list')));
@@ -151,8 +157,10 @@ async function exercise(width,height){
     }
     step='play';
     await p.fill('#query','北岸');await p.press('#query','Enter');await p.waitForSelector('main .browseRows');
-    await action('browse:filter');await p.locator('[data-discovery-filter=clean]').uncheck();
-    await p.waitForSelector('main .track:has-text("Live")');await p.locator('[data-discovery-filter=clean]').check();
+    await action('browse:filter');const clean=p.locator('[data-discovery-filter=clean]');
+    assert(await clean.isChecked());await clean.click();
+    await p.waitForSelector('main .track:has-text("Live")');await action('browse:filter');
+    assert(!await clean.isChecked());await clean.click();
     await p.waitForSelector('main .track:has-text("Live")',{state:'hidden'});
     await click('.rowPlay');
     await p.waitForFunction(()=>document.querySelector('audio').currentTime>.1);

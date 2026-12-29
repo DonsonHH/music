@@ -22,7 +22,8 @@ function placeListeningMenu(el,target){
     const info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
     if(info&&end-info.bottom>=146)ceiling=info.bottom+8;
   }
-  const above=docked||end-ceiling>=el.offsetHeight||end-ceiling>=floor-start;
+  const dropdown=el.classList.contains('filterTray');
+  const above=docked||!(dropdown&&floor-start>=el.offsetHeight)&&(end-ceiling>=el.offsetHeight||end-ceiling>=floor-start);
   let limit=above?end-ceiling:floor-start;
   // A short landscape window can fit more items beside the sleeve.
   if(staged&&inside&&!portrait()&&limit<200&&right-rect.right-8>=190){

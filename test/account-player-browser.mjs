@@ -81,9 +81,32 @@ try{
   const dockHeart=page.locator('#now [data-do^="like:"]'),heartBox=await dockHeart.boundingBox();
   await page.locator('audio').evaluate(a=>a.currentTime=63);
   await wait(()=>document.querySelector('#now .dockLine').textContent.startsWith('Bridge across'));
-  if(heartBox)assert(Math.abs((await dockHeart.boundingBox()).x-heartBox.x)<1,'a long lyric must not move the heart');
+  if(heartBox){
+    const long=await dockHeart.boundingBox(),bounds=await page.locator('#now').boundingBox();
+    assert(long.x>heartBox.x+28&&long.x+long.width<=bounds.x+bounds.width+1,'heart follows the text within its column');
+    assert.equal(await dockHeart.evaluate(b=>b.getAnimations().filter(a=>a.effect.getKeyframes().some(k=>k.translate)).length),0);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await wait(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
+    await dockHeart.evaluate(b=>{
+      const animate=b.animate;
+      b.animate=function(frames,timing){
+        if(frames[0]?.translate)window.heartTravel=timing.duration;
+        return animate.call(this,frames,timing);
+      };
+    });
+  }
   await page.locator('audio').evaluate(a=>a.currentTime=27.3);
   await wait(()=>document.querySelector('#now .dockLine').textContent==='Second'&&!document.querySelector('audio').seeking);
+  if(heartBox){
+    const moving=await page.evaluate(()=>window.heartTravel);
+    assert(moving>=200&&moving<600,'return to a short line should animate '+JSON.stringify(await dockHeart.evaluate(b=>({
+      visible:document.visibilityState,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
+      position:b.getBoundingClientRect().left,animations:b.getAnimations().length,still:document.body.classList.contains('still')
+    }))));
+    await dockHeart.evaluate(b=>Promise.allSettled(b.getAnimations().map(a=>a.finished)));
+    assert(Math.abs((await dockHeart.boundingBox()).x-heartBox.x)<2,'short line restores the compact position');
+    await page.emulateMedia({reducedMotion:'reduce'});
+  }
   assert(await paused());
   console.log(engine,width,'paused lyrics and offset passed');
   // Count changes to the selected rendition, not the browser's Range requests.
@@ -214,6 +237,7 @@ try{
   await wait(()=>document.querySelector('audio').paused);
   if(width>970){
     for(const [selector,id] of [['#account .profile','s-78'],['main [data-do="more:s-74"]','s-79']]){
+      await click('.mainPlay');await wait(()=>!document.querySelector('audio').paused);
       await click(selector);await page.waitForSelector('#playerMenu button:focus');
       const focused=await page.locator('#playerMenu button:focus').elementHandle();
       await finishSong();

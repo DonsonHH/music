@@ -191,10 +191,12 @@ async function scenario(width){
    assert(travel.inside,'the inline selection starts in its own group, not the search popup');
    assert(travel.connected,'a fast search response keeps the moving indicator attached');
    await click('[data-do="browse:type:song"]');await page.waitForSelector('main .browseFilter');
-   await click('.browseFilter');await page.waitForSelector('.browseChecks input');await settle('.filterTray');
-   await click('.browseFilter');await page.waitForSelector('.browseChecks input',{state:'hidden'});
-   await click('.browseFilter');await page.waitForSelector('.browseChecks input');
-   assert.equal(await page.locator('.browseChecks').count(),1);
+   const filters=page.locator('[data-discovery-filter=clean]');
+   await click('.browseFilter');await filters.waitFor();
+   await page.keyboard.press('Escape');await filters.waitFor({state:'hidden'});
+   await click('.browseFilter');await filters.waitFor();
+   assert.equal(await filters.count(),1);
+   await page.keyboard.press('Escape');await filters.waitFor({state:'hidden'});
    await page.emulateMedia({reducedMotion:'reduce'});
    await click('.profile');await page.waitForSelector('#playerMenu');
    assert(!(await hasMotion('#playerMenu')));

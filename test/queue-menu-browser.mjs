@@ -118,7 +118,8 @@ try{
     if(await page.evaluate(()=>window.dmGlass?.status==='ready'&&!document.body.classList.contains('still')))
       assert(await actions.evaluate(bar=>bar.parentElement.localName==='dm-actions'&&bar.hasAttribute('data-glass-host')),'use the installed shared toolbar');
     const bounds=await actions.boundingBox(),filter=await one('.browseFilter').boundingBox();
-    assert(bounds.x>filter.x+filter.width&&Math.abs(bounds.y-filter.y)<2,'one row of filters and actions');
+    assert(filter.x>bounds.x&&filter.x+filter.width<bounds.x+bounds.width&&
+      Math.abs(bounds.y+bounds.height/2-filter.y-filter.height/2)<2,'filter is the second group item');
     assert(await one('.searchHeading .resultCount').isVisible());
     const first=actions.locator('button').first();await first.focus();await page.keyboard.press('ArrowRight');
     assert(await actions.locator('button').nth(1).evaluate(b=>document.activeElement===b),'one keyboard step');

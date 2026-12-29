@@ -444,7 +444,8 @@ const scenarios={
     assert.equal(await card.locator('.track:visible').count(),8);
     await shot('local-filter');
     await click('main [data-do=all]');await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
-    await click('.mainPlay');await click('#tools [data-do=queue]');
+    await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
+    await click('#tools [data-do=queue]');
     assert.equal(await page.locator('#queue .track').count(),8);
     await page.keyboard.press('Escape');
     await field.fill('肯定不存在的歌曲');assert.equal(await card.locator('.track:visible').count(),0);
@@ -528,7 +529,7 @@ const scenarios={
   async queueTools({page,click,go,audio,shot}){
     await go('p-0');await click('main [data-play=s-45]');
     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.05);
-    await click('.mainPlay');
+    await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
     const trigger=page.locator('#tools [data-do=queue]');
     await trigger.focus();await trigger.press('Enter');
     const panel=page.locator('#queue');

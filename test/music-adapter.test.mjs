@@ -165,6 +165,38 @@ test('temporary QQ failures retry once with the same profile, tier and range',as
     assert.equal(requests,1);
   }
 });
+test('QQ can lose the connection after headers but before the first continuation byte',async t=>{
+  const seen=[];
+  const client=await resolver(t,(p,res,path,req)=>{
+    const range=req.headers.range;
+    seen.push([path,p.get('source'),p.get('quality'),range]);
+    res.writeHead(206,{'content-type':'audio/mpeg','content-range':`bytes ${range.slice(6)}/8000`,'content-length':4});
+    if(seen.length===2){res.flushHeaders();setTimeout(()=>res.destroy(),30);return}
+    res.end(seen.length===1?'song':'next');
+  },{quality:'lossless',fallback:false,retryTransient:true});
+  const take={...track,originalId:track.id,id:track.id+'@read'};
+  assert.equal(await (await client.stream(take,'bytes=0-3',signal)).text(),'song');
+  assert.equal(await (await client.stream(take,'bytes=4-7',signal)).text(),'next');
+  assert.deepEqual(seen.slice(1),Array(2).fill(['download','qq','lossless','bytes=4-7']));
+  assert.equal(client.details(take).restart,undefined);
+});
+test('a stalled QQ continuation retries inside one deadline without timing out the winning body',async t=>{
+  const seen=[],closed=Promise.withResolvers();
+  const client=await resolver(t,(p,res,path,req)=>{
+    const range=req.headers.range;
+    seen.push([path,p.get('source'),range]);
+    res.writeHead(206,{'content-type':'audio/mpeg','content-range':`bytes ${range.slice(6)}/8000`,'content-length':4});
+    if(seen.length===1)return res.end('song');
+    if(seen.length===2){res.once('close',closed.resolve);res.flushHeaders();return}
+    res.write('ne');setTimeout(()=>res.end('xt'),550);
+  },{firstByteMs:950,retryTransient:true,fallback:false});
+  const take={...track,originalId:track.id,id:track.id+'@stalled'};
+  assert.equal(await (await client.stream(take,'bytes=0-3',signal)).text(),'song');
+  const response=await client.stream(take,'bytes=4-7',signal);
+  await Promise.race([closed.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('stalled read still open')),400).unref())]);
+  assert.equal(await response.text(),'next');
+  assert.deepEqual(seen.slice(1),Array(2).fill(['download','qq','bytes=4-7']));
+});
 test('an established range must never splice in another recording or a changed file',async t=>{
   let mode='start',searches=0;
   const d=await resolver(t,(p,res,path,req)=>{

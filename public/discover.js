@@ -20,9 +20,10 @@ const discovery=(()=>{
   function clear(e){
     if(!e)return;
     e.pending?.abort();e.pending=null;e.batch=false;
+    clearTimeout(e.feedbackTimer);e.feedback='';e.playingId='';
   }
   function stop(){
-    hidePicker();clear(active);
+    hidePicker();closeConfirmation();closeFilter();clear(active);
     for(const e of Object.values(home||{}))clear(e);
     active=null;home=null;routes.clear();knownCovers.clear();unavailableCovers.clear();cards=[];filterOpen=false;
   }
@@ -248,15 +249,13 @@ const discovery=(()=>{
     if(!choices)return '';
     return glassChoice('音乐平台',['all',...choices].map(value=>[value,name(value)]),source,'data-browse-source','browseSource');
   }
-  function trackFilter(e){
-    const n=e.result?.filtered;
-    return `<button class="browseFilter" data-do="browse:filter" aria-expanded="${filterOpen}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/></svg>${n?'已筛掉 '+n+' 首':'筛选'}</button>`;
-  }
-  function filters(){
-    if(!filterOpen)return '';
+  function filterOptions(){
     const options=[['clean','隐藏 Live、Remix、Demo 等版本'],['short','隐藏不足 60 秒的试听']];
     if(aggregate(active))options.unshift(['merge','合并同曲多源']);
-    return `<div class="filterTray"><div class="browseChecks">${options.map(([key,title])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${prefs[key]===false?'':'checked'}>${title}</label>`).join('')}</div></div>`;
+    return options.map(([key,title])=>[key,title,prefs[key]!==false]);
+  }
+  function filters(){
+    return `<div hidden class="filterTray" role="group" aria-label="筛选"><div class="browseChecks">${filterOptions().map(([key,title,checked])=>`<label><input type="checkbox" data-discovery-filter="${key}" ${checked?'checked':''}>${title}</label>`).join('')}</div></div>`;
   }
   function itemAction(item){
     if(item.type==='saved-tracks')return 'browse:open:mine';
@@ -419,10 +418,12 @@ const discovery=(()=>{
   }
   function finder(e){
     if(!collection(e)||!e.result?.tracks?.length)return '';
-    return '<div class="collectionFind" '+(e.find===undefined?'hidden':'')+'><label class="insetSearch">'+icon('search',17)+
-      '<input type="search" id="withinCollection" placeholder="搜已加载的歌名、歌手或专辑" aria-label="在已加载歌曲中查找" autocomplete="off" value="'+esc(e.find)+'" '+(e.selecting||e.batch?'disabled':'')+'>'+
-      '<small aria-live="polite">'+visible.length+' / '+e.result.tracks.length+'</small>'+btn('browse:stopFind','结束查找','close',18)+'</label></div>';
+    if(!finding(e))return btn('browse:find','歌单内查找','search',18);
+    return '<div class="collectionFind"><label class="insetSearch">'+icon('search',17)+
+      '<input type="search" id="withinCollection" placeholder="查找已加载的歌曲" aria-label="在已加载歌曲中查找" autocomplete="off" value="'+esc(e.find)+'">'+
+      '<small aria-live="polite">'+matchCount(e)+'</small></label>'+btn('browse:stopFind','结束查找','close',18)+'</div>';
   }
+  const matchCount=e=>`${visible.length} / ${e.result.tracks.length} 首${e.result.more?' · 仅已加载':''}`;
   function top(e){
     const {op,type,q}=e.params;
     const item=e.item,isSearch=op==='search';
@@ -433,36 +434,39 @@ const discovery=(()=>{
     const includeFilter=['chart','detail','link','mine'].includes(op)||type==='song';
     const tabs=isSearch?`<div class="browseTabs" role="radiogroup" aria-label="搜索类型">${Object.entries(types).map(([key,label])=>`<button role="radio" data-do="browse:type:${key}" aria-checked="${type===key}">${label}</button>`).join('')}</div>`:'';
     const extra=op==='categories'?link('open:recommend','推荐歌单'):op==='recommend'?link('open:categories','按分类浏览'):op==='mine'?`<button class="link" data-do="tab:accounts">${icon('settings',15)}管理平台</button>`:'';
-    const find=collection(e)&&e.result?.tracks?.length?
-      '<button class="ic" data-do="browse:find" title="歌单内查找" aria-label="歌单内查找" aria-expanded="'+(e.find!==undefined)+'">'+icon('search',18)+'</button>':'';
+    const group=includeFilter&&!e.selecting?batchBar(e):'';
+    const find=finder(e);
     return `<div class="browseTitle${showCover?' remoteAlbum':isSearch?' searchHeading':''}">
       ${showCover?`<span class="browseArt browseHeadArt">${collectionArt(item,true)}</span>`:''}
       <div><h1 title="${esc(title)}">${esc(title)}</h1>${byline?`<small>${byline}</small>`:''}</div>
-      ${isSearch&&visible.length?`<span class="resultCount">已加载 ${visible.length} 首</span>`:''}
+      ${isSearch&&visible.length?`<span class="resultCount">已加载 ${visible.length} 首</span>`:e.result?.filtered?`<span class="resultCount">已筛掉 ${e.result.filtered} 首</span>`:''}
       ${extra}</div>
-      ${tabs||selector||includeFilter?`<div class="browseTools">${tabs}${selector}${includeFilter?trackFilter(e):''}${find}</div>`:''}
-      ${includeFilter?filters():''}${finder(e)}`;
+      ${tabs||selector||group||find?`<div class="browseTools">${tabs}${selector}${group}${find}</div>`:''}`;
   }
   function categoryList(items,group){
     const groups=group?[...new Set(items.map(i=>i.source))]:[null];
     return groups.map(src=>`<section class="browseTags">${src?`<h2>${name(src)}</h2>`:''}${items.filter(i=>!src||i.source===src).map(i=>`<button data-do="${itemAction(i)}">${esc(i.title)}</button>`).join('')}</section>`).join('');
   }
   function batchBar(e){
-    const count=e.selected.size,none=e.selecting&&!count;
-    const shown=Math.min(visible.length,e.limit),all=shown===count;
+    const count=e.selected.size,none=e.selecting?!count:!visible.length;
+    const shown=Math.min(visible.length,e.limit),all=shown===count&&!!shown;
     const can=typeof canDownload==='function'&&canDownload();
-    const control=(act,label,ico,cls='')=>actionGlyph('browse:batch:'+act,label,ico,cls,none);
-    if(e.batch)return `<div class="browseBatch" role="status">${wait('正在读取整单 · 已加载 '+visible.length+' 首')}<button class="link" data-do="browse:cancel">取消</button></div>`;
+    const control=(act,label,ico,cls='')=>actionGlyph('browse:batch:'+act,label,ico,cls,none||e.batch||e.sending);
     const scope=!e.selecting&&e.result?.more&&e.params.op==='search';
-    return `<div class="browseBatch${e.selecting?' selecting':''}">
-      ${e.selecting?`<div class="browseSelected"><button class="link" data-do="browse:all">${all?'清空':shown<visible.length?'全选 '+shown+' 首':'全选'}</button><span aria-live="polite">已选 ${count} 首</span><button class="link" data-do="browse:select">取消</button></div>`:''}
-      <div class="browseActions" role="toolbar" aria-label="曲目操作">
-        ${control('play',e.selecting?'播放':finding(e)?'播放结果':scope?'播放列表':'播放全部','play','primary')}
-        ${control('import','导入歌单','addList')}
-        ${e.selecting?control('queue','加入队列','queue')+control('like','喜欢','heart'):''}
-        ${can?control('download','下载','download','downloadTracks'):''}
-        ${!e.selecting?actionGlyph('browse:select','多选','multi'):''}
-      </div></div>`;
+    const playLabel=e.selecting?'播放':finding(e)?'播放结果':scope?'播放列表':'播放全部';
+    const play=e.batch?actionGlyph('browse:cancel','取消加载','close','primary loading'):
+      control('play',e.feedback||playLabel,e.feedback==='已播放'?'check':'play','primary');
+    const filter=actionGlyph('browse:filter','筛选','filter','browseFilter',!!e.batch);
+    const download=can?control('download','下载','download','downloadTracks'):'';
+    const select=actionGlyph('browse:select','多选','multi','',!!e.batch||none);
+    const actions=e.selecting?
+      (e.downloadOnly&&can?download:play+control('import','导入歌单','addList')+control('queue','加入队列','queue')+control('like','喜欢','heart')+download):
+      (!e.result?.tracks?.length&&!visible.length?filter:play+filter+download+select);
+    return `<div class="browseBatch${e.selecting?' selecting':''}${e.downloadOnly?' downloading':''}">
+      ${e.selecting?`<div class="browseSelected" role="toolbar" aria-label="选择曲目">
+        <button type="button" data-do="browse:all" aria-label="${all?'清空':`全选 ${shown} 首`}">${all?'清空':'全选'}</button>
+        <span aria-live="polite">已选 ${count} 首</span>${actionGlyph('browse:select','取消','close')}</div>`:''}
+      <div class="browseActions" role="toolbar" aria-label="曲目操作">${actions}</div></div>`;
   }
   function selectRows(e){
     if(!e.selecting)return;
@@ -474,31 +478,42 @@ const discovery=(()=>{
     }
   }
   function selectionChanged(e){
-    const bar=$('content').querySelector('.browseBatch.selecting');
+    closeConfirmation();
+    const bar=$('content').querySelector('.browseBatch');
     if(!bar)return;
-    bar.querySelector('[aria-live]').textContent='已选 '+e.selected.size+' 首';
-    const shown=Math.min(visible.length,e.limit);
-    bar.querySelector('[data-do="browse:all"]').textContent=e.selected.size===shown?'清空':shown<visible.length?'全选 '+shown+' 首':'全选';
-    for(const button of bar.querySelectorAll('.browseActions button'))button.disabled=e.selected.size===0;
+    const template=document.createElement('template');
+    template.innerHTML=batchBar(e);
+    for(const current of bar.querySelectorAll('[role=toolbar]')){
+      const fresh=template.content.querySelector(current.matches('.browseSelected')?'.browseSelected':'.browseActions');
+      if(current.closest('dm-actions'))enhanceGroup(current,fresh);
+      else{
+        const held=current.contains(document.activeElement)&&document.activeElement.dataset.do;
+        current.replaceWith(fresh);
+        if(held)fresh.querySelector(`[data-do="${CSS.escape(held)}"]`)?.focus({preventScroll:true});
+      }
+    }
     setToolStop();
   }
-  function selectionMode(e,enabled){
+  function selectionMode(e,enabled,download=false){
     const list=$('content').querySelector('.browseRows'),bar=$('content').querySelector('.browseBatch');
     if(!bar||!list)return;
     const focused=document.activeElement?.closest('.track')?.dataset.track;
-    e.selecting=enabled;e.selected.clear();
-    if($('withinCollection')){
-      $('withinCollection').disabled=enabled;
-      for(const button of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"]'))button.disabled=enabled;
-    }
+    closeFilter();closeConfirmation();
+    clearTimeout(e.feedbackTimer);e.playingId=e.feedback='';
+    const returnTo=e.downloadOnly?'browse:batch:download':'browse:select';
+    e.selecting=enabled;e.downloadOnly=enabled&&download;e.selected.clear();
+    lockFinder(e);
     list.classList.toggle('choosing',enabled);
-    for(const input of $('content').querySelectorAll('[data-discovery-filter],.browseFilter'))input.disabled=enabled;
-    if(!enabled&&filterOpen&&typeof enhanceFields==='function')enhanceFields();
     if(enabled)selectRows(e);
     else for(const control of list.querySelectorAll('[data-track-select]'))control.remove();
+    if(enabled)list.before(bar);
+    else{
+      const tools=$('content').querySelector('.browseTools');
+      tools.insertBefore(bar,tools.querySelector('.collectionFind,[data-do="browse:find"]'));
+    }
     bar.outerHTML=batchBar(e);
     setToolStop();
-    const fallback=$('content').querySelector(enabled?'[data-do="browse:all"]':'[data-do="browse:select"]');
+    const fallback=$('content').querySelector(enabled?'[data-do="browse:all"]':`[data-do="${returnTo}"]`);
     const previous=!enabled&&focused&&list.querySelector('[data-track="'+CSS.escape(focused)+'"] .rowPlay');
     (previous||fallback)?.focus({preventScroll:true});
   }
@@ -539,7 +554,7 @@ const discovery=(()=>{
   }
   function songResults(e){
     if(!visible.length)return lookupText(e.find)?'<div class="browseEmpty" role="status">已加载的歌曲中没有匹配项</div>':'';
-    return batchBar(e)+'<div class="browseRows'+(e.selecting?' choosing':'')+'">'+
+    return (e.selecting?batchBar(e):'')+'<div class="browseRows'+(e.selecting?' choosing':'')+'">'+
       rows(visible.slice(0,e.limit),false,aggregate(e)&&prefs.merge!==false)+'</div>';
   }
   function moreButton(e){
@@ -558,6 +573,7 @@ const discovery=(()=>{
   }
   function render(){
     if(!owner||leaving)return false;
+    closeConfirmation();closeFilter();
     const onHome=view==='home',e=routes.get(view);
     if(active!==e||onHome!==!!$('browseHome')){
       if(active!==e){clear(active);active=e}
@@ -583,8 +599,8 @@ const discovery=(()=>{
     syncSearch();
     cards=[];
     const focused=document.activeElement;
-    const priorFilter=sameView&&focused?.dataset.discoveryFilter;
-    const filterTrigger=sameView&&focused?.matches('.browseFilter');
+    const filterTrigger=sameView&&focused?.matches('.browseFilter,[data-discovery-filter]');
+    const finderNode=sameView&&$('content').querySelector('.collectionFind');
     const track=sameView&&focused?.closest('.browseRows .track')?.dataset.track;
     const platform=focused?.matches('[data-browse-source]')?focused:null;
     const tabs=$('content').querySelector('.browseTabs');
@@ -600,7 +616,8 @@ const discovery=(()=>{
         if(openChoice?.anchor===platform)placeChoice();
       }
     }
-    if(e)selectRows(e);
+    if(finderNode&&e&&finding(e))$('content').querySelector('.collectionFind')?.replaceWith(finderNode);
+    if(e){selectRows(e);lockFinder(e)}
     setToolStop();
     if(track&&document.activeElement===document.body){
       // A slow page may arrive after the user has moved back to a song.
@@ -610,13 +627,7 @@ const discovery=(()=>{
         action?'[data-do="'+CSS.escape(action)+'"]':e?.selecting?'[data-track-select]':'.rowPlay';
       row?.querySelector(selector)?.focus({preventScroll:true});
     }
-    if(e?.selecting||e?.batch)for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],[data-discovery-filter],.browseFilter'))b.disabled=true;
-    if(filterOpen&&typeof enhanceFields==='function')enhanceFields();
-    if(document.activeElement===document.body&&(priorFilter||filterTrigger)){
-      const next=filterTrigger?$('content').querySelector('.browseFilter'):
-        [...$('content').querySelectorAll('[data-discovery-filter]')].find(el=>el.dataset.discoveryFilter===priorFilter);
-      if(next&&!next.disabled)next.focus({preventScroll:true});
-    }
+    if(filterTrigger&&document.activeElement===document.body)$('content').querySelector('.browseFilter')?.focus({preventScroll:true});
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
       const field=$('withinCollection');
       field.focus({preventScroll:true});field.setSelectionRange(focused.selectionStart,focused.selectionEnd);
@@ -635,30 +646,133 @@ const discovery=(()=>{
     if(!choices||source!=='all'&&!choices.includes(source))return;
     open({...p,source},active.item,active.section);
   }
+  let confirmation;
+  function closeConfirmation(focus=false){
+    if(!confirmation)return;
+    const {panel,button}=confirmation;confirmation=null;
+    button.removeAttribute('data-open-action');button.setAttribute('aria-expanded','false');
+    setSurface(panel,false,()=>panel.remove(),true);
+    if(focus)button.focus({preventScroll:true});
+  }
+  function confirmSelection(e,action){
+    if(e.pending)return toast('列表正在加载，请稍后重试');
+    if(!e.selected.size||e.sending)return;
+    const button=$('content').querySelector(`[data-do="browse:batch:${action}"]`);
+    if(!button||button.disabled||button.ariaDisabled==='true')return;
+    const same=confirmation?.button===button;
+    closeConfirmation();if(same)return;
+    const panel=document.createElement('section');
+    const command=button.title;
+    panel.id='batchConfirm';panel.hidden=true;panel.setAttribute('role','dialog');
+    panel.setAttribute('aria-label',command);
+    panel.innerHTML=`<button class="pill primary" data-do="browse:confirm">确认${esc(command)} ${e.selected.size} 首</button>${btn('browse:dismiss','取消','close',18)}`;
+    document.body.append(panel);
+    confirmation={panel,button,e,action};
+    button.dataset.openAction='';button.setAttribute('aria-expanded','true');
+    setSurface(panel,true);placeListeningMenu(panel,button);connectSurface(button,panel,'morph');
+    panel.querySelector('button').focus({preventScroll:true});
+    button.addEventListener('transitionend',positionTools,{once:true});
+  }
+  function closeFilter(focus=false){
+    if(!filterOpen)return;
+    filterOpen=false;
+    const button=$('content').querySelector('.browseFilter');
+    button?.setAttribute('aria-expanded','false');
+    const tray=$('content').querySelector('.filterTray');
+    if(tray)setSurface(tray,false,()=>tray.remove(),true);
+    if(focus)button?.focus({preventScroll:true});
+  }
+  function toggleFilter(){
+    const button=$('content').querySelector('.browseFilter');
+    if(!button||active.selecting||active.batch)return;
+    if(button.hasAttribute('data-menu-trigger'))return button.click();
+    if(filterOpen)return closeFilter(true);
+    filterOpen=true;button.setAttribute('aria-expanded','true');
+    $('content').querySelector('.discovery').insertAdjacentHTML('beforeend',filters());
+    const tray=$('content').querySelector('.filterTray');
+    setSurface(tray,true);placeListeningMenu(tray,button);
+    tray.querySelector('input').focus({preventScroll:true});
+  }
+  function positionTools(){
+    if(confirmation)placeListeningMenu(confirmation.panel,confirmation.button);
+    if(filterOpen){
+      const button=$('content').querySelector('.browseFilter');
+      if(!button||button.getBoundingClientRect().bottom<0||button.getBoundingClientRect().top>innerHeight)return closeFilter();
+      placeListeningMenu($('content').querySelector('.filterTray'),button);
+    }
+  }
+  window.addEventListener('resize',positionTools);
+  $('rightPane').addEventListener('scroll',()=>{
+    if(filterOpen||confirmation)positionTools();
+  },{passive:true});
+  function outside(event){
+    if(confirmation&&!confirmation.panel.contains(event.target)&&!confirmation.button.contains(event.target))closeConfirmation();
+    if(filterOpen&&!event.target.closest('.filterTray,.browseFilter'))closeFilter();
+  }
+  document.addEventListener('pointerdown',outside,true);
+  document.addEventListener('focusin',outside);
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Escape'||event.isComposing)return;
+    if(confirmation)closeConfirmation(true);
+    else if(filterOpen)closeFilter(true);
+    else if(event.target.id==='withinCollection')action('browse:stopFind');
+    else return;
+    event.preventDefault();event.stopPropagation();
+  },true);
+  function feedback(e,label){
+    clearTimeout(e.feedbackTimer);
+    e.feedback=label;
+    if(e!==active||e.selecting)return;
+    selectionChanged(e);
+    if(!label)return;
+    e.feedbackTimer=setTimeout(()=>{
+      e.feedback='';e.playingId='';
+      if(e===active&&!e.selecting)selectionChanged(e);
+    },label==='加载中'?25000:1400);
+  }
+  for(const type of ['playing','pause'])document.addEventListener(type,event=>{
+    const e=active;
+    if(!e?.playingId||event.target!==audio)return;
+    const same=current?.id===e.playingId;
+    if(type==='pause'&&same&&wantPlayback)return;
+    e.playingId='';
+    feedback(e,same&&type==='playing'?'已播放':'');
+  },true);
+  function endPlay(){
+    if(!active?.playingId)return;
+    active.playingId='';feedback(active,'重试');
+  }
   async function batch(e,action){
-    if(!e||e.batch||!['play','queue','like','download','import'].includes(action))return;
+    if(!e||e.batch||e.sending||!['play','queue','like','download','import'].includes(action))return;
     if(e.pending)return toast('列表正在加载，请稍后重试');
     if(action==='download'&&(typeof canDownload!=='function'||!canDownload()))return;
     // An open finder scopes the action even after the user clears the text.
     const whole=!e.selecting&&collection(e)&&!finding(e);
     if(whole&&e.result?.more){
-      e.batch=true;
+      const job=e.batch={};
       try{
-        while(e.result.more&&e.batch){
+        while(e.result.more&&e.batch===job){
           if(e.page>=50||e.result.tracks.length>=3000)return toast('歌单较长，请用多选分批处理');
-          render();
-          if(!await load(e)||!e.batch)return;
+          if(e===active){lockFinder(e);selectionChanged(e)}else render();
+          if(!await load(e)||e.batch!==job)return;
         }
       }finally{
-        e.batch=false;
-        if(owner&&!leaving)render();
+        if(e.batch===job){
+          e.batch=false;
+          if(owner&&!leaving)render();
+        }
       }
     }
     if(!owner||leaving||e!==active&&!(view==='home'&&e===home?.chart))return;
     const ids=listed(e).filter(t=>!e.selecting||e.selected.has(t.id)).map(t=>t.id);
     if(!ids.length)return;
     if(ids.length>3000)return toast('单次最多处理 3000 首，请用多选分批处理');
-    await musicBatch(action,ids,e.params.op==='search'?e.params.q:titleOf(e));
+    if(e===active&&!e.selecting&&action==='play'){
+      e.playingId=ids[0];feedback(e,'加载中');
+    }
+    e.sending=action!=='play';
+    try{await musicBatch(action,ids,e.params.op==='search'?e.params.q:titleOf(e))}
+    finally{e.sending=false;if(e===active&&action==='like')selectionChanged(e)}
   }
   async function action(code){
     if(!owner||leaving)return;
@@ -702,24 +816,27 @@ const discovery=(()=>{
         const source=platforms[arg].includes(e.params.source)?e.params.source:'all';
         open({...e.params,type:arg,source});return;
       }
-      case 'showFilters':case 'filter':{
-        filterOpen=act==='showFilters'||!filterOpen;
-        const tools=$('content').querySelector('.browseTools');
-        if(!tools)return;
-        tools.querySelector('.browseFilter')?.setAttribute('aria-expanded',String(filterOpen));
-        if(filterOpen&&!$('content').querySelector('.filterTray'))tools.insertAdjacentHTML('afterend',filters());
-        const tray=$('content').querySelector('.filterTray');
-        setSurface(tray,filterOpen,()=>tray.remove());
-        if(filterOpen&&typeof enhanceFields==='function')enhanceFields();
-        return}
-      case 'select':return selectionMode(e,!e.selecting);
+      case 'showFilters':case 'filter':return toggleFilter();
+      case 'select':
+        if(e.batch)return;
+        return selectionMode(e,!e.selecting);
       case 'all':{
         const shown=visible.slice(0,e.limit);
         e.selected=e.selected.size===shown.length?new Set():new Set(shown.map(t=>t.id));
         for(const box of $('content').querySelectorAll('[data-track-select]'))box.checked=e.selected.has(box.dataset.trackSelect);
         selectionChanged(e);return;
       }
-      case 'batch':return batch(e,arg);
+      case 'batch':
+        if(e.batch||e.sending)return;
+        if(e.selecting)return confirmSelection(e,arg);
+        if(arg==='download'&&canDownload())return selectionMode(e,true,true);
+        if(arg==='play')return batch(e,arg);
+        return;
+      case 'dismiss':return closeConfirmation(true);
+      case 'confirm':{
+        if(!confirmation||confirmation.e!==e||!e.selecting)return;
+        const op=confirmation.action;closeConfirmation(true);return batch(e,op);
+      }
       case 'cancel':clear(e);break;
       case 'more':{
         if(e.pending)return;
@@ -744,29 +861,47 @@ const discovery=(()=>{
     }
     render();
   }
-  function setToolStop(current){
-    const toolbar=$('content').querySelector('.browseActions[role=toolbar]');
-    if(!toolbar)return;
-    const batch=toolbar.closest('.browseBatch'),tools=$('content').querySelector('.browseTools');
-    if(!current&&tools&&batch&&!batch.classList.contains('selecting')&&batch.parentNode!==tools){
-      tools.querySelector('.browseFilter')?.after(batch);
+  function lockFinder(e){
+    const lock=!!(e.selecting||e.batch);
+    for(const b of $('content').querySelectorAll('[data-do="browse:find"],[data-do="browse:stopFind"],#withinCollection'))b.disabled=lock;
+    const search=$('content').querySelector('.collectionFind');
+    if(search){
+      search.inert=lock;
+      const count=search.querySelector('small,output');
+      if(count)count.textContent=matchCount(e);
     }
-    if(!current&&batch?.classList.contains('selecting')&&tools?.contains(batch))
-      $('content').querySelector('.browseRows')?.before(batch);
-    if(toolbar.closest('dm-actions'))return;
-    const next=current||toolbar.querySelector('button:enabled[tabindex="0"]')||toolbar.querySelector('button:enabled');
-    for(const b of toolbar.querySelectorAll('button'))b.tabIndex=b===next?0:-1;
-    // The selection toolbar's enabled set changes with every checkbox.
-    // Its native roving controls stay mounted while the list is edited.
-    if(!current&&batch&&!batch.classList.contains('selecting')&&window.dmGlass?.actionGroup&&effectsAllowed())
-      window.dmGlass?.actionGroup?.(toolbar);
+  }
+  function enhanceGroup(current,bar){
+    const e=active;
+    const filter=bar.querySelector('.browseFilter');
+    if(filter){filter.setAttribute('aria-haspopup','menu');filter.setAttribute('aria-expanded',String(filterOpen))}
+    for(const button of bar.querySelectorAll('[data-do^="browse:batch:"]')){
+      if(e.selecting)button.setAttribute('aria-haspopup','dialog');
+      if(button.dataset.do==='browse:batch:play'&&e.feedback){
+        button.dataset.reveal=e.feedback;button.setAttribute('aria-busy',String(e.feedback==='加载中'));
+      }
+    }
+    const cancel=bar.querySelector('[data-do="browse:cancel"]');
+    if(cancel){cancel.dataset.reveal='加载中';cancel.setAttribute('aria-busy','true')}
+    if(!filterOpen&&effectsAllowed())window.dmGlass?.actionGroup?.(current,bar,filter?filterOptions():null,changeFilter);
+  }
+  function setToolStop(current){
+    if(!active)return;
+    for(const toolbar of $('content').querySelectorAll('.browseBatch [role=toolbar]')){
+      if(toolbar.closest('dm-actions')||current&&!toolbar.contains(current))continue;
+      const next=current||toolbar.querySelector('button:enabled[tabindex="0"]')||toolbar.querySelector('button:enabled');
+      for(const b of toolbar.querySelectorAll('button'))b.tabIndex=b===next?0:-1;
+      if(!current)enhanceGroup(toolbar,toolbar);
+    }
+    const field=$('content').querySelector('.collectionFind .insetSearch');
+    if(!current&&field&&effectsAllowed())window.dmGlass?.collectionSearch?.(field,filterSongs);
   }
   window.addEventListener('dm:glass-ready',()=>setToolStop());
   $('content').addEventListener('focusin',event=>{
-    if(event.target.closest('.browseActions[role=toolbar]'))setToolStop(event.target);
+    if(event.target.closest('.browseBatch [role=toolbar]'))setToolStop(event.target);
   });
   $('content').addEventListener('keydown',event=>{
-    const bar=event.target.closest('.browseActions[role=toolbar]');
+    const bar=event.target.closest('.browseBatch [role=toolbar]');
     if(!bar||bar.closest('dm-actions')||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||event.ctrlKey||event.metaKey||event.altKey)return;
     const items=[...bar.querySelectorAll('button:enabled')],n=items.length;
     if(!n)return;
@@ -774,27 +909,30 @@ const discovery=(()=>{
     const i=items.indexOf(event.target),delta=event.key==='ArrowLeft'?-1:1;
     items[event.key==='Home'?0:event.key==='End'?n-1:(i+delta+n)%n].focus({preventScroll:true});
   });
-  $('content').addEventListener('input',event=>{
-    if(!active||active.selecting||active.batch||event.target.id!=='withinCollection'||event.isComposing)return;
-    const e=active,field=event.target;
-    e.find=field.value;visible=listed(e);
-    const root=field.closest('.discovery');
+  function filterSongs(query){
+    const e=active;
+    if(!e||e.selecting||e.batch||!finding(e))return '';
+    if(query===e.find)return matchCount(e);
+    e.find=query;visible=listed(e);
+    const root=$('content').querySelector('.discovery');
     // Leave the native field and IME selection mounted while the list changes.
-    root.querySelectorAll('.browseBatch,.browseRows,.browseEmpty,.browseMore').forEach(el=>el.remove());
+    root.querySelectorAll('.browseRows,.browseEmpty,.browseMore').forEach(el=>el.remove());
     root.insertAdjacentHTML('beforeend',songResults(e)+moreButton(e));
-    setToolStop();
-    field.parentElement.querySelector('small').textContent=visible.length+' / '+e.result.tracks.length;
+    selectionChanged(e);
+    return matchCount(e);
+  }
+  $('content').addEventListener('input',event=>{
+    const field=event.target;
+    if(field.id!=='withinCollection'||event.isComposing||field.closest('dm-find'))return;
+    field.parentElement.querySelector('small').textContent=filterSongs(field.value);
   });
   $('content').addEventListener('compositionend',event=>{
-    if(event.target.id==='withinCollection')event.target.dispatchEvent(new Event('input',{bubbles:true}));
-  });
-  $('content').addEventListener('keydown',event=>{
-    if(event.target.id!=='withinCollection'||event.key!=='Escape'||event.isComposing)return;
-    event.preventDefault();event.stopPropagation();action('browse:stopFind');
+    if(event.target.id==='withinCollection'&&!event.target.closest('dm-find'))event.target.dispatchEvent(new Event('input',{bubbles:true}));
   });
   function changeFilter(key,enabled){
     if(!owner||leaving||!active||active.selecting||active.batch||!['clean','short','merge'].includes(key))return;
     prefs[key]=enabled;save(prefName(),prefs);render();
+    $('content').querySelector('.browseFilter')?.focus({preventScroll:true});
   }
   $('content').addEventListener('change',event=>{
     if(!owner||leaving||!active)return;
@@ -819,7 +957,7 @@ const discovery=(()=>{
     if(!active?.selecting||active?.batch)return false;
     selectionMode(active,false);return true;
   }
-  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain,changeFilter};
+  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain,changeFilter,endPlay};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

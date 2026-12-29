@@ -118,12 +118,11 @@ async function scenario(width){
     await click('.browseFilter');
     const merge=page.locator('[data-discovery-filter=merge]');
     assert(await merge.isChecked());
-    await merge.uncheck();
+    await merge.click();
     await wait(()=>document.querySelectorAll('main .track').length>=8&&!document.querySelector('.browseWait'));
     assert.equal(await page.locator('.sourceChip').count(),0);
-    await merge.check();
+    await click('.browseFilter');assert(!await merge.isChecked());await merge.click();
     await main.waitFor();await wait(()=>!document.querySelector('.browseWait'));
-    await click('.browseFilter');
     console.log(engine,width,'merged/flat search and cross-provider artwork passed');
     step='select';
     if(width===390){
