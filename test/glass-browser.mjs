@@ -89,7 +89,7 @@ async function review(width,height,storageState,extra=false){
   };
   const settle=async()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const act=(process.env.CASES||'').split(',').filter(Boolean);
-  const run=key=>act.length?act.includes(key):extra===['intro','artwork','badges','pages','scope','retry'].includes(key);
+  const run=key=>act.length?act.includes(key):extra===['intro','artwork','badges','pages','scope','emptyReturn','retry'].includes(key);
   let misses=0;
   if(run('artwork')&&!shotsOnly){
     await page.route('**/api/explore-cover/missing',route=>{misses++;return route.fulfill({status:404,body:'missing'})});
@@ -649,6 +649,28 @@ async function review(width,height,storageState,extra=false){
       await page.keyboard.press('Escape');await page.unroute('**/api/explore?*',ranked);
       await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
     }
+    if(run('emptyReturn')&&!shotsOnly){
+      step='leave a selection, change filters, then return to an empty album';
+      const changed=async route=>{
+        const p=new URL(route.request().url()).searchParams;
+        if(p.get('op')!=='detail')return route.fallback();
+        const data=explore(p);if(p.get('short')==='0')data.tracks=[];
+        return route.fulfill({json:data});
+      };
+      await page.route('**/api/explore?*',changed);
+      await click('#browseHome .browseCompact button');await page.locator('.browseRows .track').first().waitFor();
+      await click('[data-do="browse:batch:download"]');
+      await page.fill('#query','翻页');await page.press('#query','Enter');
+      await page.locator('.browseRows:not(.choosing) .track').first().waitFor();
+      await click('[data-do="browse:filter"]');await click('[data-discovery-filter=short]');
+      await page.waitForFunction(()=>!document.querySelector('.browseWait')&&!document.querySelector('[data-discovery-filter=short]'));
+      await click('#arrows [data-do=back]');await page.locator('[data-do="browse:showFilters"]').waitFor();
+      assert.equal(await page.locator('.browseFilter').count(),1,'a filtered empty collection must offer a way back');
+      await click('[data-do="browse:showFilters"]');await page.locator('[data-discovery-filter=short]').waitFor();
+      await click('[data-discovery-filter=short]');await page.locator('.browseRows .track').first().waitFor();
+      assert.equal(await page.locator('.browseBatch.selecting,.browseBatch.downloading').count(),0);
+      await page.unroute('**/api/explore?*',changed);await click('#arrows [data-do=back]');await page.waitForSelector('#browseHome');
+    }
     if(run('scope')&&!shotsOnly){
       step='cancel playlist loading';
       let release,started;
@@ -711,8 +733,10 @@ async function review(width,height,storageState,extra=false){
       await click('[data-do="browse:select"]');
       await field.fill('   ');
       assert.equal(await page.locator('[data-do="browse:batch:play"]').getAttribute('aria-label'),'播放结果');
-      await page.route('**/api/download**',route=>{
+      const started=Promise.withResolvers(),finish=Promise.withResolvers();
+      await page.route('**/api/download**',async route=>{
         batches.push(route.request().postDataJSON().ids);
+        started.resolve();await finish.promise;
         return route.fulfill({status:403,json:{error:'模拟下载已拦截'}});
       },{times:1});
       const denied=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/download');
@@ -725,6 +749,9 @@ async function review(width,height,storageState,extra=false){
       await page.locator('[data-track-select]').nth(2).check();
       await click('[data-do="browse:batch:download"]');await page.locator('#batchConfirm').waitFor();
       assert.match(await page.locator('#batchConfirm').innerText(),/1 首/);
+      const priorSource=await audio.getAttribute('src');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await audio.getAttribute('src'),priorSource,'confirmation must not skip the track');
       await shot('download-confirm');
       assert(await page.locator('#batchConfirm').evaluate(el=>{
         const r=el.getBoundingClientRect();
@@ -733,9 +760,13 @@ async function review(width,height,storageState,extra=false){
       await page.keyboard.press('Escape');assert.deepEqual(batches,[]);
       assert.equal(await page.locator('[data-track-select]:checked').count(),1);
       await page.locator('[data-track-select]').nth(6).check();
-      await batch('download');await denied;
-      assert.deepEqual(pages,[1]);assert.deepEqual(batches,[[tracks[2].id,tracks[6].id]]);
-      await click('[data-do="browse:select"]');
+      try{
+        await batch('download');await started.promise;
+        assert.deepEqual(pages,[1]);assert.deepEqual(batches,[[tracks[2].id,tracks[6].id]]);
+        await click('[data-do="browse:select"]');
+        assert(await page.locator('[data-do="browse:batch:play"]').isEnabled(),'pending download must not lock the player');
+      }finally{finish.resolve()}
+      await denied;
       await click('[data-do="browse:stopFind"]');await click('[data-do="browse:batch:play"]');
       await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
       assert.deepEqual(pages,[1,2]);

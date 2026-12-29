@@ -15,7 +15,7 @@ const discovery=(()=>{
   const artKey=item=>item.source+'|'+item.type+'|'+item.id;
   let next=0,active,home,signature='',cards=[],filterOpen=false,pickedType='';
   function entry(params,item,section){
-    return {params,item,section:section||params.op,selected:new Set(),choices:new Map(),page:0,limit:100};
+    return {params,item,section:section||params.op,selecting:false,downloadOnly:false,selected:new Set(),choices:new Map(),page:0,limit:100};
   }
   function clear(e){
     if(!e)return;
@@ -169,7 +169,7 @@ const discovery=(()=>{
     });
     if(selected.size<e.selected.size)toast('部分已选歌曲已不在结果中，请核对选择');
     e.selected=selected;
-    if(!available.length)e.selecting=false;
+    if(!available.length)e.selecting=e.downloadOnly=false;
   }
   async function load(e,retry=false){
     if(e.pending||!owner||leaving)return false;
@@ -454,7 +454,7 @@ const discovery=(()=>{
     const control=(act,label,ico,cls='')=>actionGlyph('browse:batch:'+act,label,ico,cls,none||e.batch||e.sending);
     const scope=!e.selecting&&e.result?.more&&e.params.op==='search';
     const playLabel=e.selecting?'播放':finding(e)?'播放结果':scope?'播放列表':'播放全部';
-    const play=e.batch?actionGlyph('browse:cancel','取消加载','close','primary loading'):
+    const play=e.batch||e.playingId?actionGlyph('browse:cancel','取消加载','close','primary loading'):
       control('play',e.feedback||playLabel,e.feedback==='已播放'?'check':'play','primary');
     const filter=actionGlyph('browse:filter','筛选','filter','browseFilter',!!e.batch);
     const download=can?control('download','下载','download','downloadTracks'):'';
@@ -477,10 +477,15 @@ const discovery=(()=>{
       input.checked=e.selected.has(row.dataset.track);row.prepend(input);
     }
   }
+  const playControl='[data-do="browse:batch:play"],[data-do="browse:cancel"]';
+  function restorePlayFocus(held){
+    if(held&&document.activeElement===document.body)$('content').querySelector(playControl)?.focus({preventScroll:true});
+  }
   function selectionChanged(e){
     closeConfirmation();
     const bar=$('content').querySelector('.browseBatch');
     if(!bar)return;
+    const heldPlay=document.activeElement?.matches(playControl);
     const template=document.createElement('template');
     template.innerHTML=batchBar(e);
     for(const current of bar.querySelectorAll('[role=toolbar]')){
@@ -492,7 +497,7 @@ const discovery=(()=>{
         if(held)fresh.querySelector(`[data-do="${CSS.escape(held)}"]`)?.focus({preventScroll:true});
       }
     }
-    setToolStop();
+    setToolStop();restorePlayFocus(heldPlay);
   }
   function selectionMode(e,enabled,download=false){
     const list=$('content').querySelector('.browseRows'),bar=$('content').querySelector('.browseBatch');
@@ -600,6 +605,7 @@ const discovery=(()=>{
     cards=[];
     const focused=document.activeElement;
     const filterTrigger=sameView&&focused?.matches('.browseFilter,[data-discovery-filter]');
+    const heldPlay=sameView&&focused?.matches(playControl);
     const finderNode=sameView&&$('content').querySelector('.collectionFind');
     const track=sameView&&focused?.closest('.browseRows .track')?.dataset.track;
     const platform=focused?.matches('[data-browse-source]')?focused:null;
@@ -627,6 +633,7 @@ const discovery=(()=>{
         action?'[data-do="'+CSS.escape(action)+'"]':e?.selecting?'[data-track-select]':'.rowPlay';
       row?.querySelector(selector)?.focus({preventScroll:true});
     }
+    restorePlayFocus(heldPlay);
     if(filterTrigger&&document.activeElement===document.body)$('content').querySelector('.browseFilter')?.focus({preventScroll:true});
     if(e&&focused?.id==='withinCollection'&&$('withinCollection')){
       const field=$('withinCollection');
@@ -743,7 +750,8 @@ const discovery=(()=>{
     active.playingId='';feedback(active,'重试');
   }
   async function batch(e,action){
-    if(!e||e.batch||e.sending||!['play','queue','like','download','import'].includes(action))return;
+    if(!e||e.batch||e.sending||(e.playingId&&action==='play'))return;
+    if(!['play','queue','like','download','import'].includes(action))return;
     if(e.pending)return toast('列表正在加载，请稍后重试');
     if(action==='download'&&(typeof canDownload!=='function'||!canDownload()))return;
     // An open finder scopes the action even after the user clears the text.
@@ -770,9 +778,11 @@ const discovery=(()=>{
     if(e===active&&!e.selecting&&action==='play'){
       e.playingId=ids[0];feedback(e,'加载中');
     }
-    e.sending=action!=='play';
-    try{await musicBatch(action,ids,e.params.op==='search'?e.params.q:titleOf(e))}
-    finally{e.sending=false;if(e===active&&action==='like')selectionChanged(e)}
+    const title=e.params.op==='search'?e.params.q:titleOf(e);
+    if(action!=='like')return musicBatch(action,ids,title);
+    e.sending=true;
+    try{await musicBatch(action,ids,title)}
+    finally{e.sending=false;if(e===active)selectionChanged(e)}
   }
   async function action(code){
     if(!owner||leaving)return;
@@ -808,7 +818,9 @@ const discovery=(()=>{
         if(e.selecting)selectionMode(e,false);
         const open=act==='find'&&e.find===undefined;
         e.find=open?'':undefined;render();
-        (open?$('withinCollection'):$('content').querySelector('[data-do="browse:find"]'))?.focus({preventScroll:true});
+        const field=open?$('withinCollection'):$('content').querySelector('[data-do="browse:find"]');
+        field?.focus({preventScroll:true});
+        if(open)field?.closest('.collectionFind').scrollIntoView({block:'nearest',behavior:'instant'});
         return;
       }
       case 'type':{
@@ -837,7 +849,9 @@ const discovery=(()=>{
         if(!confirmation||confirmation.e!==e||!e.selecting)return;
         const op=confirmation.action;closeConfirmation(true);return batch(e,op);
       }
-      case 'cancel':clear(e);break;
+      case 'cancel':
+        if(e.playingId&&e.playingId===current?.id&&!streamStarted){stopMedia();controlButtons();syncTrackStates()}
+        clear(e);break;
       case 'more':{
         if(e.pending)return;
         const list=$('content'),offset=list.querySelectorAll('.browseRows .track').length;
@@ -877,9 +891,7 @@ const discovery=(()=>{
     if(filter){filter.setAttribute('aria-haspopup','menu');filter.setAttribute('aria-expanded',String(filterOpen))}
     for(const button of bar.querySelectorAll('[data-do^="browse:batch:"]')){
       if(e.selecting)button.setAttribute('aria-haspopup','dialog');
-      if(button.dataset.do==='browse:batch:play'&&e.feedback){
-        button.dataset.reveal=e.feedback;button.setAttribute('aria-busy',String(e.feedback==='加载中'));
-      }
+      if(button.dataset.do==='browse:batch:play'&&e.feedback)button.dataset.reveal=e.feedback;
     }
     const cancel=bar.querySelector('[data-do="browse:cancel"]');
     if(cancel){cancel.dataset.reveal='加载中';cancel.setAttribute('aria-busy','true')}

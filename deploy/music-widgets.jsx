@@ -64,7 +64,8 @@ export function actionGroup(current,bar,options,onFilter){
     flushSync(()=>entry.root.render(!options?group:
       <GlassDropdownMenu modal={false} surface="hybrid">
         {group}
-        <GlassDropdownMenuContent className="collectionFilters" aria-label="筛选" sideOffset={8} collisionPadding={10}>
+        <GlassDropdownMenuContent className="collectionFilters" aria-label="筛选"
+            side={innerHeight<540?'top':'bottom'} sideOffset={8} collisionPadding={10}>
           {options.map(([key,title,checked])=>
             <MenuCheckboxItem key={key} value={key} data-discovery-filter={key} checked={checked} closeOnSelect
               onCheckedChange={value=>queueMicrotask(()=>{if(slot.isConnected)onFilter(key,value)})}>

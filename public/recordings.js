@@ -342,10 +342,10 @@ function prepareRecording(from,id){
 }
 function adoptRendition(next){
   const last=audio;
-  for(const key of ['onwaiting','onstalled','onseeked','onloadedmetadata','onloadeddata','ontimeupdate','ondurationchange','onpause','onplay','onplaying','onended','onerror']){
+  for(const key of audioHooks){
     next[key]=last[key];last[key]=null;
   }
-  cancelStarvation();clearInterval(fadeTimer);last.pause();
+  streamStarted=false;cancelStarvation();clearInterval(fadeTimer);last.pause();
   next.id='audio';gain=1;next.volume=volumeLevel;next.muted=last.muted;applySpeed(next);
   last.replaceWith(next);audio=next;
   last.removeAttribute('src');last.load();

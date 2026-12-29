@@ -1,6 +1,7 @@
 import {icon} from './icons.js';
 const $=id=>document.getElementById(id),modal=$('modal');
 let audio=$('audio');
+const audioHooks=['onwaiting','onstalled','onseeked','onloadedmetadata','onloadeddata','ontimeupdate','ondurationchange','onpause','onplay','onplaying','onended','onerror'];
 const fmt=n=>Math.floor((n||0)/60)+':'+String(Math.floor((n||0)%60)).padStart(2,'0');
 const artworkURL=path=>artworkURLs[path]||path;
 let coverRevision=0;
@@ -82,7 +83,7 @@ function clearSession(){
   cancelAccountCheck();
   resetSources();
   discoveryStop();disposeQR();stopMedia();coverQueue.reset();leaving=true;owner=false;searchId++;playKey++;lyricKey++;
-  audio.onwaiting=audio.onstalled=audio.onseeked=audio.onloadedmetadata=audio.onloadeddata=audio.ontimeupdate=audio.ondurationchange=audio.onpause=audio.onplay=audio.onplaying=audio.onended=audio.onerror=null;
+  for(const key of audioHooks)audio[key]=null;
   audio.pause();audio.removeAttribute('src');audio.load();
   if('mediaSession' in navigator)navigator.mediaSession.metadata=null;
   clearTimeout(expiry);db.clear();library=[];queue=[];playNext=[];removedSong=null;localSongs=[];trail=[];results=[];current=null;tintPlayer(null);
@@ -455,7 +456,7 @@ function progress(){
   else if(prefs.dockLyrics)syncLyrics();
 }
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
-let seekRepair,seekRetries=0,previousQuality='',rangeRestarted=false,starvation;
+let seekRepair,seekRetries=0,previousQuality='',rangeRestarted=false,streamStarted=false,starvation;
 function cancelStarvation(){clearTimeout(starvation);starvation=null}
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
@@ -523,7 +524,7 @@ function fadePause(){
   cancelStarvation();wantPlayback=false;controlButtons();fadeTo(0);
 }
 function loadRendition(src){
-  cancelStarvation();clearInterval(fadeTimer);
+  streamStarted=false;cancelStarvation();clearInterval(fadeTimer);
   if(src.includes('/api/audio/s-'))coverQueue.pause();
   applySpeed(audio);audio.src=src;applyVolume(1);
   if(wantPlayback)startAudio();
@@ -535,14 +536,18 @@ function retryRendition(src){
   if(!$('stage').hidden)loadLyrics();
 }
 function restartStream(){
-  rangeRestarted=true;delegated=false;playParams=playbackQuery(current);
+  // Keep this play's source policy even if preferences changed mid-track.
+  const params=new URLSearchParams(playParams);
+  for(const key of ['retry','retryId','grant'])params.delete(key);
+  params.set('take',newTake());
+  rangeRestarted=true;delegated=false;playParams='?'+params;
   retryRendition('/api/audio/'+current.id+playParams);
 }
 // A half-open 206 can run dry without ever firing error. Leave the initial
 // resolver its full budget and reopen a running track at most once, in seconds.
 audio.onwaiting=audio.onstalled=()=>{
   if(!owner||!current?.id.startsWith('s-')||(playingDetails?.source||current.source)!=='qq'||
-    starvation||rangeRestarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
+    starvation||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
   const key=playKey,position=audio.currentTime;
   starvation=setTimeout(()=>{
     starvation=null;
@@ -567,16 +572,17 @@ function restoreQuality(){
   updateStream();
   return true;
 }
+const newTake=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
 function playbackQuery(track,take,exact){
   const query=mediaQuery(track,exact);
   if(!owner||!track.id.startsWith('s-'))return query;
   const params=new URLSearchParams(query);
-  params.set('take',take||crypto.getRandomValues(new Uint32Array(2)).join('-'));
+  params.set('take',take||newTake());
   return '?'+params;
 }
 function retryQuery(query,mode){
   const params=new URLSearchParams(query);
-  if(mode==='manual')params.set('retryId',crypto.getRandomValues(new Uint32Array(2)).join('-'));
+  if(mode==='manual')params.set('retryId',newTake());
   else params.delete('retryId');
   params.set('retry',mode);return '?'+params;
 }
@@ -657,7 +663,7 @@ function toggle(){
   if(audio.paused||!wantPlayback)startAudio(true);else fadePause();
 }
 function canReplaceAudio(){
-  return prefs.fallback&&!failedOnce&&lockedRecording!==current.id&&!playParams.includes('fallback=0');
+  return !failedOnce&&lockedRecording!==current.id&&playParams.includes('fallback=1');
 }
 function adjacent(dir,ended=false){
   if(!current||!queue.length)return;
@@ -716,6 +722,7 @@ audio.onplaying=()=>{
   cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
+  streamStarted=true;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   if(owner){
     if(lastReported!==t.id){
@@ -1291,7 +1298,7 @@ document.addEventListener('click',e=>{
   else if(d.do&&!b.hasAttribute('data-menu-trigger')&&b.ariaDisabled!=='true')action(d.do,b).catch(e=>toast(e.message));
 });
 document.addEventListener('keydown',e=>{
-  if(modal.open||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('.collectionFilters'))return;
+  if(modal.open||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('.collectionFilters,#batchConfirm'))return;
   if(sourceSheet&&e.key==='Escape'){closeSource(true);return}
   if(sourceSheet)return;
   if(isShown($('qualityMenu'))&&qualityKey(e))return;

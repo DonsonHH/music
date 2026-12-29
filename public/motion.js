@@ -15,14 +15,16 @@ function placeListeningMenu(el,target){
   const popover=docked&&(queue||el.id==='qualityMenu'||el.id==='playerMenu');
   // A docked queue can use the top of a very short landscape viewport.
   if(queue&&rect.top-ceiling<216)ceiling=inset;
-  const end=popover?rect.top-8:Math.min(rect.top-8,floor),start=rect.bottom+8;
+  // A wrapped selection toolbar must keep its count and cancel action visible.
+  const group=el.id==='batchConfirm'?target.closest('.browseBatch')?.getBoundingClientRect():null;
+  const end=popover?rect.top-8:Math.min((group||rect).top-8,floor),start=(group||rect).bottom+8;
   const right=innerWidth-inset;
   let left=inset;
   if(staged&&el.id==='sourcePicker'&&docked&&portrait()){
     const info=$('sleeve').querySelector('.stageMeta')?.getBoundingClientRect();
     if(info&&end-info.bottom>=146)ceiling=info.bottom+8;
   }
-  const dropdown=el.classList.contains('filterTray');
+  const dropdown=el.classList.contains('filterTray')||group;
   const above=docked||!(dropdown&&floor-start>=el.offsetHeight)&&(end-ceiling>=el.offsetHeight||end-ceiling>=floor-start);
   let limit=above?end-ceiling:floor-start;
   // A short landscape window can fit more items beside the sleeve.

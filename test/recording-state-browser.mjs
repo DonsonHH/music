@@ -121,6 +121,7 @@ const scenarios={
      await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
      assert.equal(await audio.evaluate(a=>a.src),url);return;
    }
+   await click('#account [data-do=preferences]');await page.locator('[data-pref=fallback]').uncheck();
    await search('授权状态');
    stall=await readFile('starter/audio/evening.mp3');
    try{
@@ -132,6 +133,8 @@ const scenarios={
        setTimeout(()=>resolve(-1),7000);
      }));
      assert(stuck>.15,'fixture must run out of data after starting');
+     assert.equal(new URL(first).searchParams.get('fallback'),'0');
+     await click('#account [data-do=preferences]');await page.locator('[data-pref=fallback]').check();
      await page.waitForFunction(({first,stuck})=>{
        const a=document.querySelector('audio');
        return a.src!==first&&!a.paused&&!a.error&&!a.seeking&&a.currentTime>stuck+.1;
@@ -140,7 +143,28 @@ const scenarios={
      assert(await audio.evaluate((a,stop)=>a.currentTime<stop+2,stuck),'resume near the saved timestamp');
      assert.equal(new URL(next).pathname,new URL(first).pathname);
      assert.notEqual(new URL(next).searchParams.get('take'),new URL(first).searchParams.get('take'));
+     assert.equal(new URL(next).searchParams.get('fallback'),'0','a new preference only affects the next play');
    }finally{stall=null}
+ },
+ async slowQQ({page,search,click,audio}){
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.3);
+   await audio.evaluate(a=>a.currentTime=16);
+   await page.waitForFunction(()=>!document.querySelector('audio').seeking);
+   await click('.qualityBadge');
+   const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
+   try{
+     await chooseLevel(page,'标准');
+     await page.waitForFunction(()=>document.querySelector('audio').src.includes('quality=standard'));
+     const take=()=>audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
+     const first=await take();assert(first);
+     await Promise.race([h.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing QQ request')),12000).unref())]);
+     await audio.evaluate(a=>a.dispatchEvent(new Event('waiting')));
+     await page.waitForTimeout(7350);
+     // Windows WebKit can add a media grant without starting another take.
+     assert.equal(await take(),first,'the pending first response still owns its full deadline');
+   }finally{h.release.resolve();handoff=null}
+   await page.waitForFunction(()=>{const a=document.querySelector('audio');return !a.paused&&!a.seeking&&a.currentTime>=16});
  },
  async collectionRecovery({page,click}){
    let attempts=0;
@@ -183,6 +207,26 @@ const scenarios={
    await page.reload();await page.waitForFunction(()=>document.querySelector('.browseWarning')?.textContent.includes('验证访问'),null,{timeout:3500});
    assert.equal(attempts,9);
    assert.doesNotMatch(JSON.stringify(summaries),/hidden|sample|https|playlist/);
+ },
+ async cancelStart({page,search,click,audio}){
+   const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
+   try{
+     await search('授权状态');await page.locator('[data-do="browse:batch:play"]').press('Enter');
+     await page.waitForFunction(()=>document.querySelector('audio').src.includes('/s-b?'));
+     assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:cancel','keep the start control focused');
+     const button=page.locator('.browseActions button').first();
+     assert.equal(await button.getAttribute('aria-label'),'取消加载');
+     await page.keyboard.press('Enter');
+     assert(await audio.evaluate(a=>a.paused&&!a.getAttribute('src')));
+     assert.equal(await page.locator('.browseActions [aria-busy=true]').count(),0);
+     assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'browse:batch:play');
+   }finally{h.release.resolve();handoff=null}
+   await audio.evaluate(a=>a.addEventListener('playing',()=>{
+     window.startFeedback=document.querySelector('.browseActions button').getAttribute('aria-label');
+   },{once:true}));
+   await click('[data-do="browse:batch:play"]');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1&&window.startFeedback);
+   assert.equal(await page.evaluate(()=>window.startFeedback),'已播放');
  },
  async qqPending({page,search,click,audio,pick}){
    const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers(),fail:true};

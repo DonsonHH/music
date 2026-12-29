@@ -375,7 +375,7 @@ body.immersive #player #controls .ic.accent:not(.mainPlay){color:#dccaff}
 .browseTools>.browseBatch:not(.selecting){margin:0;flex:none;max-width:100%}
 .browseTools:not(:has(>:not([hidden],[inert],:disabled))){display:none}
 .browseTools:has(.collectionFind){align-items:flex-start}
-.browseBatch dm-actions{display:flex;align-items:center;isolation:isolate}
+.browseBatch dm-actions{display:flex;align-items:center;isolation:isolate;overflow:clip;overflow-clip-margin:8px}
 #content .browseBatch [role=toolbar]{
   display:inline-flex;flex-wrap:nowrap;align-items:center;gap:0;padding:4px;margin:0;border:0;border-radius:24px;
   min-height:48px;box-sizing:border-box;background:var(--button-clear);box-shadow:var(--button-edge),var(--button-drop);
@@ -412,7 +412,8 @@ body.immersive #player #controls .ic.accent:not(.mainPlay){color:#dccaff}
 .collectionFind .insetSearch small{font-size:12px;white-space:nowrap}
 .collectionFind dm-find .songSearch{width:100%}
 .collectionFind dm-find{display:block;z-index:2}
-.collectionFind dm-find input{font:inherit;color:inherit;border:0;box-shadow:none;padding:0;outline:none}
+.collectionFind:has(dm-find){scroll-margin-bottom:38px}
+.collectionFind dm-find input{font:inherit;color:inherit;background:none;border:0;box-shadow:none;padding:0;outline:none}
 .collectionFind dm-find input::placeholder{color:transparent}
 .collectionFind dm-find input::-webkit-search-cancel-button{cursor:pointer}
 .collectionFind dm-find [data-glass-host]{color:var(--font);background:var(--modal)}
@@ -427,7 +428,10 @@ body.immersive #player #controls .ic.accent:not(.mainPlay){color:#dccaff}
   background:var(--modal);color:var(--font);box-shadow:var(--button-edge),var(--islandShadow);
   -webkit-backdrop-filter:var(--chrome-blur);backdrop-filter:var(--chrome-blur)
 }
-.collectionFilters[role=menu]{min-width:244px;outline:none}
+.collectionFilters[role=menu]{min-width:244px;border:0;outline:none}
+.collectionFilters [role=menuitemcheckbox]:focus-visible{outline:2px solid var(--accent)}
+.collectionFilters [data-glass-list]{overflow-y:auto;overscroll-behavior:contain;max-height:calc(var(--available-height,100dvh) - 18px)}
+.collectionFilters[data-side=bottom] [data-glass-list]{max-height:max(44px,calc(var(--available-height,100dvh) - var(--bar) - 10px))}
 #content .filterTray,#batchConfirm{position:fixed;width:max-content;overflow:hidden auto}
 #content .filterTray .browseChecks{display:grid;gap:0;background:none;margin:0;padding:0;box-shadow:none}
 #content .filterTray label,.collectionFilters [role=menuitemcheckbox]{
