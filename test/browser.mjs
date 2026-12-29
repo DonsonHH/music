@@ -38,7 +38,9 @@ async function scenario(width,height){
   await page.evaluate(()=>{const a=document.querySelector('audio');window.stats={};document.addEventListener('click',()=>window.stats.start=performance.now(),{once:true,capture:true});a.addEventListener('playing',()=>window.stats.first=performance.now()-window.stats.start,{once:true});a.addEventListener('seeking',()=>window.stats.drag=performance.now());a.addEventListener('seeked',()=>window.stats.seek=performance.now()-window.stats.drag)});
   await click('.card[data-play="morning"]');
   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
-  await click('.mainPlay');assert(await page.locator('audio').evaluate(a=>a.paused));
+  await click('.mainPlay');
+  await page.waitForFunction(()=>document.querySelector('audio').paused,null,{timeout:1600});
+  assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
   await click('.mainPlay');
   await click('.open');await page.waitForSelector('#verses .active');
   // Capture the active cue at the time of the seek. A slow automation round trip

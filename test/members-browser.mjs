@@ -138,7 +138,7 @@ async function exercise(width,height){
     await action('queue');assert.equal(await p.locator('#queue .track').count(),1);await click('#queue [data-do=close]');
     step='album';
     await p.focus('#query');await click('[data-browse-kind=album]');await p.fill('#query','海岸线');await p.press('#query','Enter');
-    await click('main .card');await p.waitForSelector('.browseBatch');
+    await click('main .card');await p.waitForSelector('main .browseRows .track');
     assert.equal(await p.locator('main .track').count(),6);
     await importAlbum();await p.fill('#importName input','在路上');
     await click('#importList button.primary');await p.waitForSelector('.sub h1:has-text("在路上")');

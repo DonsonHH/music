@@ -104,7 +104,7 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
   .browseFilter{padding:0 11px;gap:6px}
   .browseChecks{margin-bottom:14px}.browseChecks label{font-size:13px;min-height:26px}
   .browseActions,.browseBatch{gap:8px}.browseActions .pill{height:35px;font-size:13px;padding:0 12px}
-  .browseSelected{width:100%;margin:0}.browseSelected button:last-child{margin-left:auto}
+  .browseSelected{margin:0}
   .browseBatch small{font-size:12px;margin-left:0}.browseBatch.selecting{padding-top:5px}
   .browseConnect{padding:16px;gap:10px;font-size:13px}
 }
