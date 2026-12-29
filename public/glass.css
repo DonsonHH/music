@@ -81,9 +81,11 @@ body.immersive :is(#qualityMenu,#sourcePicker,#playerMenu,#queue){
 body.immersive :is(#qualityMenu,#sourcePicker) .sourceActions button{color:var(--font)}
 /* Keep a steady reading surface over the engine's moving press highlight.
    A cold canvas should have the same base as a warm one. */
-body dm-popup[data-glass-popup]>:is(#sourcePicker,#queue,#qualityMenu){
+body dm-popup[data-glass-popup]>:is(#queue,#qualityMenu){
   background:color-mix(in srgb,var(--modal) 76%,transparent)
 }
+/* Keep the picker legible when the renderer refreshes its cached press highlight. */
+body dm-popup[data-glass-popup]>#sourcePicker{background:linear-gradient(var(--modal),var(--modal)),var(--float)}
 /* The queue can extend over a bright seek line in the immersive player. */
 body.immersive dm-popup[data-glass-popup]>#queue{background:color-mix(in srgb,var(--modal) 92%,transparent)}
 #qualityMenu .sourceActions button,#qualityMenu .sourceActions button:hover{color:var(--font)}

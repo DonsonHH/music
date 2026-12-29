@@ -428,7 +428,14 @@ async function review(width,height,storageState,extra=false){
     if(run('quality')){
       step='quality';await click('#now .open');await page.waitForSelector('#stage .stageMeta strong');
       await page.waitForTimeout(470);await click('.qualityBadge');await page.waitForSelector('#qualityMenu');
-      await page.locator('#qualityLevel').waitFor();await shot('quality');
+      await page.locator('#qualityLevel').waitFor();
+      // The label fades in before the popover finishes moving.
+      await page.waitForFunction(()=>{
+        const panel=document.querySelector('#qualityMenu'),button=document.querySelector('.qualityBadge');
+        return Math.abs(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom-8)<=2&&
+          Number(getComputedStyle(panel).opacity)>.99;
+      });
+      await shot('quality');
       if(!shotsOnly){
         assert.equal(await page.locator('#stage [data-source-mode=lyrics]').count(),0);
         assert(await page.locator('#qualityMenu [data-stream-info] .platformMark').count(),'the quality panel should identify the platform next to the actual stream');
