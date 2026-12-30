@@ -95,10 +95,10 @@ body.immersive #qualityMenu .levelStops{color:white}
   dm-skin{display:none}
 }
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-/* The rail and form panels contain controls. Only the controls need a
-   lens. Keep the scrolling column opaque even over a bright album cover. */
-body #rail{background:color-mix(in srgb,var(--bg) 95%,var(--font));border-color:var(--glint);
-  box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+/* The stationary rail shares the header's frosted chrome. Only its inner
+   list scrolls. Leave the existing opaque accessibility modes intact. */
+body #rail{background:var(--light-edge),var(--chrome)}
+@media(max-width:970px){body #rail{background:var(--light-edge),var(--modal)}}
 body #content .prefBox{background:color-mix(in srgb,var(--bg) 76%,transparent);
   border:1px solid var(--glint);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 #content .prefHead .qualityJump{width:var(--field-height);height:var(--field-height);flex:none}

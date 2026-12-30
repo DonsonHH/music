@@ -158,13 +158,14 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
 .stageMeta .ic.liked{color:#ffc6d1}
 .stageMeta strong{font-size:clamp(21px,2vw,32px);letter-spacing:-.02em;font-weight:680}
 .stageMeta small{font-size:clamp(14px,1.16vw,19px);margin-top:2px}
-.stageMeta .meta :is(strong,small)>span{display:inline-block;white-space:nowrap}
-.stageMeta .movingTitle{text-overflow:clip}
-.stageMeta .movingTitle>span{animation:readTitle var(--duration) linear infinite alternate}
+:is(.stageMeta,#now) .meta :is(strong,small)>span{display:inline-block;white-space:nowrap}
+:is(.stageMeta,#now) .movingTitle{text-overflow:clip}
+:is(.stageMeta,#now) .movingTitle>span{animation:readTitle var(--duration) linear infinite alternate}
 @keyframes readTitle{0%,12%{transform:translateX(0)}88%,100%{transform:translateX(var(--travel))}}
 @media(prefers-reduced-motion:reduce){
-  .stageMeta .meta :is(strong,small){overflow-x:auto;scrollbar-width:none;text-overflow:clip}
+  :is(.stageMeta,#now) .meta :is(strong,small){overflow-x:auto;scrollbar-width:none;text-overflow:clip}
 }
+.still :is(.stageMeta,#now) .meta :is(strong,small){overflow-x:auto;scrollbar-width:none;text-overflow:clip}
 #verses{height:100%;min-height:0;min-width:0;overflow:auto;position:relative;scrollbar-width:none;
   mask-image:linear-gradient(transparent,#000 21%,#000 79%,transparent);padding-block:calc((100dvh - var(--stageTop) - var(--stageBottom)) / 2);
   container-type:inline-size;--cue-base:clamp(18px,min(6.25cqw,5.6dvh),52px);--cue-size:max(15px,calc(var(--cue-base) * var(--lyricScale)));

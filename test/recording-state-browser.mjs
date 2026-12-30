@@ -75,6 +75,35 @@ const provider=await serve(createServer(async(req,res)=>{
 const app=buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'});
 const base=await serve(app);
 const scenarios={
+ async bufferingControls({page,search,click,audio}){
+   await page.emulateMedia({reducedMotion:'no-preference'});
+   await search('授权状态');
+   const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
+   try{
+     await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.mainPlay')?.getAttribute('aria-busy')==='true',null,{timeout:5000});
+     for(const full of [false,true]){
+       if(full)await click('#now .open');
+       const state=await page.evaluate(()=>{
+         const el=document.querySelector('.timeline .liquidRange'),line=getComputedStyle(el,'::after');
+         return [document.querySelector('.mainPlay').getAttribute('aria-label'),document.querySelectorAll('.mainPlay .loadingDots i').length,
+          line.backgroundImage.includes('linear-gradient'),line.animationName!=='none',getComputedStyle(el.querySelector('.rangeOrb')).opacity];
+       });
+       assert.deepEqual(state,['加载中，暂停',3,true,true,'0']);
+     }
+     await page.emulateMedia({reducedMotion:'reduce'});
+     assert.equal(await page.locator('.timeline .liquidRange').evaluate(e=>getComputedStyle(e,'::after').animationName),'none');
+     await click('.mainPlay');
+     await page.waitForFunction(()=>document.querySelector('audio').paused&&!document.querySelector('.mainPlay [aria-hidden].loadingDots'));
+     assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+     h.release.resolve();handoff=null;
+     await click('.mainPlay');
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.4);
+     assert.equal(await audio.evaluate(a=>a.volume),0);
+     assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'暂停');
+     assert.equal(await page.locator('.loadingDots').count(),0);
+   }finally{h.release.resolve();handoff=null}
+ },
  async volumeFade({page,search,click,audio}){
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('audio').readyState>=3);
@@ -138,6 +167,7 @@ const scenarios={
        setTimeout(()=>resolve(-1),7000);
      }));
      assert(stuck>.15,'fixture must run out of data after starting');
+     await page.locator('.mainPlay .loadingDots').waitFor({timeout:2500});
      assert.equal(new URL(first).searchParams.get('fallback'),'0');
      await click('#account [data-do=preferences]');await page.locator('[data-pref=fallback]').check();
      await page.waitForFunction(({first,stuck})=>{
@@ -148,6 +178,10 @@ const scenarios={
      assert(await audio.evaluate((a,stop)=>a.currentTime<stop+2,stuck),'resume near the saved timestamp');
      assert.equal(new URL(next).pathname,new URL(first).pathname);
      assert.notEqual(new URL(next).searchParams.get('take'),new URL(first).searchParams.get('take'));
+     const events=(await app.manage({action:'overview',diagnostics:true})).diagnostics;
+     const wait=events.find(e=>e.kind==='interrupted'&&e.stage==='browser');
+     assert(wait?.waitMs>=6900&&wait.bufferedMs<500&&!wait.seeking);
+     assert.equal(await page.locator('.mainPlay .loadingDots').count(),0);
      assert.equal(new URL(next).searchParams.get('fallback'),'0','a new preference only affects the next play');
    }finally{stall=null}
  },

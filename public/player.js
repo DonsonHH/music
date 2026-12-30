@@ -91,17 +91,26 @@ function moveStage(opening){
   return motion;
 }
 const titleLayout=new ResizeObserver(updateTitleMotion);
-function updateTitleMotion(){
-  for(const label of sleeve.querySelectorAll('.stageMeta .meta>strong,.stageMeta .meta>small')){
+const dockLayout=new ResizeObserver(updateDockMotion);
+function updateDockMotion(){
+  scrollTitles($('now'),stageUI.hidden);
+}
+function scrollTitles(root,visible){
+  for(const label of root.querySelectorAll('.meta>strong,.meta>small')){
     const text=label.firstElementChild;
     const travel=text.offsetWidth-label.clientWidth;
-    const move=travel>1&&label.clientWidth>0&&canAnimate()&&isShown(stageUI);
+    const move=travel>1&&label.clientWidth>0&&canAnimate()&&visible;
     if(move){
       label.style.setProperty('--travel',-travel+'px');
-      label.style.setProperty('--duration',Math.max(5,travel/32+2.6)+'s');
+      const cue=label.classList.contains('dockLine')&&verses[activeLine+1];
+      const available=cue?(cue.time-playbackPosition()-prefs.offset)/audio.playbackRate:Infinity;
+      label.style.setProperty('--duration',Math.max(1.6,Math.min(Math.max(5,travel/32+2.6),available))+'s');
     }
     label.classList.toggle('movingTitle',move);
   }
+}
+function updateTitleMotion(){
+  scrollTitles(sleeve,isShown(stageUI));updateDockMotion();
 }
 document.addEventListener('visibilitychange',updateTitleMotion);
 reduced.addEventListener('change',updateTitleMotion);
@@ -120,7 +129,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
     syncThemeColor();syncTransportFocus();
     stageUI.classList.toggle('alternate',alternate);
     updateLyricButton();setSurface($('notice'),false);
-    syncFullscreen();stageArt();loadLyrics();
+    syncFullscreen();stageArt();updateDockMotion();loadLyrics();
     stageUI.querySelector('[data-do="collapse"]').focus({preventScroll:true});
   }else{
     closePlayerMenu(false,true);edgeDrag=null;pull=null;lyricFollow.reset();
@@ -134,7 +143,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       syncTransportFocus(priorFocus);
       syncThemeColor();updateLyricButton();
       if(!prefs.dockLyrics)clearLyrics();
-      titleLayout.disconnect();sleeve.replaceChildren();
+      titleLayout.disconnect();sleeve.replaceChildren();updateDockMotion();
       wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
       for(const key of ['--c0','--c1','--c2','--art-dim'])stageUI.style.removeProperty(key);
       // Transport controls remain usable during exit. Do not take focus away

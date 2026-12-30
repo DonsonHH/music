@@ -100,6 +100,8 @@ try{
     return r.continue();
   });
   await page.goto(origin,{waitUntil:'domcontentloaded',timeout:60000});await one('#browseHome').waitFor();
+  await one('#now strong.movingTitle').waitFor({timeout:3000});
+  assert(await one('#now .open').evaluate(b=>b.offsetWidth<=300&&b.querySelector('strong span').offsetWidth>b.querySelector('strong').clientWidth));
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
   const profile=one('#account .profile');
   await profile.click();await settle(menu);
@@ -110,6 +112,11 @@ try{
   await one('.sourceChip').waitFor();
   for(const theme of ['dark','light']){
     await page.emulateMedia({colorScheme:theme});
+    await page.waitForFunction(light=>document.body.classList.contains('light')===light,theme==='light');
+    await one('.browseRows .track [data-do^="more:"]').evaluate(async b=>{
+      getComputedStyle(b).color;
+      await Promise.allSettled(b.getAnimations().filter(a=>a.transitionProperty==='color').map(a=>a.finished));
+    });
     await hover('.browseRows .track [data-do^="more:"]');
     await hover('.browseRows .track [data-do^="like:"]');
     await hover('.browseRows .track:not(.current) [data-do^="like:"]');

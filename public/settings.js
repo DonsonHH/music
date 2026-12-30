@@ -88,7 +88,7 @@ function applyAppearance(){
   document.body.classList.toggle('noEdge',!prefs.coverProgress);
   document.body.classList.toggle('colorMarks',prefs.colorMarks);
   syncThemeColor();
-  if(!$('stage').hidden)updateTitleMotion();
+  updateTitleMotion();
   if(!$('stage').hidden||prefs.dockLyrics)syncLyrics(true);
 }
 function syncThemeColor(){
@@ -210,7 +210,7 @@ function updateStream(){
     else if(selectedTier()==='auto'||qualitySheet.state==='unknown')syncOpenQuality();
   }
   paintLyricSource();
-  const artist=$('now').querySelector('.meta small');
+  const artist=$('now').querySelector('.meta small>span');
   if(artist&&current){
     artist.textContent=current.artist;
     if(playingDetails?.source&&current.id.startsWith('s-')){
@@ -218,6 +218,7 @@ function updateStream(){
       source.className='currentSource';source.innerHTML=platformBadge(playingDetails.source,sources[playingDetails.source]||'在线音源');
       artist.append(source);
     }
+    updateDockMotion();
   }
 }
 let qualityAnchor=null,qualityControl,qualityTop,qualitySheet;

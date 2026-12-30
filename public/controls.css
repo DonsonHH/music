@@ -127,7 +127,23 @@ body.lightQuality #qualityMenu,body.lightQuality:not(.immersive) #player{
   pointer-events:none;width:100%;background:var(--rail-color);z-index:-1
 }
 #player .liquidRange::after{width:var(--pct,0%);background:var(--rail-fill)}
+.loadingDots{display:flex;align-items:center;justify-content:center;gap:3px;pointer-events:none}
+.loadingDots i{width:4px;height:4px;border-radius:50%;background:currentColor}
+#player.loadingAudio .timeline .liquidRange:not(:active)::after{
+  width:100%;background:linear-gradient(90deg,transparent,#fff9 56%,white 81%,transparent) 50% 50%/32% 100% no-repeat
+}
+#player.loadingAudio .timeline .liquidRange:not(:active) .rangeOrb{opacity:0;transition:none}
+@keyframes loadingDot{0%,65%,100%{opacity:.48;transform:translateY(0)}32%{opacity:1;transform:translateY(-3px)}}
+@keyframes loadingSweep{0%{background-position:-50% 50%}62%,100%{background-position:150% 50%}}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+  .loadingDots i{animation:loadingDot 1s ease-in-out infinite}
+  .loadingDots i:nth-child(2){animation-delay:.12s}
+  .loadingDots i:nth-child(3){animation-delay:.24s}
+  #player.loadingAudio .timeline .liquidRange:not(:active)::after{animation:loadingSweep 2.1s cubic-bezier(.38,.08,.55,.96) infinite}
+}
 @media(forced-colors:active){
+  .loadingDots i{background:ButtonText;forced-color-adjust:none}
+  #player.loadingAudio .timeline .liquidRange:not(:active)::after{background:repeating-linear-gradient(to right,Highlight 0 8px,transparent 8px 16px)}
   #player .liquidRange::before,#player .liquidRange::after{forced-color-adjust:none;background:GrayText}
   #player .liquidRange::after{background:Highlight}
 }

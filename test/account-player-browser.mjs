@@ -87,6 +87,16 @@ try{
     assert.equal(await dockHeart.evaluate(b=>b.getAnimations().filter(a=>a.effect.getKeyframes().some(k=>k.translate)).length),0);
     await page.emulateMedia({reducedMotion:'no-preference'});
     await wait(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
+    await wait(()=>document.querySelector('#now .dockLine.movingTitle'));
+    const travel=await page.locator('#now .dockLine').evaluate(line=>{
+      const text=line.firstElementChild;
+      const move=text.getAnimations().find(a=>a.animationName==='readTitle');
+      if(!move)return null;
+      move.pause();move.currentTime=move.effect.getTiming().duration*.94;
+      return [text.getBoundingClientRect().right-line.getBoundingClientRect().right,
+        line.closest('.open').getBoundingClientRect().width];
+    });
+    assert(travel&&Math.abs(travel[0])<2&&travel[1]<=301,'last character reaches the existing dock edge');
     await dockHeart.evaluate(b=>{
       const animate=b.animate;
       b.animate=function(frames,timing){
@@ -97,6 +107,7 @@ try{
   }
   await page.locator('audio').evaluate(a=>a.currentTime=27.3);
   await wait(()=>document.querySelector('#now .dockLine').textContent==='Second'&&!document.querySelector('audio').seeking);
+  await wait(()=>!document.querySelector('#now .dockLine.movingTitle'));
   if(heartBox){
     const moving=await page.evaluate(()=>window.heartTravel);
     assert(moving>=200&&moving<600,'return to a short line should animate '+JSON.stringify(await dockHeart.evaluate(b=>({

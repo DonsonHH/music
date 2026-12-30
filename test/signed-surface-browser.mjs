@@ -62,8 +62,9 @@ async function layout(){
   });
   await height('#now>.ic,#player .volumeBox .ic,#controls button,#tools>.ic',40);
   check(await page.locator('#rail').evaluate(el=>{
-    const s=getComputedStyle(el);return (s.backdropFilter||s.webkitBackdropFilter||'none')==='none';
-  }),'a structural sidebar must not consume a glass capture');
+    const s=getComputedStyle(el);return /blur\(/.test(s.backdropFilter||s.webkitBackdropFilter)&&
+      !el.querySelector('canvas')&&s.backgroundImage.includes('gradient');
+  }),'the sidebar uses the frosted chrome without a second renderer');
   await click('#account [data-do=preferences]');
   await height('.prefHead .qualityJump',48);
   const tabs=await group('.prefTabs');

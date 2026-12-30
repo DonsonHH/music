@@ -399,6 +399,7 @@ async function search(){
 }
 
 function player(){
+  dockLayout.disconnect();
   cancelRepeat();hideQuality($('qualityMenu').contains(document.activeElement));
   const refocus=syncPlaybackMenu();
   $('player').classList.toggle('idle',!current);
@@ -409,7 +410,8 @@ function player(){
     progress();updateStream();queueState();renderQueue();return;
   }
   const t=current,priorHeart=heartPosition();
-  $('now').innerHTML=`<button data-do="stage" class="open"><span class="mini">${picture(t)}${icon('up',20)}</span><span class="meta"><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small><small class="dockLine" hidden></small></span></button>${heart(t.id)}`;
+  $('now').innerHTML=`<button data-do="stage" class="open"><span class="mini">${picture(t)}${icon('up',20)}</span><span class="meta"><strong><span>${esc(t.title)}</span></strong><small><span>${esc(t.artist)}</span></small><small class="dockLine" hidden><span></span></small></span></button>${heart(t.id)}`;
+  dockLayout.observe($('now').querySelector('.meta'));
   tintPlayer(t);controlButtons();
   // Keep the queue's real trigger and its glass connection across advances.
   if(!$('volume'))$('tools').innerHTML='<button class="qualityBadge" data-do="quality"></button>'+
@@ -433,10 +435,12 @@ function controlButtons(){
   for(const button of buttons)button.disabled=!current;
   shuffle.classList.toggle('accent',random);shuffle.setAttribute('aria-pressed',String(random));
   const paused=audio.paused||!wantPlayback;
-  const label=paused?'播放':'暂停';
+  const busy=wantPlayback&&$('player').classList.contains('loadingAudio');
+  const label=busy?'加载中，暂停':paused?'播放':'暂停';
   if(toggle.title!==label){
     toggle.title=label;toggle.setAttribute('aria-label',label);
-    toggle.innerHTML=icon(paused?'play':'pause',21);
+    if(busy)toggle.setAttribute('aria-busy','true');else toggle.removeAttribute('aria-busy');
+    toggle.innerHTML=busy?'<span class="loadingDots" aria-hidden="true"><i></i><i></i><i></i></span>':icon(paused?'play':'pause',21);
   }
   repeat.className='ic'+(loop?' accent mode'+loop:'');
   repeat.setAttribute('aria-label',repeatLabels[loop]);
@@ -458,6 +462,22 @@ function progress(){
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
 let seekRepair,seekRetries=0,previousQuality='',rangeRestarted=false,streamStarted=false,starvation;
 function cancelStarvation(){clearTimeout(starvation);starvation=null}
+let waitingSince,loadingTimer;
+function waitingForAudio(){
+  if(waitingSince!==undefined||!wantPlayback||audio.ended||audio.error)return;
+  waitingSince=performance.now();
+  // A normal play or a buffered seek should not flash the loading controls.
+  loadingTimer=setTimeout(()=>{
+    if(!wantPlayback||audio.paused||audio.ended||audio.error||audio.readyState>=3)return clearWaiting();
+    $('player').classList.add('loadingAudio');controlButtons();
+  },180);
+}
+function clearWaiting(){
+  clearTimeout(loadingTimer);waitingSince=undefined;
+  if($('player').classList.contains('loadingAudio')){
+    $('player').classList.remove('loadingAudio');controlButtons();
+  }
+}
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
   return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
@@ -516,24 +536,31 @@ function fadeTo(target){
 }
 function pauseAudio(){
   cancelStarvation();clearInterval(fadeTimer);
-  wantPlayback=false;audio.pause();
+  wantPlayback=false;clearWaiting();audio.pause();
 }
 function fadePause(){
   if(!wantPlayback)return;
   if(audio.paused||audio.muted||!volumeLevel||!gain||audio.readyState<2)return pauseAudio();
-  cancelStarvation();wantPlayback=false;controlButtons();fadeTo(0);
+  cancelStarvation();wantPlayback=false;clearWaiting();controlButtons();fadeTo(0);
 }
 let renditionStart=0;
 function reportQQ(kind){
   if(!owner||leaving||current?.source!=='qq')return;
   const take=new URLSearchParams(playParams).get('take');
   if(!take)return;
-  request('diagnostics',{op:'audio',kind,take,mediaCode:audio.error?.code,ms:performance.now()-renditionStart},
+  const timing={ms:performance.now()-renditionStart};
+  if(waitingSince!==undefined&&(streamStarted||kind!=='playing')){
+    timing.waitMs=performance.now()-waitingSince;
+    timing.seeking=audio.seeking;timing.bufferedMs=0;
+    const ranges=audio.buffered,at=audio.currentTime;
+    for(let i=0;i<ranges.length;i++)if(ranges.start(i)<=at&&ranges.end(i)>at)timing.bufferedMs=(ranges.end(i)-at)*1000;
+  }
+  request('diagnostics',{op:'audio',kind,take,mediaCode:audio.error?.code,...timing},
     false,AbortSignal.timeout?.(3500)).catch(()=>{});
 }
 function loadRendition(src){
   renditionStart=performance.now();
-  streamStarted=false;cancelStarvation();clearInterval(fadeTimer);
+  streamStarted=false;cancelStarvation();clearWaiting();clearInterval(fadeTimer);
   if(src.includes('/api/audio/s-'))coverQueue.pause();
   applySpeed(audio);audio.src=src;applyVolume(1);
   if(wantPlayback)startAudio();
@@ -557,6 +584,7 @@ function restartStream(){
 // A half-open 206 can run dry without ever firing error. Leave the initial
 // resolver its full budget and reopen a running track at most once, in seconds.
 audio.onwaiting=audio.onstalled=()=>{
+  if(!audio.paused&&audio.readyState<3)waitingForAudio();
   if(!owner||!current?.id.startsWith('s-')||(playingDetails?.source||current.source)!=='qq'||
     starvation||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
   const key=playKey,position=audio.currentTime;
@@ -661,6 +689,7 @@ function play(id,group,opts={}){
 async function startAudio(smooth=false){
   wantPlayback=true;
   const key=playKey;
+  if(audio.readyState<3)waitingForAudio();
   if(smooth){
     clearInterval(fadeTimer);
     if(audio.paused)applyVolume(0);
@@ -669,7 +698,7 @@ async function startAudio(smooth=false){
   try{
     await audio.play();
     if(smooth&&key===playKey&&wantPlayback&&!audio.paused)fadeTo(1);
-  }catch(e){if(key===playKey&&e.name==='NotAllowedError'){wantPlayback=false;controlButtons();discovery.endPlay();toast('请点一下播放按钮继续')}}
+  }catch(e){if(key===playKey&&e.name==='NotAllowedError'){wantPlayback=false;clearWaiting();controlButtons();discovery.endPlay();toast('请点一下播放按钮继续')}}
 }
 function playFromHere(position){
   play(current.id,null,{position,keepQuality:true,manualSource:lockedRecording===current.id,fresh:true});
@@ -734,13 +763,17 @@ audio.onloadeddata=()=>{
   if(audio.readyState>=2&&!audio.error&&!(owner&&prefs.short&&shortMedia())){previousQuality='';sourceReturn=null}
 };
 audio.onseeked=finishSeek;
-audio.onplay=audio.onpause=()=>{controlButtons();syncTrackStates();document.body.classList.toggle('playing',!audio.paused);lyricFollow.schedule()};
+audio.onplay=audio.onpause=()=>{
+  if(audio.paused)clearWaiting();
+  controlButtons();syncTrackStates();document.body.classList.toggle('playing',!audio.paused);lyricFollow.schedule();
+};
 let guestHistoryWarning=false;
 audio.onplaying=()=>{
   cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
-  if(!streamStarted)reportQQ('playing');
+  if(!streamStarted||waitingSince!==undefined&&performance.now()-waitingSince>1000)reportQQ('playing');
+  clearWaiting();
   streamStarted=true;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   if(owner){
@@ -823,7 +856,7 @@ audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
   if(audio.error?.code!==1)reportQQ(navigator.onLine===false?'offline':
     audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
-  cancelStarvation();
+  cancelStarvation();clearWaiting();
   forgetInspection(current.id);staleLevels=current.id;
   cancelHandover();
   resumePosition=playbackPosition();
@@ -853,8 +886,9 @@ audio.onerror=async()=>{
   if(restoreQuality()||restoreRecording())return;
   playbackFailure();
 };
-audio.onended=()=>{cancelHandover();if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}if(wantPlayback)step(1,true)};
+audio.onended=()=>{clearWaiting();cancelHandover();if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}if(wantPlayback)step(1,true)};
 audio.ontimeupdate=()=>{
+  if(waitingSince!==undefined&&audio.readyState>=3&&!audio.seeking&&audio.currentTime>lastPosition)clearWaiting();
   if(audio.readyState>=1&&!audio.error&&!audio.seeking&&resumePosition===null)lastPosition=audio.currentTime;
   progress();
 };
@@ -942,7 +976,9 @@ function paintDockLine(){
   const animate=canAnimate()&&stageUI.hidden;
   const before=heartPosition();
   line.hidden=!text;line.previousElementSibling.hidden=!!text;
-  line.textContent=text;
+  const lyric=document.createElement('span');
+  lyric.textContent=text;line.replaceChildren(lyric);
+  updateDockMotion();
   const shown=text?line:line.previousElementSibling;
   if(animate){
     moveHeart(before);
