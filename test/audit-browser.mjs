@@ -178,7 +178,7 @@ try{
   const failure=()=>page.waitForFunction(()=>{
     const message=document.querySelector('#notice').textContent;
     return !!document.querySelector('audio').error&&message.includes('QQ 音乐')&&
-      message.includes('检查授权')&&!message.includes('同名版本');
+      message.includes('重试')&&!/授权|同名版本/.test(message);
   });
   await failure();
   let previousRetry='';

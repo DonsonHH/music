@@ -80,6 +80,11 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   const client=()=>ownerPool.get(new URLSearchParams());
   async function api(path,signal,{query={},body,ms=15000}={}){
     const resp=await client().request(path,query,AbortSignal.any([signal,AbortSignal.timeout(ms)]),{},ms,body);
+    if(path==='inspect'&&!resp.ok){
+      await resp.body?.cancel();
+      return {valid:false,reason:resp.status===429?'rate_limited':[401,403].includes(resp.status)?'access_denied':
+        [404,410].includes(resp.status)?'not_found':[408,504].includes(resp.status)?'upstream_timeout':'upstream_unavailable'};
+    }
     return JSON.parse(await smallText(resp,650000));
   }
   const credentials=signal=>api('cookies',signal);
@@ -118,6 +123,11 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
   }
   // Bounded to one scrubbed result per profile. A fresh scan, explicit
   // settings check or change of binding must supersede this immediately.
+  function rememberQQ(info){
+    const transient=info.playback==='unknown'||info.playback==='unconfirmed';
+    const retrySoon=transient&&!['limited','denied'].includes(info.reason);
+    recentQQ={info,until:Date.now()+(retrySoon?12000:90000)};
+  }
   async function diagnoseQQ(signal,trace){
     const current=checkRevision;
     const before=(await credentials(signal)).qq;
@@ -135,7 +145,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
     if(after!==before||revisions.get('qq')?.id!==token||busy.has('qq'))
       error(409,'平台连接已变化');
     const info={bound:true,revision:token,...result};
-    recentQQ={info,until:Date.now()+90000};
+    rememberQQ(info);
     return info;
   }
   async function describe(signal,probe){
@@ -181,7 +191,7 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       const live=name==='qq'&&bound&&!expired?qq:null;
       const tiers=name==='qq'?[]:(settings?.audioQualityOptions?.[name]||[]).map(t=>t.value).filter(t=>qualities.includes(t));
       platforms[name]={bound,expired,warning:!!warning||expired||!!live&&live.playback!=='available',tiers,revision:token,...live};
-      if(live)recentQQ={info:{bound,revision:token,...live},until:Date.now()+90000};
+      if(live)rememberQQ({bound,revision:token,...live});
     }
     return {platforms,checked:!!settings};
   }

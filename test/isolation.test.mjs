@@ -81,6 +81,7 @@ async function fixture(t,opts={}){
   if(path==='settings'&&opts.probeFailed)return res.writeHead(503).end('hidden');
   if(path==='settings'&&opts.settings)return res.end(JSON.stringify(opts.settings()));
   if(path==='settings')return res.end(JSON.stringify({audioQualityOptions:{qq:[{value:'high',secret:'hidden'}]},audioQualityWarnings:{netease:'cookie expired',qq:opts.warning},private:'hidden'}));
+  if(path==='inspect'&&opts.inspectStatus)return res.writeHead(opts.inspectStatus,{'retry-after':'30'}).end('hidden');
   if(path==='inspect'&&opts.inspect)return res.end(JSON.stringify(await opts.inspect(params)));
   if(path==='qr_login/soda'){
    if(req.method==='POST')return res.end(JSON.stringify({key:'hidden-soda',url:'https://bff-pc.qishui.com/light/invoke/scan_login?token=hidden-soda'}));
@@ -393,6 +394,36 @@ test('private diagnostics explain QQ failures and keep browser reports bounded, 
  assert.equal((await post()).status,429);
  assert.equal((await req('library',owner)).status,200);
 });
+test('QQ plays link provider, media and browser events without storing the supplied take or arbitrary fields',async t=>{
+ const journal=[];
+ const {req,login,cookies,app,folder}=await fixture(t,{qqDown:true,writeDiagnostic:line=>journal.push(line),
+   inspect:async()=>({valid:false,reason:'upstream_timeout'})});
+ cookies.qq='hidden';const sid=await login(),take='private-take';
+ const first=await req('audio/s-private?take='+take+'&fallback=0',sid);
+ assert.equal(first.status,502);
+ const state=await (await req('active/s-private?take='+take+'&fallback=0',sid)).json();
+ assert.equal(state.reason,'missing');
+ const report={op:'audio',kind:'network',take,ms:1600,mediaCode:2,source:'netease',url:'hidden'};
+ assert.equal((await req('diagnostics',sid,{...report,take:'unknown'})).status,400);
+ assert.equal((await req('diagnostics',sid,{...report,kind:'expired'})).status,400);
+ assert.equal((await req('diagnostics',sid,report)).status,200);
+ await req('platform',sid,{action:'playback',source:'qq',take});
+ const next=await req('audio/s-private?take=another',sid);
+ assert.equal(await next.text(),'owner');
+ assert.equal((await req('diagnostics',sid,{...report,take:'another',kind:'playing',mediaCode:92})).status,200);
+ app.flushDiagnostics();
+ const rows=JSON.parse(await readFile(join(folder,'diagnostics.json'),'utf8'));
+ const failed=rows.find(r=>r.ref===state.ref);assert.match(failed.play,/^[a-f0-9]{12}$/);
+ assert.equal(failed.phase,'headers');assert.equal(failed.upstream,404);
+ assert.equal(failed.reason,'missing');assert(Number.isInteger(failed.headersMs));
+ const linked=rows.filter(r=>r.play===failed.play);
+ assert(linked.some(r=>r.op==='playback'&&r.reason==='timeout'));
+ assert(linked.some(r=>r.stage==='browser'&&r.mediaCode===2&&r.source==='qq'));
+ const switched=rows.find(r=>r.kind==='fallback');
+ assert.notEqual(switched.play,failed.play);assert.equal(switched.actual,'kuwo');
+ assert(rows.some(r=>r.play===switched.play&&r.kind==='playing'&&!r.mediaCode));
+ assert.doesNotMatch(JSON.stringify([rows,journal]),/private|hidden|another|s-test|listener|127\.0\.0\.1|Azure|Cloud|cookie|https?:/i);
+});
 test('a server restart retains only recent, allowlisted diagnostics outside every web route',async t=>{
  const {folder,app,login,req}=await fixture(t);
  const sid=await login();
@@ -487,6 +518,36 @@ test('a player can immediately resume the same QQ bytes after a broken response 
    }
  }
  assert.equal(calls.filter(c=>c.path==='search').length,0);
+});
+test('private playback history stays bounded across restarts, isolates profiles and leaves room for fault reports',async t=>{
+ const {diagnostics}=await import('../src/diagnostics.mjs');
+ const folder=await mkdtemp(join(tmpdir(),'dm-history-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
+ const profile={},other={},events=diagnostics(null,folder);
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ const report={op:'audio',kind:'playing',take:'example',mediaCode:9,ms:1e20,play:'not-from-server'};
+ const first=events.play(profile,'example',true);
+ assert.equal(events.play(profile,'retry',true,'example'),first);
+ assert.notEqual(events.play(other,'example',true),first);
+ assert.throws(()=>events.report(other,{...report,take:'retry'}),{status:400});
+ for(let i=0;i<24;i++)events.report(profile,report);
+ assert.throws(()=>events.report(profile,report),{status:429});
+ const {ref}=events.report(profile,{op:'search',kind:'gateway',source:'qq'});
+ for(let i=0;i<1004;i++){
+   if(i%24===0)now+=61000;
+   const take='hidden-'+i;events.play(profile,take,true);
+   events.report(profile,{...report,take});
+ }
+ assert.equal(events.play(profile,'example'),undefined);
+ assert.deepEqual(events.read().map(e=>e.ref),[ref]);
+ events.close();
+ const file=join(folder,'diagnostics.json'),data=await readFile(file,'utf8');
+ assert.equal(JSON.parse(data).length,1024);assert(Buffer.byteLength(data)<1024*1024);
+ assert.doesNotMatch(data,/hidden|example|not-from-server|mediaCode/);
+ const reopened=diagnostics(null,folder);
+ assert.equal(reopened.read()[0].ref,ref);assert.equal(reopened.play(profile,'retry'),undefined);
+ now+=7*86400000;reopened.close();
+ assert.deepEqual(JSON.parse(await readFile(file,'utf8')),[]);
 });
 test('diagnostic history is bounded across time windows, a full journal cannot acknowledge lost reports',async t=>{
  const {diagnostics}=await import('../src/diagnostics.mjs');const events=diagnostics();
@@ -785,6 +846,34 @@ test('concurrent QQ checks share the current diagnosis, logs count real probes s
  assert(!check(manual).cached);assert(check(shared).shared);assert(check(cached).cached);
  assert.equal(check(manual).reason,'timeout');
  assert.doesNotMatch(JSON.stringify(rows),/private|hidden|upstream_timeout/);
+});
+test('HTTP limits and denials from QQ checks do not trigger quick repeat probes or imply an expired login',async t=>{
+ let now=Date.now();
+ t.mock.method(Date,'now',()=>now);
+ const opts={};
+ const {req,login,cookies,calls}=await fixture(t,opts);const sid=await login();
+ const probe=async()=>(await req('platform',sid,{action:'playback',source:'qq'})).json();
+ for(const [code,reason] of [[429,'limited'],[403,'denied'],[401,'denied']]){
+   cookies.qq='fixture-'+code;opts.inspectStatus=code;
+   const state=await probe();
+   assert(state.bound&&!state.expired);assert.equal(state.reason,reason);
+   now+=21000;assert.deepEqual(await probe(),state);
+ }
+ assert.equal(calls.filter(x=>x.path==='inspect').length,3);
+});
+test('a transient QQ check cannot follow a recovered account into the next track for 90 seconds',async t=>{
+ let now=Date.now(),healthy=false;
+ t.mock.method(Date,'now',()=>now);
+ const {req,login,cookies,calls}=await fixture(t,{inspect:async()=>healthy?
+   {valid:true,preview_only:false,bitrate:'320 kbps'}:{valid:false,reason:'upstream_timeout'}});
+ cookies.qq='fixture';const sid=await login();
+ const probe=async action=>(await req('platform',sid,{action,source:'qq'})).json();
+ assert.equal((await probe('status')).platforms.qq.reason,'timeout');
+ healthy=true;now+=5000;
+ assert.equal((await probe('playback')).reason,'timeout');
+ now+=15000;assert.equal((await probe('playback')).playback,'available');
+ now+=40000;assert.equal((await probe('playback')).playback,'available');
+ assert.equal(calls.filter(x=>x.path==='inspect').length,2);
 });
 test('on-demand QQ playback diagnosis is private, bounded and drops the previous binding result',async t=>{
  let available=false;

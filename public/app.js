@@ -523,7 +523,16 @@ function fadePause(){
   if(audio.paused||audio.muted||!volumeLevel||!gain||audio.readyState<2)return pauseAudio();
   cancelStarvation();wantPlayback=false;controlButtons();fadeTo(0);
 }
+let renditionStart=0;
+function reportQQ(kind){
+  if(!owner||leaving||current?.source!=='qq')return;
+  const take=new URLSearchParams(playParams).get('take');
+  if(!take)return;
+  request('diagnostics',{op:'audio',kind,take,mediaCode:audio.error?.code,ms:performance.now()-renditionStart},
+    false,AbortSignal.timeout?.(3500)).catch(()=>{});
+}
 function loadRendition(src){
+  renditionStart=performance.now();
   streamStarted=false;cancelStarvation();clearInterval(fadeTimer);
   if(src.includes('/api/audio/s-'))coverQueue.pause();
   applySpeed(audio);audio.src=src;applyVolume(1);
@@ -540,6 +549,7 @@ function restartStream(){
   const params=new URLSearchParams(playParams);
   for(const key of ['retry','retryId','grant'])params.delete(key);
   if(lockedRecording===current.id)params.set('fallback','0');
+  if(params.has('take'))params.set('resumeOf',params.get('take'));
   params.set('take',newTake());
   rangeRestarted=true;delegated=false;playParams='?'+params;
   retryRendition('/api/audio/'+current.id+playParams);
@@ -555,6 +565,7 @@ audio.onwaiting=audio.onstalled=()=>{
     if(key!==playKey||leaving||!wantPlayback||rangeRestarted||audio.paused||audio.error||
       audio.ended||audio.readyState>=3||Math.abs(audio.currentTime-position)>.1)return;
     resumePosition=playbackPosition()||lastPosition;
+    reportQQ('interrupted');
     cancelHandover();playKey++;playingDetails=null;switched=false;
     restartStream();
   },7000);
@@ -723,6 +734,7 @@ audio.onplaying=()=>{
   cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
+  if(!streamStarted)reportQQ('playing');
   streamStarted=true;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   if(owner){
@@ -751,7 +763,7 @@ async function loadDetails(){
     if(sourceSheet?.mode==='audio'&&sourceSheet.id===t.id)drawSourceSheet(sourceSheet.message,sourceSheet.busy);
     const rate=bitrate();
     if(t.source==='qq'&&(info.source!=='qq'||highTier(qualityFor())&&standardRate(rate)))
-      checkQQPlayback(t.id);
+      checkQQPlayback(t.id,info.reason);
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
     if(key===playKey&&info.source!==t.source){
@@ -763,19 +775,23 @@ async function loadDetails(){
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
-function playbackFailure(ref){
+function playbackFailure(ref,reason){
   discovery.endPlay();
   controlButtons();updateStream();
   if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
   const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
   const suffix=owner&&/^[a-f0-9]{12}$/.test(ref)?' · '+ref:'';
   if(owner&&current.source==='qq'){
-    toast((fixed?'QQ 音乐暂时无法播放，可检查授权或切换音源':'QQ 音乐和匹配音源暂不可用，可检查授权')+suffix);
-    checkQQPlayback(current.id,suffix);
+    const detail={timeout:'连接超时',limited:'正在限流',denied:'未允许本次播放',resolve:'未返回播放地址',
+      network:'连接中断',missing:'暂时无法提供本曲',upstream:'服务暂不可用',invalid:'返回的音频无效'}[reason];
+    toast('QQ 音乐'+(detail||'暂时无法播放')+(fixed?'，请重试或切换音源':'，请稍后重试')+suffix);
+    checkQQPlayback(current.id,reason,suffix);
   }else toast((fixed?'所选音源暂不可用，请重试或切换音源':'暂时没有找到可播放的同名版本，请换一首试试')+suffix);
 }
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
+  if(audio.error?.code!==1)reportQQ(navigator.onLine===false?'offline':
+    audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
   cancelStarvation();
   forgetInspection(current.id);staleLevels=current.id;
   cancelHandover();
@@ -790,7 +806,7 @@ audio.onerror=async()=>{
       if(status.restart&&!rangeRestarted)return restartStream();
       if((status.failed||status.ref)&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
-        return playbackFailure(status.ref);
+        return playbackFailure(status.ref,status.reason);
       }
       failedSource=status.source;
     }catch{if(attempt!==playKey)return}

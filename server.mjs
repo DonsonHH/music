@@ -181,7 +181,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         const data=await readChange(18000);
         const op=['status','bindings','playback'].includes(data.action)?data.action:
           data.action==='start'?'qrStart':data.action==='poll'?'qrPoll':'platform';
-        const check=events.begin(res,op,data.source==='qq_wx'?'qq':data.source);
+        const check=events.begin(res,op,data.source==='qq_wx'?'qq':data.source,
+          op==='playback'&&events.play(profile,data.take));
         let result;
         try{result=await accounts.handle(data,sid,signal,sessionValid,check.info)}
         catch(e){
@@ -278,7 +279,8 @@ export function buildServer({folder=process.env.MUSIC_DATA_DIR||join(root,'priva
         const t=lookup(id);
         if(!t||params.has('key'))fail(404,'曲目不存在');
         if(personal&&!t.file)followPrivate();
-        const trace=!t.file&&['audio','lyrics','quality'].includes(kind)?events.begin(res,kind,t.source):null;
+        const trace=!t.file&&['audio','lyrics','quality'].includes(kind)?events.begin(res,kind,t.source,
+          personal&&t.source==='qq'&&events.play(profile,params.get('take'),true,params.get('resumeOf'))):null;
         return await serveMedia(req,res,kind,t,{root,library,personal,pool,params,signal,json,trace,requireUser,accounts});
       }
       if(write&&path==='/api/upload')return json(res,await upload(req,params,profile,signal,sessionValid));

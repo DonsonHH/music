@@ -65,7 +65,11 @@ export async function serveMedia(req,res,kind,track,context){
       // Capture the provider when the request starts. Another rendition may
       // already have taken over by the time a slow lyric response returns.
       const source=personal?dl.active(track).source:undefined;
-      return json(res,{lrc:await dl.lyrics(track,signal),source});
+      try{return json(res,{lrc:await dl.lyrics(track,signal),source})}
+      catch(e){
+        if(context.trace&&['TimeoutError','AbortError'].includes(e.name)&&!signal.aborted)context.trace.info.kind='timeout';
+        throw e;
+      }
     }
     if(kind==='cover')return await relay(await dl.cover(track,signal),res,req.method==='HEAD',true,signal);
     const requested=personal&&params.get('retry');
@@ -74,13 +78,13 @@ export async function serveMedia(req,res,kind,track,context){
     if(trace)trace.info.stage='media';
     const stream=await dl.stream(track,req.headers.range,signal,retry,params.get('retryId'),trace);
     if(trace){
-      trace.started();
       const actual=dl.active(track).source;
       if(actual!==track.source)trace.info.actual=actual;
       const initial=!req.headers.range||/^bytes=0+-/.test(req.headers.range);
       if(stream.status===416)trace.info.kind='range';
       else if(actual!==track.source&&initial)trace.info.kind='fallback';
-      else if(trace.info.upstream)trace.info.kind='recovered';
+      else if(trace.info.retried)trace.info.kind='recovered';
+      trace.started(req.method==='HEAD'?0:stream.status);
     }
     const opened=dl.observed.get(track.id);
     return await relay(stream,res,req.method==='HEAD',false,signal,()=>{

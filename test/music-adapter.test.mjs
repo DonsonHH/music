@@ -165,6 +165,48 @@ test('temporary QQ failures retry once with the same profile, tier and range',as
     assert.equal(requests,1);
   }
 });
+test('a private QQ play recovers from a stuck first request before headers or before audio, within the original deadline',async t=>{
+  for(const headers of [false,true]){
+    const seen=[],closed=Promise.withResolvers(),trace={info:{}};
+    const client=await resolver(t,(p,res,path,req)=>{
+      seen.push([path,p.get('source'),p.get('quality'),req.headers.range]);
+      if(seen.length===1){
+        res.on('close',closed.resolve);
+        if(headers){res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 0-3/8000'});res.flushHeaders()}
+        return;
+      }
+      res.writeHead(206,{'content-type':'audio/mpeg','content-range':'bytes 0-3/8000'}).end('song');
+    },{firstByteMs:1250,retryTransient:true,fallback:false,quality:'lossless'});
+    const response=await client.stream(track,'bytes=0-3',AbortSignal.timeout(1900),false,null,trace);
+    assert.equal(await response.text(),'song');
+    await Promise.race([closed.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('stuck request leaked')),400).unref())]);
+    assert.deepEqual(seen,Array(2).fill(['download','qq','lossless','bytes=0-3']));
+    assert.equal(trace.info.reason,'timeout');assert.equal(trace.info.retried,true);
+    assert.equal(trace.info.phase,headers?'body':'headers');
+  }
+});
+test('a slow but working QQ resolver keeps its first request until its normal header deadline',async t=>{
+  let calls=0;
+  const client=await resolver(t,(_,res)=>{
+    calls++;
+    setTimeout(()=>{if(!res.destroyed)res.writeHead(200,{'content-type':'audio/mpeg'}).end('song')},820).unref();
+  },{retryTransient:true,firstByteMs:1200,fallback:false});
+  assert.equal(await (await client.stream(track,null,signal)).text(),'song');
+  assert.equal(calls,1);
+});
+test('private QQ reports address resolution, a missing track, denial and rate limits separately without replay',async t=>{
+  for(const [status,body,reason] of [[404,'Failed to get URL','resolve'],[404,'Other failure msg','missing'],[401,'','denied'],[403,'','denied'],[429,'','limited'],[503,'','upstream']]){
+    let requests=0;
+    const client=await resolver(t,(_,res)=>{
+      requests++;
+      res.writeHead(status,{'content-type':'text/plain; charset=utf-8','content-length':Buffer.byteLength(body),'retry-after':'31'}).end(body);
+    },{retryTransient:true,fallback:false});
+    const trace={info:{},ref:'abc123abc123'};
+    await assert.rejects(client.stream(track,null,signal,false,null,trace));
+    assert.equal(requests,1);assert.equal(trace.info.upstream,status);assert.equal(client.details(track).reason,reason);
+    assert.doesNotMatch(JSON.stringify([trace,client.details(track)]),/Failed to get URL|Other failure/);
+  }
+});
 test('QQ can lose the connection after headers but before the first continuation byte',async t=>{
   const seen=[];
   const client=await resolver(t,(p,res,path,req)=>{

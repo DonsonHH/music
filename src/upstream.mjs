@@ -416,14 +416,14 @@ export class MusicDL {
     }finally{stop.abort()}
   }
   details(t){
-    const obs=this.observed.get(t.id);
+    const obs=this.observed.get(t.id),failure=this.failures.get(t.id);
     const current=this.active(t),requestedQuality=this.options.quality||'high';
     return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
-      ...(this.failures.get(t.id)?.restartUntil>Date.now()?{restart:true}:{}),
-      ...(this.failures.get(t.id)?.reportUntil>Date.now()?{ref:this.failures.get(t.id).ref}:{}),
-      preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{})};
+      ...(failure?.restartUntil>Date.now()?{restart:true}:{}),
+      preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{}),
+      ...(failure?.reportUntil>Date.now()?{ref:failure.ref,reason:failure.reason}:{})};
   }
-  observe(t,response){
+  observe(t,response,reason){
     if(!response.ok)return;
     const h=response.headers,range=h.get('content-range');
     const bytes=Number(range?.match(/\/(\d+)$/)?.[1]||(response.status===200?h.get('content-length'):0))||0;
@@ -434,6 +434,7 @@ export class MusicDL {
     const prior=previous?.source===source&&previous.expires>Date.now()?previous.data:{};
     const observation={source,type,data:{...prior,bytes,format,...mediaFacts.get(response)},expires:Date.now()+3600000,
       resumedUntil:previous?.source===source?previous.resumedUntil:0};
+    if(t.source==='qq'&&source!==t.source&&reason)observation.data.reason=reason;
     this.observed.set(t.id,observation);
     // The download policy checks the original id, never a playback attempt.
     if(t.originalId&&source===t.source){
@@ -451,10 +452,10 @@ export class MusicDL {
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
-  markFailure(t,ref,restart,interrupted=false){
+  markFailure(t,ref,restart,interrupted=false,reason){
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
     const now=Date.now();
-    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted});
+    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted,reason});
   }
   async lyrics(t,signal){
     const active=this.active(t);
@@ -589,17 +590,18 @@ export class MusicDL {
     const limited=AbortSignal.any([signal,ctl.signal]);
     const switchSource=retry===true&&this.options.fallback!==false;
     const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
+    if(trace)trace.info.continuation=continuation;
     const job=this.resolveStream(t,range,limited,switchSource,continuation,trace?.info);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
     try{
       const response=await job;
       if(resume&&response.status===206&&trace)trace.info.kind='recovered';
-      this.failures.delete(t.id);this.observe(t,response);return response;
+      this.failures.delete(t.id);this.observe(t,response,trace?.info.reason);return response;
     }
     catch(e){
       if(!signal.aborted){
-        this.markFailure(t,trace?.ref,continuation);
+        this.markFailure(t,trace?.ref,continuation,false,trace?.info.reason);
         if(trace)trace.info.kind=continuation?'range':limited.aborted?'timeout':trace.info.kind||'unavailable';
       }
       throw e;
@@ -616,10 +618,16 @@ export class MusicDL {
       this.options.fallback!==false&&this.options.priority!=='qq'&&!this.observed.has(t.id)&&
       (!range||/^bytes=0+-/.test(range))&&!!matchQuery(t);
     const attempt=async(candidate,attemptSignal=signal)=>{
+      const primaryTrace=candidate===current&&trace;
+      let phase='headers';
       const firstByte=new AbortController();
       const limit=this.options.firstByteMs??(this.options.fallback===false?12500:
         candidate.source==='qq'&&this.options.retryTransient?10500:7500);
-      const timer=setTimeout(()=>firstByte.abort(),limit);
+      const retryQQ=this.options.retryTransient&&candidate===current&&current.source==='qq';
+      // Keep the full first-read window. A retry must fit before the
+      // browser's 14.5 s handover timeout and the shared 22 s deadline.
+      const grace=retryQQ&&!continuation?Math.max(0,Math.min(3000,limit*.4,14000-limit)):0;
+      const timer=setTimeout(()=>firstByte.abort(),limit+grace);
       try{
         const quality=this.options.quality||'high';
         const selected=qualityFor(candidate.source,quality);
@@ -631,38 +639,60 @@ export class MusicDL {
         // A connection reset can arrive between the 206 headers and the
         // first byte. Only retry while nothing has reached the listener.
         const open=async(readSignal=budget)=>{
+          phase='headers';
+          const start=performance.now();
           const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
             readSignal,range?{range}:{},limit);
+          if(primaryTrace)primaryTrace.headersMs=performance.now()-start;
           if(readSignal.aborted){await response.body?.cancel();readSignal.throwIfAborted()}
           if(![200,206].includes(response.status))return response;
+          phase='body';
           if((continuation||canRace)&&!matchesRange(range,response,continuation?prior:null)||
             !/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')||
             response.headers.get('content-length')==='0'){
+            if(primaryTrace){primaryTrace.phase=phase;primaryTrace.reason='invalid'}
             await response.body?.cancel();return;
           }
           return startedAudio(response,candidate);
         };
         let response;
-        if(this.options.retryTransient&&candidate===current&&current.source==='qq'){
-          // Reserve one retry for a hanging continuation, never a second
-          // stream in parallel. Stop the timer before relaying any body.
-          const read=continuation?new AbortController():null;
-          const alarm=read&&setTimeout(()=>read.abort(),Math.min(3800,limit*.4));
-          try{response=await open(read?AbortSignal.any([budget,read.signal]):budget)}catch(e){
+        if(retryQQ){
+          // Leave time for one sequential retry, including the very first
+          // read. Stop this timer as soon as the first audio byte arrives.
+          const read=new AbortController(),start=performance.now();
+          const slice=continuation?Math.min(3800,limit*.4):limit;
+          const alarm=setTimeout(()=>read.abort(),slice);
+          try{response=await open(AbortSignal.any([budget,read.signal]))}catch(e){
             budget.throwIfAborted();
-            if(!read?.signal.aborted&&!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET','ERR_STREAM_PREMATURE_CLOSE'].includes(e.code||e.cause?.code))throw e;
+            if(!read.signal.aborted&&!['ECONNRESET','EPIPE','ETIMEDOUT','UND_ERR_SOCKET','ERR_STREAM_PREMATURE_CLOSE'].includes(e.code||e.cause?.code))throw e;
             response=null;
           }finally{clearTimeout(alarm)}
           if(response===null||[502,503,504].includes(response?.status)&&!response.headers.has('retry-after')){
-            if(trace)trace.upstream=response?.status||0;
+            if(primaryTrace){
+              primaryTrace.upstream=response?.status||0;
+              primaryTrace.reason=read.signal.aborted?'timeout':response?'upstream':'network';
+              primaryTrace.phase=phase;primaryTrace.firstMs=performance.now()-start;
+            }
             await response?.body?.cancel();
             await delay(240,undefined,{signal:budget});
+            if(primaryTrace)primaryTrace.retried=true;
             response=await open();
           }
         }else response=await open();
         if(!response)return;
         if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
-        if(trace&&candidate===current&&!response.ok)trace.upstream=response.status;
+        if(primaryTrace&&!response.ok){
+          primaryTrace.upstream=response.status;primaryTrace.phase='headers';
+          primaryTrace.reason=response.status===429?'limited':[401,403].includes(response.status)?'denied':
+            response.status===404?'missing':response.status===416?'range':'upstream';
+          // The pinned resolver maps every failed URL lookup to this one
+          // fixed 404. Do not record its body or infer credential expiry.
+          if(candidate.source==='qq'&&response.status===404&&response.headers.get('content-length')==='17'&&
+            /^text\/plain\b/i.test(response.headers.get('content-type')||'')){
+            if(await response.text()==='Failed to get URL')primaryTrace.reason='resolve';
+            return;
+          }
+        }
         if(response.status===416){
           const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
           // A byte-zero request in a race cannot be satisfied by a 416.
@@ -674,10 +704,14 @@ export class MusicDL {
           return response;
         }
         if(mediaFacts.has(response)&&(this.options.short===false||!mediaFacts.get(response).preview))return response;
+        if(primaryTrace&&mediaFacts.get(response)?.preview)primaryTrace.reason='preview';
         await response.body?.cancel();
       }catch(e){
-        if(trace&&candidate===current&&firstByte.signal.aborted)trace.kind='timeout';
         attemptSignal.throwIfAborted();
+        if(primaryTrace){
+          primaryTrace.phase=phase;primaryTrace.reason=firstByte.signal.aborted?'timeout':'network';
+          if(firstByte.signal.aborted)primaryTrace.kind='timeout';
+        }
       }finally{clearTimeout(timer)}
     };
     if(canRace){

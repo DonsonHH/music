@@ -31,15 +31,18 @@ function showQQHelp(id,label){
 }
 // No extra traffic on a healthy play. This follows a failure or an observed
 // drop to standard quality, after any replacement has already started.
-async function checkQQPlayback(id,suffix=''){
+async function checkQQPlayback(id,reason,suffix=''){
   if(!owner||leaving||current?.id!==id)return;
-  const key=playKey;
+  if(['limited','denied','timeout','network','upstream','slow'].includes(reason))
+    return showQQHelp(id,reason==='limited'?'QQ 音乐正在限流，请稍后重试':'查看 QQ 音乐连接');
+  const key=playKey,take=new URLSearchParams(playParams).get('take');
   // Share the in-flight check only. The server owns the binding revision
   // and the single freshness deadline, including across tabs and devices.
-  if(!qqCheck){
+  if(!qqCheck||qqCheck.take!==take){
+    qqCheck?.controller.abort();
     const controller=new AbortController();
-    const result=request('platform',{action:'playback',source:'qq'},false,controller.signal).catch(()=>null);
-    qqCheck={controller,result};
+    const result=request('platform',{action:'playback',source:'qq',take},false,controller.signal).catch(()=>null);
+    qqCheck={controller,result,take};
   }
   const job=qqCheck,info=await job.result;
   if(qqCheck===job)qqCheck=null;
@@ -48,10 +51,10 @@ async function checkQQPlayback(id,suffix=''){
   updateGrant('qq',info,true);
   const weak=info.playback==='available'&&standardRate(info.probeKbps);
   const label=!info.bound?'连接 QQ 音乐':info.expired?'QQ 授权已失效，重新扫码':
-    info.playback==='unconfirmed'?'QQ 测试曲未能播放，检查授权':weak?'QQ 测试曲仅返回标准音质，检查授权':
-    info.playback!=='available'?'检查 QQ 音乐连接':'';
+    weak?'QQ 测试曲仅返回标准音质，查看连接':
+    info.playback!=='available'?'QQ '+connectionStatus(info):'';
   showQQHelp(id,label);
-  if(label&&isShown($('notice'))&&audio.error)toast(label+suffix);
+  if(info.expired&&isShown($('notice'))&&audio.error)toast(label+suffix);
 }
 const systemTheme=matchMedia('(prefers-color-scheme: light)');
 const prefName=()=>owner?viewer.id+'.preferences':'visitor.preferences';
@@ -793,7 +796,7 @@ function connectionStatus(data){
   if(data.reason==='denied')return '测试曲未获播放权限';
   if(data.reason==='upstream')return '平台暂时无法响应，请稍后重试';
   if(data.warning&&data.playback==='available')return '测试曲可播 · 会员或音质信息待确认';
-  if(data.playback==='unconfirmed')return '测试曲未能播放，尚无法确认授权状态';
+  if(data.playback==='unconfirmed')return '测试曲未能播放，请稍后重试';
   if(data.playback==='preview')return '测试曲仅返回试听';
   if(data.playback==='unknown')return '已保存 · 暂时无法检测播放';
   if(data.warning)return '需要复核';

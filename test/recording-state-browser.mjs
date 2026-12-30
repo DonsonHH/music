@@ -51,6 +51,7 @@ const provider=await serve(createServer(async(req,res)=>{
    return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
  }
  if(u.pathname.endsWith('/download')){
+   if(qqFailure==='limited'&&source==='qq')return res.writeHead(429,{'retry-after':'60'}).end();
    if(qqFailure&&source==='qq')return res.writeHead(404).end();
    if(stall&&source==='qq'&&(!req.headers.range||req.headers.range==='bytes=0-')){
      const file=stall;stall=null;
@@ -332,14 +333,46 @@ const scenarios={
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
    }finally{qqFailure=false}
  },
+ async qqLimited({page,search,pick,audio,click}){
+   qqFailure='limited';probeCalls=0;
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.3);
+     assert.equal(probeCalls,0,'a rate-limited provider must not be asked to test a second recording');
+     await page.reload();await page.waitForSelector('#browseHome');
+     await search('指定音源');await pick('qq');
+     await page.waitForFunction(()=>!!document.querySelector('audio').error);
+     await page.locator('#notice').filter({hasText:'限流'}).waitFor();
+     assert.match(await page.locator('#notice').innerText(),/[a-f0-9]{12}/);
+     assert.equal(probeCalls,0);assert(await audio.evaluate(a=>a.src.includes('fallback=0')));
+   }finally{qqFailure=false}
+ },
+ async qqExpiry({page,search,pick}){
+   qqFailure='fixture-expired';probeCalls=0;
+   try{
+     await page.route('**/api/platform',route=>route.request().postDataJSON()?.action==='playback'?
+       route.fulfill({json:{bound:true,expired:true,revision:'expired-grant'}}):route.continue());
+     await search('指定音源');await pick('qq');
+     await page.waitForFunction(()=>/授权已失效.*扫码.*[a-f0-9]{12}/.test(document.querySelector('#notice')?.textContent));
+     assert.equal(probeCalls,0);
+   }finally{qqFailure=false}
+ },
  async qqExact({page,search,pick,audio}){
    await page.setViewportSize({width:390,height:844});
    qqFailure='fixture-explicit';probeCalls=0;
    try{
      await search('指定音源');await pick('qq');
      await page.waitForFunction(()=>document.querySelector('audio').error);
-     await page.waitForFunction(()=>document.querySelector('#notice')?.textContent.includes('QQ 测试曲'));
-     assert.match(await page.locator('#notice').innerText(),/检查|扫码/);
+     await page.waitForFunction(()=>/QQ 音乐.*重试.*[a-f0-9]{12}/.test(document.querySelector('#notice')?.textContent));
+     const ref=(await page.locator('#notice').innerText()).match(/[a-f0-9]{12}/)[0];
+     await page.locator('.qualityBadge').first().click();
+     await page.locator('#qualityMenu .qqHelp').filter({hasText:'测试曲未能播放'}).waitFor();
+     await page.keyboard.press('Escape');
+     const rows=(await app.manage({action:'overview',diagnostics:true})).diagnostics;
+     const play=rows.find(r=>r.ref===ref)?.play;
+     assert(play&&rows.some(r=>r.play===play&&r.stage==='browser'&&r.mediaCode));
+     assert(rows.some(r=>r.play===play&&r.op==='playback'&&r.reason==='resolve'));
+     assert.doesNotMatch(await page.locator('#notice').innerText(),/授权|扫码/,'a missing stream and unresolved reference do not prove an expired grant');
      assert.doesNotMatch(await page.locator('#notice').innerText(),/同名版本/);
      assert((await audio.evaluate(a=>a.src)).includes('fallback=0'));
      assert.equal(probeCalls,1);

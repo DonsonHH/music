@@ -274,6 +274,7 @@ function switchRecording(state,id){
 let handover;
 function cancelHandover(){handover?.cancel()}
 function prepareRecording(from,id){
+  const startTime=performance.now();
   const candidate=new Audio(),track=get(id),params=retryQuery(playbackQuery(track,null,true),'manual');
   const key=playKey,src='/api/audio/'+id+params;
   let repair=0,started=false,granted=false;
@@ -291,7 +292,7 @@ function prepareRecording(from,id){
   function fail(){
     if(valid()){
       toast('所选音源暂不可用，继续使用原音源');
-      if(track.source==='qq')checkQQPlayback(from);
+      if(track.source==='qq')showQQHelp(from,'查看 QQ 音乐连接');
     }
     cancel();
   }
@@ -311,6 +312,7 @@ function prepareRecording(from,id){
     if(paused)candidate.pause();
     release();
     transferLyrics(from,id);
+    renditionStart=startTime;
     play(id,replaceRecording(from,id),{paused,keepQuality:true,manualSource:true,sameQueue:true,prepared:{audio:candidate,query:params}});
   }
   function start(url){
