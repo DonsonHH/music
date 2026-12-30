@@ -3,7 +3,7 @@ const defaultLevels=['standard','high','lossless','hires'];
 const playbackSpeeds=[.5,.75,1,1.25,1.5,1.75,2];
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',speed:1,fallback:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
+const prefsDefault={quality:'high',speed:1,fallback:true,preload:false,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0,accountCheck;
 let qqCheck,qqHint;
@@ -72,7 +72,7 @@ function hydratePreferences(){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
-  for(const k of ['fallback','clean','short','merge','dockLyrics','coverProgress','colorMarks'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
+  for(const k of ['fallback','preload','clean','short','merge','dockLyrics','coverProgress','colorMarks'])if(typeof stored?.[k]==='boolean')prefs[k]=stored[k];
   for(const [k,min,max] of [['font',80,140],['offset',-5,5],['motion',0,100]]){
     if(Number.isFinite(stored?.[k]))prefs[k]=Math.max(min,Math.min(max,stored[k]));
   }
@@ -115,6 +115,7 @@ function sleepText(){
   return seconds>0?'剩余 '+fmt(seconds):'睡眠定时';
 }
 function setSleep(value){
+  cancelPreload();
   clearTimeout(timerJob);clearInterval(timerLabel);
   timerEnd=value==='end'?-1:value==='off'?0:Date.now()+Number(value)*60000;
   if(timerEnd>0){
@@ -232,16 +233,33 @@ function syncInspectionVersion(version='',reload=true){
   if(!validVersion(version))version='';
   inspectionChecked=Date.now();
   if(version===inspectionVersion)return;
+  cancelPreload();
   inspectionVersion=version;
   inspectedTiers.clear();
   if(reload&&qualitySheet?.kind==='track')inspectQuality(qualitySheet);
 }
-function inspectionKey(sheet){
+function inspectionKey(sheet,track=current){
   const source=sheet.source,grant=platformData[source];
   // An automatic fallback can resolve to a different recording on each play.
-  const take=source!==current.source?new URLSearchParams(playParams).get('take'):'';
-  if(!inspectionVersion||grant?.expired||source!==current.source&&!take)return;
-  return JSON.stringify([viewer.id,inspectionVersion,coverRevision,sheet.id,source,take,grant?.revision,current.duration,current.bound]);
+  const take=source!==track.source?new URLSearchParams(playParams).get('take'):'';
+  if(!inspectionVersion||grant?.expired||source!==track.source&&!take)return;
+  return JSON.stringify([viewer.id,inspectionVersion,coverRevision,sheet.id,source,take,grant?.revision,track.duration,track.bound]);
+}
+function cacheTiers(key,sheet,result){
+  if(inspectedTiers.size>=96)inspectedTiers.delete(inspectedTiers.keys().next().value);
+  const ttl=Math.min(86400000,result.remainingMs??86400000);
+  if(ttl>0)inspectedTiers.set(key,{id:sheet.id,source:sheet.source,tiers:sheet.tiers,until:Date.now()+ttl});
+}
+async function preloadTiers(track,signal){
+  const key=inspectionKey(track,track);
+  if(!key||staleLevels===track.id||inspectedTiers.get(key)?.until>Date.now()||qualitySheet?.id===track.id)return;
+  try{
+    const result=await request('quality/'+track.id+mediaQuery(track,false)+'&cached=1',undefined,false,signal);
+    if(signal.aborted||leaving||!owner||result.inspectionVersion!==inspectionVersion||result.source!==track.source||
+       result.state!=='ready'||result.partial||key!==inspectionKey(track,track)||!Array.isArray(result.tiers))return;
+    const tiers=Object.keys(audioLevels).filter(id=>result.tiers.includes(id));
+    if(tiers.length)cacheTiers(key,{...track,tiers},result);
+  }catch{} // A cache miss or a cancelled warm-up never changes playback.
 }
 function forgetInspection(id){
   if(!id)staleLevels='';
@@ -632,9 +650,7 @@ async function inspectQuality(sheet){
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
     if(staleLevels===sheet.id)staleLevels='';
     if(key&&sheet.state==='ready'&&!result.partial&&key===inspectionKey(sheet)&&!audio.error){
-      if(inspectedTiers.size>=96)inspectedTiers.delete(inspectedTiers.keys().next().value);
-      const ttl=Math.min(86400000,result.remainingMs??86400000);
-      if(ttl>0)inspectedTiers.set(key,{id:sheet.id,source:sheet.source,tiers:sheet.tiers,until:Date.now()+ttl});
+      cacheTiers(key,sheet,result);
     }
   }catch(e){
     if(controller.signal.aborted||sheet!==qualitySheet||leaving)return;
@@ -701,11 +717,12 @@ function preferencePage(){
       <div class="prefRow"><span>默认在线音质</span><button class="prefLevel" data-pref="quality" data-do="quality" value="${prefs.quality}">${icon('wave',17)}<span>${qualityLabels[prefs.quality]}</span>${icon('down',14)}</button></div>
       ${choice('优先音源','priority',{auto:'自动',...platformNames})}
       <label class="prefRow"><span>播放失败时自动换源</span><span class="switchGlass"><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+      <label class="prefRow"><span>智能预加载</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="preload" ${prefs.preload?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
       ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
       <label class="prefRow"><span>隐藏不足 60 秒的试听</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>`:''}
       <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
         sleepChoices(),sleepValue(),'id="sleepSelect" data-pref="sleep"')}</div></section>
-      <p class="prefHint">优先音源用于搜索排序和自动换源。实际音质取决于曲目与账号。</p>`;
+      <p class="prefHint">优先音源用于搜索排序和自动换源。预加载会提前准备封面和已知音质，站内音频还会缓冲开头几秒。</p>`;
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
        ${choice('主题','theme',themeItems)}
@@ -764,6 +781,7 @@ function changePref(target){
     if(target.isConnected)drawSlider(target);
   }
   if(k==='theme')syncThemeControls();
+  if(k==='preload'){cancelPreload();preloadAudio()}
   if(k==='dockLyrics')updateDockLyrics();
   if(k==='priority'||k==='fallback')toast('下次点播时生效');
 }
@@ -779,7 +797,7 @@ function resetPreferences(){
     for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
-    for(const k of ['priority','quality','speed','fallback','clean','short','merge'])prefs[k]=prefsDefault[k];
+    for(const k of ['priority','quality','speed','fallback','preload','clean','short','merge'])prefs[k]=prefsDefault[k];
     applySpeed(audio);
     setSleep('off');temporaryQuality='';changeStream();
   }

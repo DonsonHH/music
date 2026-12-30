@@ -90,6 +90,19 @@ const scenarios={
           line.backgroundImage.includes('linear-gradient'),line.animationName!=='none',getComputedStyle(el.querySelector('.rangeOrb')).opacity];
        });
        assert.deepEqual(state,['加载中，暂停',3,true,true,'0']);
+       const toggle=page.locator('.mainPlay');
+       if(process.env.UI_SHOTS){
+         await mkdir(process.env.UI_SHOTS,{recursive:true});
+         await page.waitForFunction(()=>{
+           const x=parseFloat(getComputedStyle(document.querySelector('.timeline .liquidRange'),'::after').backgroundPositionX);
+           return x>24&&x<66;
+         });
+         await page.locator('#player').screenshot({path:join(process.env.UI_SHOTS,engine+'-buffer-'+(full?'stage':'dock')+'.png')});
+       }
+       assert(await toggle.evaluate(b=>{
+         const box=b.getBoundingClientRect(),dots=b.querySelector('.loadingDots').getBoundingClientRect();
+         return Math.abs(box.x+box.width/2-dots.x-dots.width/2)<2&&getComputedStyle(b,'::before').animationName!=='turn';
+       }),'only the three loading dots should be visible at the center');
      }
      await page.emulateMedia({reducedMotion:'reduce'});
      assert.equal(await page.locator('.timeline .liquidRange').evaluate(e=>getComputedStyle(e,'::after').animationName),'none');

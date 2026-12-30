@@ -1,24 +1,39 @@
 import {stat,open} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
+import {once} from 'node:events';
 import {extname} from 'node:path';
 
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.mp3':'audio/mpeg','.wav':'audio/wav','.flac':'audio/flac','.ogg':'audio/ogg','.m4a':'audio/mp4','.aac':'audio/aac','.webp':'image/webp','.svg':'image/svg+xml'};
-export async function sendFile(req,res,file,media=false,signal){
+export async function sendFile(req,res,file,media=false,signal,preload){
   const {size}=await stat(file);
   signal?.throwIfAborted();
   let start=0,end=size-1;
   res.setHeader('Content-Type',types[extname(file)]);
   if(media)res.setHeader('Accept-Ranges','bytes');
-  if(media&&req.headers.range){
-    const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+  if(media&&(req.headers.range||preload)){
+    const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range||'');
     if(match){
       start=match[1]?Number(match[1]):Math.max(0,size-Number(match[2]));
       if(match[1]&&match[2])end=Math.min(end,Number(match[2]));
     }
     if(!match||start>end||start>=size){
       res.writeHead(416,{'Content-Range':'bytes */'+size});return res.end();
+    }
+    // Firefox can immediately continue a partial metadata response. Do not
+    // open the file for that continuation until the player adopts the decoder.
+    if(preload&&!preload.started.signal.aborted){
+      const bytes=preload.duration>0?Math.ceil(size*4/preload.duration):98304;
+      const prefix=Math.max(65536,Math.min(262144,bytes));
+      if(start<prefix)end=Math.min(end,prefix-1);
+      else if(size-start>16384){
+        if(preload.waiting){res.writeHead(416,{'Content-Range':'bytes */'+size});return res.end()}
+        preload.waiting=true;
+        try{await once(preload.started.signal,'abort',{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])})}
+        catch{signal.throwIfAborted();res.writeHead(416,{'Content-Range':'bytes */'+size});return res.end()}
+        finally{preload.waiting=false}
+      }
     }
     res.statusCode=206;
     res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size);

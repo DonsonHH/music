@@ -64,7 +64,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
           job.controller.abort();
         }
       },
-      async trackLevels(client,track,signal,trace,refresh,revision){
+      async trackLevels(client,track,signal,trace,refresh,revision,cachedOnly=false){
         signal.throwIfAborted();
         const key=JSON.stringify([track.source,track.remoteId,track.duration,track.extra,revision]);
         const now=Date.now(),cached=levels.get(key);
@@ -72,6 +72,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
           Object.assign(trace,cached.meta,{cached:true,remainingMs:cached.until-now});
           return cached.value;
         }
+        if(cachedOnly)return;
         let job=checking.get(key);
         if(!job){
           checks=checks.filter(t=>now-t<60000);

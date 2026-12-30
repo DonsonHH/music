@@ -28,13 +28,14 @@ export async function serveMedia(req,res,kind,track,context){
       return json(res,{source:active.source,state:'unknown',tiers:[]});
     }
     let levels;
-    try{levels=await pool.trackLevels(dl,active,signal,trace,params.has('refresh'),revision)}
+    try{levels=await pool.trackLevels(dl,active,signal,trace,params.has('refresh'),revision,params.get('cached')==='1')}
     catch(e){
       if(signal.aborted||grant()!==revision){trace.kind='stale';fail(409,'平台连接已变化，请重试')}
       throw e;
     }
     context.requireUser();
     if(grant()!==revision)fail(409,'平台连接已变化，请重试');
+    if(!levels)return json(res,{source:active.source,state:'uncached',tiers:[]});
     const latest=dl.active(track);
     if(latest.source!==active.source||latest.remoteId!==active.remoteId)fail(409,'播放音源已变化');
     if(latest.preview||dl.details(track).preview){
@@ -48,13 +49,31 @@ export async function serveMedia(req,res,kind,track,context){
     // It may be displayed now, never remembered as a whole day's ladder.
     return json(res,trace.reason&&levels.state==='ready'?{...levels,partial:true}:levels);
   }
+  let preload;
+  if((kind==='active'||kind==='audio')&&params.has('preload')){
+    const id=params.get('preload');
+    if(!file||!/^\d{1,10}(-\d{1,10})?$/.test(id))fail(404,'仅站内文件支持音频预加载');
+    const key=track.id+'@'+id;
+    const reads=pool.filePreloads??=new Map();
+    preload=reads.get(key);
+    if(kind==='active')preload?.started.abort();
+    else if(!preload){
+      if(reads.size>=16){
+        const available=[...reads].find(([,entry])=>!entry.waiting);
+        if(!available)fail(429,'预加载繁忙');
+        reads.delete(available[0]);
+      }
+      preload={duration:track.duration,started:new AbortController()};
+      reads.set(key,preload);
+    }
+  }
   if(kind==='active'){
     if(!file)return json(res,dl.details(track));
     return json(res,{source:track.source,format:extname(file).slice(1).toUpperCase(),bytes:(await stat(file)).size,failed:false});
   }
   if(kind==='cover'&&!track.image)fail(404,'没有封面');
   if(kind==='lyrics'&&file)return json(res,{lrc:track.lrc||''});
-  if(kind==='audio'&&file)return sendFile(req,res,file,true,signal);
+  if(kind==='audio'&&file)return sendFile(req,res,file,true,signal,preload);
   if(kind==='audio'&&req.headers.range&&!/^bytes=(?:\d{1,14}-\d{0,14}|-\d{1,14})$/.test(req.headers.range))fail(416,'范围无效');
   const slot=kind==='cover'?'covers':kind;
   if(pool[slot]>=slots[slot])fail(429,'音源请求繁忙，请稍后再试');

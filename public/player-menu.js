@@ -96,7 +96,7 @@ document.addEventListener('keydown',event=>{
   else if(button.dataset.do?.startsWith('more:'))more(button.dataset.do.slice(5),button,event.key==='ArrowUp');
 });
 function selectRepeat(value,announce=true){
-  loop=value;controlButtons();
+  loop=value;cancelPreload();controlButtons();
   if(announce)toast(repeatLabels[loop]);
 }
 function openRepeat(button){

@@ -3,7 +3,7 @@
 const coverQueue=(()=>{
   const waiting=new Map(),running=new Map(),cache=new Map(),primary=new WeakMap();
   const maximum=16*1024*1024,limit=64;
-  let cacheBytes=0,suspended=false,resumeTimer,frame=0;
+  let cacheBytes=0,suspended=false,resumeTimer,frame=0,upcoming='';
   function discard(key){
     const item=cache.get(key);
     for(const img of item.images)img.removeAttribute('src');
@@ -17,6 +17,7 @@ const coverQueue=(()=>{
     return cache.size<limit&&cacheBytes+bytes<=maximum;
   }
   function reset(){
+    upcoming='';
     for(const key of cache.keys())discard(key);
     for(const item of waiting.values())clearTimeout(item.retry);
     waiting.clear();
@@ -106,7 +107,7 @@ const coverQueue=(()=>{
     if(leaving||document.hidden)return;
     for(const [key,{images}] of waiting){
       for(const img of images)if(!img.isConnected)images.delete(img);
-      if(!images.size){waiting.delete(key);continue}
+      if(!images.size&&key!==upcoming){waiting.delete(key);continue}
       const item=cache.get(key);
       if(reusable(key)){settle(key,item);continue}
       if(discovery.recentlyMissing(key)){settle(key);continue}
@@ -164,7 +165,7 @@ const coverQueue=(()=>{
         if(img.closest('#now')&&cache.get(key)?.images.has(img))continue;
         release(img);
         waiting.get(key)?.images.delete(img);
-        if(waiting.get(key)?.images.size===0){clearTimeout(waiting.get(key).retry);waiting.delete(key);running.get(key)?.abort()}
+        if(key!==upcoming&&waiting.get(key)?.images.size===0){clearTimeout(waiting.get(key).retry);waiting.delete(key);running.get(key)?.abort()}
         continue;
       }
       if(!waiting.has(key))waiting.set(key,{images:new Set(),bytes:1});
@@ -189,7 +190,7 @@ const coverQueue=(()=>{
     if(changed){
       for(const [key,{images}] of waiting){
         for(const img of images)if(!img.isConnected)images.delete(img);
-        if(!images.size){
+        if(!images.size&&key!==upcoming){
           // Home sections resolve independently, replacing the same visible
           // card before IntersectionObserver has delivered its new entry.
           // Keep the outstanding request and retry budget across that gap.
@@ -215,5 +216,13 @@ const coverQueue=(()=>{
     const item=cache.get(key);
     return item&&(item.images.size||item.expires>Date.now());
   }
-  return {pause,reset,resume,reusable};
+  function preload(key=''){
+    if(upcoming===key)return;
+    if(upcoming&&waiting.get(upcoming)?.images.size===0){
+      waiting.delete(upcoming);running.get(upcoming)?.abort();
+    }
+    upcoming=key;
+    if(key&&!reusable(key)&&!waiting.has(key)){waiting.set(key,{images:new Set(),bytes:1});schedule()}
+  }
+  return {pause,reset,resume,reusable,preload};
 })();

@@ -104,6 +104,7 @@ node test/members-browser.mjs
 node test/delivery-browser.mjs
 node test/audit-browser.mjs
 node test/player-browser.mjs
+node test/preload-browser.mjs
 node test/account-player-browser.mjs
 node test/appearance-browser.mjs
 node test/cover-pressure-browser.mjs

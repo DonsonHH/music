@@ -164,7 +164,7 @@ body :is(#nav,#playlistNav,#sideFoot,.prefTabs,.browseTabs,#browsePicker) button
 body :is(.prefTabs,.browseTabs,#browsePicker) button{position:relative}
 body.light .movingHighlight{background:linear-gradient(135deg,#dfd5fb,#ece4ff)}
 button[aria-busy=true]:not([data-glass-host]){cursor:progress;opacity:1;gap:10px}
-button[aria-busy=true]:not([data-glass-host])::before,[aria-busy=true] .matchNote::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
+button[aria-busy=true]:not([data-glass-host],.mainPlay)::before,[aria-busy=true] .matchNote::before{content:"";flex:none;border-radius:50%;width:15px;height:15px;border:2px solid;
   border-color:currentColor color-mix(in srgb,currentColor 35%,transparent) transparent currentColor;animation:turn .68s linear infinite}
 button[aria-busy=true]:not([data-glass-host]) svg{display:none}
 .taskDone{display:inline-flex;vertical-align:middle;flex:none;color:var(--accent)}

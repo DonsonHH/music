@@ -130,6 +130,32 @@ async function fixture(t,opts={}){
  const login=async()=> (await req('login','',{username:'listener',password:pw})).headers.get('set-cookie').split(';')[0];
  return {req,calls,login,cookies,folder,guest,base,app};
 }
+test('preloading bounds the first file range and never starts an external stream or an inspection',async t=>{
+ const {base,login,calls,req}=await fixture(t);
+ const cookie=await login();
+ const read=(path,range)=>fetch(base+'/api/audio/'+path+'?preload=1&scope=owner&profile=owner',
+   {headers:{cookie,...range&&{range}}});
+ const first=await read('morning','bytes=0-'),head=Buffer.from(await first.arrayBuffer());
+ const media=await readFile('starter/audio/morning.mp3');
+ assert.equal(first.status,206);assert(head.length>=65536&&head.length<=262144&&head.length<media.length);
+ assert.equal(first.headers.get('content-range'),`bytes 0-${head.length-1}/${media.length}`);
+ assert.deepEqual(head,media.subarray(0,head.length));
+ let delivered=false;
+ const continuation=read('morning',`bytes=${head.length}-`).then(r=>{delivered=true;return r});
+ await delay(120);
+ assert(!delivered,'a speculative continuation must wait for the chosen recording');
+ await req('active/morning?scope=owner&profile=owner&preload=2',cookie);
+ assert(!delivered,'another decoder cannot release this one');
+ await req('active/morning?scope=owner&profile=owner&preload=1',cookie);
+ const tail=await continuation;
+ assert.deepEqual(Buffer.from(await tail.arrayBuffer()),media.subarray(head.length));
+ assert.equal((await read('morning','bytes=0-1')).headers.get('content-length'),'2');
+ assert.equal((await read('morning')).status,416);
+ assert.equal((await read('s-private','bytes=0-')).status,404);
+ const quality=await req('quality/s-private?scope=owner&profile=owner&cached=1',cookie);
+ assert.deepEqual(await quality.json(),{source:'qq',state:'uncached',tiers:[]});
+ assert.equal(calls.length,0);
+});
 test('the private quality picker only offers verified renditions for this recording, never a preview or a downgraded tier',async t=>{
  const {req,login,calls}=await fixture(t,{inspect:async p=>{
    assert.equal(p.get('id'),'original');
@@ -151,6 +177,7 @@ test('the private quality picker only offers verified renditions for this record
  assert.deepEqual(rated,{source:'qq',tiers:['standard','high'],state:'ready'});
  assert(calls.length>0&&calls.length<=7&&calls.every(c=>c.path==='inspect'&&c.scope==='owner'));
  const count=calls.length;
+ assert.deepEqual(await (await req(url+'&cached=1',sid)).json(),rated);
  assert.deepEqual(await (await req(url,sid)).json(),rated);
  assert.equal(calls.length,count,'short-lived results can be reused within one account');
  assert.deepEqual(await (await req('quality/morning',sid)).json(),{source:'studio',tiers:[],state:'original'});

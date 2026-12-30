@@ -92,6 +92,7 @@ function closeSource(focus=false,immediate=false){
   }
 }
 function resetSources(){
+  cancelPreload();
   forgetInspection();
   cancelHandover();
   closeSource(false,true);recordingGroups.clear();lyricChoices.clear();
@@ -274,6 +275,7 @@ function switchRecording(state,id){
 let handover;
 function cancelHandover(){handover?.cancel()}
 function prepareRecording(from,id){
+  cancelPreload();
   const startTime=performance.now();
   const candidate=new Audio(),track=get(id),params=retryQuery(playbackQuery(track,null,true),'manual');
   const key=playKey,src='/api/audio/'+id+params;
@@ -347,7 +349,7 @@ function adoptRendition(next){
   for(const key of audioHooks){
     next[key]=last[key];last[key]=null;
   }
-  streamStarted=false;cancelStarvation();clearInterval(fadeTimer);last.pause();
+  streamStarted=false;cancelStarvation();clearWaiting();clearInterval(fadeTimer);last.pause();
   next.id='audio';gain=1;next.volume=volumeLevel;next.muted=last.muted;applySpeed(next);
   last.replaceWith(next);audio=next;
   last.removeAttribute('src');last.load();

@@ -297,6 +297,7 @@ function requestNext(id){
   if(!current){queue=[id];current=get(id);player();return toast('已加入播放队列')}
   queue=queue.filter(x=>x!==id);queue.splice(queue.indexOf(current.id)+1,0,id);
   playNext=[id,...playNext.filter(x=>x!==id)];
+  cancelPreload();
   removedSong=null;
   if(isShown(queuePanel)){
     findInQueue(false);
@@ -311,6 +312,7 @@ function removeFromQueue(id){
   showUndo();
   queuePanel.querySelector('[data-do=undoQueue]')?.focus({preventScroll:true});
   queue.splice(index,1);playNext=playNext.filter(x=>x!==id&&x!==next);
+  if(upcoming?.id===id)cancelPreload();
   if(active){
     if(!audio.paused&&wantPlayback)play(next);
     else{
@@ -325,6 +327,7 @@ function undoQueueRemoval(){
   const {id,index,after,when,requested}=removedSong;
   removedSong=null;
   if(get(id)&&!queue.includes(id)){
+    cancelPreload();
     const following=queue.indexOf(after);
     queue.splice(following>=0?following:index,0,id);
     if(requested>=0&&when===current?.id)playNext.splice(requested,0,id);
