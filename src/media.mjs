@@ -60,9 +60,9 @@ export async function serveMedia(req,res,kind,track,context){
       if(!preload)fail(409,'预加载已失效，请重新播放');
       preload.started.abort();
     }else if(!req.headers.range)fail(416,'预加载需要分段读取');
-    // Only an opening read can create a wait. An evicted playing decoder
-    // must still be able to seek through the normal authorized file path.
-    else if(!preload&&/^bytes=0+-/.test(req.headers.range)){
+    else if(!preload){
+      // An evicted continuation must fall back to a normal read, never block or prefetch the tail.
+      if(!/^bytes=0+-\d*$/.test(req.headers.range))fail(416,'预加载已失效');
       if(reads.size>=16){
         const available=[...reads].find(([,entry])=>!entry.waiting);
         if(!available)fail(429,'预加载繁忙');

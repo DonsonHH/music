@@ -157,7 +157,9 @@ test('preloading bounds the first file range and never starts an external stream
    assert.equal(r.status,206);await r.arrayBuffer();
  }
  assert.equal((await req('active/morning?scope=owner&profile=owner&preload=1',cookie)).status,409);
- const seek=await fetch(base+'/api/audio/morning?preload=1',{headers:{cookie,range:'bytes=343000-343003'},signal:AbortSignal.timeout(1500)});
+ const expired=await fetch(base+'/api/audio/morning?preload=1',{headers:{cookie,range:'bytes=343000-'},signal:AbortSignal.timeout(1500)});
+ assert.equal(expired.status,416,'a displaced speculative request must not read the whole tail');
+ const seek=await fetch(base+'/api/audio/morning',{headers:{cookie,range:'bytes=343000-343003'},signal:AbortSignal.timeout(1500)});
  assert.equal(seek.status,206);assert.deepEqual(Buffer.from(await seek.arrayBuffer()),media.subarray(343000,343004));
  const quality=await req('quality/s-private?scope=owner&profile=owner&cached=1',cookie);
  assert.deepEqual(await quality.json(),{source:'qq',state:'uncached',tiers:[]});

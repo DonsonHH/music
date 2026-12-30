@@ -188,7 +188,7 @@ const discovery=(()=>{
     try{
       let page=refresh?1:e.page+1;
       const params=new URLSearchParams({...e.params,...flags(),page});
-      if(e.params.op==='mine'&&(shelfLayout().order.length||layout.pins.length||e===home?.mine&&layout.hidden.length))params.set('shelf','1800');
+      if(e.params.op==='mine'&&Object.values(shelfLayout()).some(list=>list.length))params.set('shelf','1800');
       if(retry)params.set('retry','1');
       const read=()=>request('explore?'+params,undefined,false,controller.signal);
       let data,first;

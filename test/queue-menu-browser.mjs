@@ -153,6 +153,16 @@ try{
   await page.setViewportSize({width:2278,height:1237});
   await one(pinned).waitFor({state:'detached'});
   assert.equal(await page.locator('#browseHome .card[title="同名歌单"]').count(),2);
+  await page.evaluate(()=>localStorage.setItem('dm.owner.preferences.shelf',JSON.stringify({
+    hidden:Array.from({length:60},(_,i)=>i.toString(16).padStart(32,'0'))
+  })));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await one('#browseHome .card[title="远方的山谷"]').waitFor();
+  await one('#browseHome [data-do="browse:open:mine"]').click();
+  await one('.browseGrid .card').waitFor();
+  await one('#nav [data-view=home]').click();
+  await one('#browseHome .card[title="远方的山谷"]').waitFor({timeout:4000});
+  assert.equal(await page.locator('#browseHome .card').count(),3,'a visit to all playlists must not truncate hidden-only preferences');
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
   const profile=one('#account .profile');
   await profile.click();await settle(menu);
