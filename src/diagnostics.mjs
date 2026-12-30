@@ -50,6 +50,7 @@ export function diagnostics(write,folder){
     for(const key of ['headersMs','firstMs','firstByteMs'])if(Number.isFinite(data[key]))row[key]=duration(data[key]);
     if(data.retried===true)row.retried=true;
     if(data.noRetry===true)row.noRetry=true;
+    if(Number.isFinite(data.retryAfter))row.retryAfter=Math.max(0,Math.min(3600000,Math.round(data.retryAfter)));
     if(data.continuation===true)row.continuation=true;
     if([1,2,3,4].includes(data.mediaCode))row.mediaCode=data.mediaCode;
     return row;

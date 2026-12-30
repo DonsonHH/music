@@ -452,11 +452,12 @@ export class MusicDL {
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
-  markFailure(t,ref,{continuation,interrupted,reason,noRetry}){
+  markFailure(t,ref,{continuation,interrupted,reason,noRetry,retryAfter}){
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
     const now=Date.now();
     const restart=(continuation||interrupted)&&!noRetry;
-    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted,reason,noRetry});
+    const hold=retryAfter??(noRetry&&(continuation||reason==='limited'||reason==='denied')?30000:2000);
+    this.failures.set(t.id,{until:now+hold,restartUntil:restart?now+30000:0,reportUntil:ref?now+Math.max(30000,hold):0,ref,interrupted,reason,noRetry});
   }
   async lyrics(t,signal){
     const active=this.active(t);
@@ -576,6 +577,11 @@ export class MusicDL {
     }
     const offset=!!range&&!/^bytes=0+-/.test(range);
     const prior=this.observed.get(t.id),failure=this.failures.get(t.id);
+    const switchSource=retry===true&&this.options.fallback!==false;
+    if(failure?.noRetry&&failure.until>Date.now()&&retry!=='manual'&&(offset||!switchSource)){
+      if(trace)Object.assign(trace.info,{kind:'cooldown',reason:failure.reason,noRetry:true,continuation:offset});
+      throw Error('unavailable');
+    }
     // A dropped stream is different from an unsuccessful resolution. Allow
     // one immediate continuation, still subject to all original range checks.
     const resume=!retry&&offset&&failure?.interrupted&&failure.restartUntil>Date.now()&&
@@ -589,12 +595,12 @@ export class MusicDL {
     const ctl=new AbortController();
     const timeout=setTimeout(()=>ctl.abort(),22000);
     const limited=AbortSignal.any([signal,ctl.signal]);
-    const switchSource=retry===true&&this.options.fallback!==false;
     const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
     const info=trace?.info||{};
     info.continuation=continuation;
     if(switchSource&&failure?.noRetry&&failure.reportUntil>Date.now()){
       info.reason=failure.reason;info.noRetry=true;
+      if(failure.until>Date.now())info.retryAfter=failure.until-Date.now();
     }
     const job=this.resolveStream(t,range,limited,switchSource,continuation,info);
     const done=job.then(()=>{},()=>{});
@@ -689,7 +695,12 @@ export class MusicDL {
         if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
         if(primaryTrace&&!response.ok){
           primaryTrace.upstream=response.status;primaryTrace.phase='headers';
-          if([401,403,404,410,429].includes(response.status)||response.headers.has('retry-after'))primaryTrace.noRetry=true;
+          const after=response.headers.get('retry-after');
+          if([401,403,404,410,429].includes(response.status)||after!==null)primaryTrace.noRetry=true;
+          if(after!==null){
+            const ms=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
+            primaryTrace.retryAfter=Math.min(3600000,Math.max(2000,Number.isFinite(ms)?ms:30000));
+          }
           primaryTrace.reason=response.status===429?'limited':[401,403].includes(response.status)?'denied':
             response.status===404?'missing':response.status===416?'range':'upstream';
           // The pinned resolver maps every failed URL lookup to this one

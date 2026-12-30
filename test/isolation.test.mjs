@@ -820,8 +820,10 @@ test('a retry suggestion from a QQ membership or quality lookup is not an expire
    assert(state.bound&&state.warning&&!state.expired,'an inconclusive account probe must not revoke access');
    assert.equal(state.playback,'available');
  }
- opts.warning='该账号授权已过期，请重新登录';
- assert((await probe()).expired);
+ for(const warning of ['该账号授权已过期，请重新登录','登录状态已失效，请重新登录','账号登录状态过期，请重新扫码','Cookie has expired']){
+   cookies.qq='fixture-'+warning;opts.warning=warning;
+   assert((await probe()).expired,warning);
+ }
 });
 for(const action of ['bindings','download'])test('a late '+action+' read cannot replace the current revision or clear a confirmed QQ expiry',async t=>{
  const opts={warning:'QQ 音乐授权过期',inspect:async()=>({valid:false,reason:'resolution_failed'})};

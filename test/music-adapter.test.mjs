@@ -401,6 +401,26 @@ test('preview-only downloads do not ask for a binding, and mixed batches keep au
   assert.equal(job.skipped,4);
 });
 
+test('a QQ Range rejection honors Retry-After on automatic reads, including nonzero switch requests',async t=>{
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ for(const useDate of [false,true]){
+   const header=useDate?new Date(now+60000).toUTCString():'60';
+   let requests=0;
+   const d=await resolver(t,(_,res,path,req)=>{
+     requests++;if(requests===2)return res.writeHead(429,{'retry-after':header}).end();
+     res.writeHead(206,{'content-type':'audio/mpeg','content-range':`bytes ${req.headers.range.slice(6)}/80`}).end('test');
+   },{retryTransient:true});
+   const item={...track,id:'s-take@one',originalId:'s-take'};
+   await (await d.stream(item,'bytes=0-3',signal)).text();
+   await assert.rejects(d.stream(item,'bytes=4-7',signal));
+   await assert.rejects(d.stream(item,'bytes=4-7',signal,true));
+   now+=55000;await assert.rejects(d.stream(item,'bytes=4-7',signal));
+   assert.equal(requests,2);
+   now+=6000;
+   assert.equal(await (await d.stream(item,'bytes=4-7',signal)).text(),'test');
+   assert.equal(requests,3);
+ }
+});
 test('automatic media retries resume after the brief duplicate-request cooldown',async t=>{
   let now=Date.now(),attempts=0;
   t.mock.method(Date,'now',()=>now);
