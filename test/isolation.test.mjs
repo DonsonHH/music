@@ -548,11 +548,13 @@ test('private playback history stays bounded across restarts, isolates profiles 
  assert.equal(events.play(profile,'retry',true,'example'),first);
  assert.notEqual(events.play(other,'example',true),first);
  assert.throws(()=>events.report(other,{...report,take:'retry'}),{status:400});
- for(let i=0;i<24;i++)events.report(profile,report);
+ for(let i=0;i<16;i++)events.report(profile,report);
  assert.throws(()=>events.report(profile,report),{status:429});
+ for(let i=0;i<8;i++)events.report(profile,{...report,kind:'network'});
+ assert.throws(()=>events.report(profile,{...report,kind:'network'}),{status:429});
  const {ref}=events.report(profile,{op:'search',kind:'gateway',source:'qq'});
- for(let i=0;i<1004;i++){
-   if(i%24===0)now+=61000;
+ for(let i=0;i<1023;i++){
+   if(i%16===0)now+=61000;
    const take='hidden-'+i;events.play(profile,take,true);
    events.report(profile,{...report,take});
  }

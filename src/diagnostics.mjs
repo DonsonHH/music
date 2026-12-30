@@ -142,7 +142,9 @@ export function diagnostics(write,folder){
     if(media?!id||!mediaKinds.has(data.kind):!browse.has(data?.op)||!clientKinds.has(data?.kind))fail(400,'无效的故障类型');
     const limits=media?mediaSubmissions:submissions;
     const now=Date.now(),recent=(limits.get(profile)||[]).filter(at=>now-at<60000);
-    if(recent.length>=(media?24:8))fail(429,'记录过于频繁');
+    // Rapid track changes must not crowd out the following playback error.
+    const limit=!media?8:data.kind==='playing'?16:24;
+    if(recent.length>=limit)fail(429,'记录过于频繁');
     recent.push(now);limits.set(profile,recent);
     const ref=reference();
     emit(ref,{stage:'browser',op:data.op,kind:data.kind,ms:data.ms,...(media?
