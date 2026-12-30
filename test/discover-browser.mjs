@@ -18,7 +18,7 @@ function host(){
   const rows=tracks=>tracks.map(t=>`<div class="track" data-track="${t.id}"><button class="rowPlay">${esc(t.title)}</button></div>`).join('');
   const db=new Map(),get=id=>db.get(id),library=[];
   const prefs={clean:true,short:true},prefName=()=>'mock';
-  const save=()=>{},toast=message=>$('notice').textContent=message;
+  const read=(_key,def)=>def,save=()=>{},toast=message=>$('notice').textContent=message;
   const setSurface=(el,open,finish)=>{if(!el)return;el.hidden=!open;if(!open)finish?.()};
   // This isolated catalog host has no renderer or animated page transition.
   const connectSurface=()=>{},placeListeningMenu=()=>{},effectsAllowed=()=>false;

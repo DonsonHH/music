@@ -18,7 +18,7 @@ const tracks=Array.from({length:281},(_,n)=>({
   title:n?'海风练习曲 '+n:'潮汐来信 · 去往北岸的列车经过那座久违的灯塔和山谷（特别编曲版）',
   artist:n?'北岸':'北岸、云中漫步、青苔石阶、潮汐小队、南方海湾、远方来信、又一场夏雨、拾光工作室'
 }));
-await writeFile(join(folder,'library.json'),JSON.stringify({tracks:Object.fromEntries(tracks.map(t=>[t.id,t])),likes:['s-0'],lists:[]}));
+await writeFile(join(folder,'library.json'),JSON.stringify({tracks:Object.fromEntries(tracks.map(t=>[t.id,t])),likes:['s-0'],lists:[{id:'p-only',name:'本地清单',ids:[]}]}));
 const app=buildServer({folder,password,username:'demo',ownerSocket:'',
   upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
 app.listen(0,'127.0.0.1');await once(app,'listening');
@@ -78,7 +78,7 @@ try{
   const login=await page.request.post(origin+'/api/login',{headers:{origin,'x-donson':'1'},data:{username:'demo',password}});
   assert(login.ok());
   const session=await (await page.request.get(origin+'/api/session')).json();
-  let omitVersion=false;
+  let omitVersion=false,revision=1,detail='';
   await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({quality:'auto'})));
   await page.route('**/*',r=>{
     const u=new URL(r.request().url()),p=u.pathname;
@@ -86,6 +86,13 @@ try{
       errors.push('unexpected media, external request or write');return r.abort();
     }
     if(p==='/api/explore'){
+      const op=u.searchParams.get('op');
+      if(op==='mine'){
+        const items=Array.from({length:63},(_,i)=>({id:revision+'-handle-'+i,preferenceId:i.toString(16).padStart(32,'0'),
+          title:i===62?'远方的山谷':i<2?'同名歌单':'海边清单 '+i,source:i?'qq':'netease',type:'playlist'}));
+        return r.fulfill({json:{connected:true,items:items.slice(0,Number(u.searchParams.get('shelf'))||60),playlistCount:items.length,tracks:[]}});
+      }
+      if(op==='detail')detail=u.searchParams.get('id');
       const rows=tracks.slice(0,13).map(t=>{
         const original={...t,cover:'/art/radio.webp',saved:true};
         return {...original,variants:[original,{...original,id:t.id+'-b',source:'kugou',saved:false}]};
@@ -102,6 +109,43 @@ try{
   await page.goto(origin,{waitUntil:'domcontentloaded',timeout:60000});await one('#browseHome').waitFor();
   await one('#now strong.movingTitle').waitFor({timeout:3000});
   assert(await one('#now .open').evaluate(b=>b.offsetWidth<=300&&b.querySelector('strong span').offsetWidth>b.querySelector('strong').clientWidth));
+  const manage=one('[data-do="browse:manage"]'),shelf='#modal .shelfRow';
+  await manage.click({timeout:4000});
+  await one(shelf).waitFor();
+  const row=i=>page.locator(shelf).nth(i);
+  await row(2).locator('[data-shelf=up]').press('Enter');
+  await row(1).locator('[data-shelf=up]').press('Enter');
+  assert.match(await row(0).textContent(),/海边清单 2/);
+  assert(await row(0).evaluate(r=>r.contains(document.activeElement)));
+  await row(1).locator('[data-shelf=hide]').click();
+  await row(2).locator('[data-shelf=pin]').click();
+  await shot('shelf');
+  await one('[data-shelf=more]').click();
+  await row(62).locator('[data-shelf=pin]').click();
+  await close('dialog');await manage.waitFor();
+  const pinned='#playlistNav [data-do^="browse:pinned:"]';
+  await one(pinned).waitFor();
+  assert.equal(await page.locator(pinned).count(),2);
+  assert.equal(await one('#playlistNav [data-view="p-only"]').textContent(),'本地清单');
+  assert.equal(await one('#browseHome .card').getAttribute('title'),'海边清单 2');
+  assert.equal(await page.locator('#browseHome .card[title="同名歌单"]').count(),1);
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/handle-|远方的山谷|同名歌单/);
+  revision++;await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator(pinned).last().click();
+  await page.waitForSelector('.browseTitle h1');await page.waitForFunction(()=>!document.querySelector('.browseWait'));
+  assert.equal(detail,'2-handle-62');assert.equal(await one(pinned+'.selected').textContent(),'远方的山谷');
+  await one('#nav [data-view=home]').click();
+  for(const width of [390,320]){
+    await page.setViewportSize({width,height:720});await manage.click();await one(shelf).waitFor();await settle('#modal');
+    assert(await one(shelf).evaluate(r=>r.scrollWidth<=r.clientWidth+1&&r.closest('dialog').scrollWidth<=r.closest('dialog').clientWidth+1));
+    assert(await one('.shelfFoot .link').evaluate(b=>b.offsetHeight<=44));
+    await shot('shelf-'+width);
+    if(width===320)await one('[data-shelf=reset]').click();
+    await close('dialog');
+  }
+  await page.setViewportSize({width:2278,height:1237});
+  await one(pinned).waitFor({state:'detached'});
+  assert.equal(await page.locator('#browseHome .card[title="同名歌单"]').count(),2);
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
   const profile=one('#account .profile');
   await profile.click();await settle(menu);

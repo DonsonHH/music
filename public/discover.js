@@ -14,6 +14,7 @@ const discovery=(()=>{
   const knownCovers=new Map(),unavailableCovers=new Map();
   const artKey=item=>item.source+'|'+item.type+'|'+item.id;
   let next=0,active,home,signature='',cards=[],filterOpen=false,pickedType='';
+  let shelf=[],layout,shelfRequest;
   function entry(params,item,section){
     return {params,item,section:section||params.op,selecting:false,downloadOnly:false,selected:new Set(),choices:new Map(),page:0,limit:100};
   }
@@ -26,6 +27,9 @@ const discovery=(()=>{
     hidePicker();closeConfirmation();closeFilter();clear(active);
     for(const e of Object.values(home||{}))clear(e);
     active=null;home=null;routes.clear();knownCovers.clear();unavailableCovers.clear();cards=[];filterOpen=false;
+    shelfRequest?.abort();shelf=[];layout=null;
+    if($('playlistShelf'))hideDialog(true);
+    if($('playlistNav')?.querySelector('[data-do^="browse:pinned:"]')){playlistRail();updateRail()}
   }
   function open(params,item,section,cached){
     const key='browse:'+ ++next;
@@ -45,7 +49,8 @@ const discovery=(()=>{
   }
   function nav(){
     if(!owner)return '';
-    const currentSection=routes.get(view)?.section;
+    const route=routes.get(view);
+    const currentSection=layout?.pins.includes(route?.item?.preferenceId)?'':route?.section;
     return Object.entries(navIcons).map(([key,ico])=>`<button class="navrow ${currentSection===key?'selected':''}" data-do="browse:open:${key}">${icon(ico,21)}<span>${sections[key]}</span></button>`).join('');
   }
   function hidePicker(){
@@ -183,6 +188,7 @@ const discovery=(()=>{
     try{
       let page=refresh?1:e.page+1;
       const params=new URLSearchParams({...e.params,...flags(),page});
+      if(e.params.op==='mine'&&(shelfLayout().order.length||e===home?.mine&&(layout.pins.length||layout.hidden.length)))params.set('shelf','1800');
       if(retry)params.set('retry','1');
       const read=()=>request('explore?'+params,undefined,false,controller.signal);
       let data,first;
@@ -212,6 +218,7 @@ const discovery=(()=>{
       }
       processing=true;
       remember(data);e.result=merge(refresh?null:e.result,data,remotePage);e.page=page;
+      if(e===home?.mine)syncShelf(e.result);
       if(refresh)reconcileChoices(e);
       if(e.item&&e.params.op!=='category'){
         const covers=e.result.tracks.filter(t=>t.cover&&t.cover!=='/art/radio.webp').slice(0,3);
@@ -316,7 +323,104 @@ const discovery=(()=>{
     return /^\d{8,}$/.test(label)?'':label;
   }
   const link=(act,label)=>`<button class="link" data-do="browse:${act}">${label}${icon('right',15)}</button>`;
-  const heading=(title,act,label='查看全部')=>`<div class="heading"><h2>${esc(title)}</h2>${link(act,label)}</div>`;
+  const heading=(title,act,label='查看全部')=>`<div class="heading"><h2>${esc(title)}</h2>${act==='open:mine'&&shelf.length?btn('browse:manage','管理我的歌单','settings',17):''}${link(act,label)}</div>`;
+  // The display key cannot open a playlist. Use only handles from the current profile.
+  const shelfKey=()=>prefName()+'.shelf';
+  function shelfLayout(){
+    if(layout)return layout;
+    const stored=read(shelfKey(),{});
+    const keys=list=>Array.isArray(list)?list.filter(k=>typeof k==='string'&&/^(?:[a-f0-9]{32}|saved)$/.test(k)).slice(0,1801):[];
+    return layout={order:keys(stored.order),hidden:keys(stored.hidden),pins:keys(stored.pins)};
+  }
+  function ordered(items){
+    const order=shelfLayout().order;
+    if(!order.length)return items;
+    const rank=new Map(order.map((id,i)=>[id,i]));
+    return [...items].sort((a,b)=>(rank.get(a.preferenceId)??Infinity)-(rank.get(b.preferenceId)??Infinity));
+  }
+  function syncShelf(data){
+    const old=pinned();
+    shelf=(data.items||[]).filter(x=>/^[a-f0-9]{32}$/.test(x.preferenceId));
+    if(data.tracks?.length)shelf.unshift({type:'saved-tracks',preferenceId:'saved',title:'平台收藏',count:data.tracks.length,source:'all',cover:data.tracks[0].cover});
+    if(old!==pinned()&&$('playlistNav')){playlistRail();updateRail()}
+  }
+  function pinned(){
+    if(!layout?.pins.length)return '';
+    const selected=routes.get(view)?.item?.preferenceId;
+    return ordered(shelf.filter(x=>layout.pins.includes(x.preferenceId))).map(item=>
+      `<button class="navrow mix ${item.preferenceId===selected?'selected':''}" data-do="browse:pinned:${item.preferenceId}">${providerMark(item.source)||icon('queue')}<span>${esc(collectionTitle(item))}</span></button>`).join('');
+  }
+  async function manageShelf(){
+    if(!shelf.length||!home?.mine.result||view!=='home')return;
+    const mine=home.mine,ctl=shelfRequest=new AbortController();
+    popup('管理我的歌单',`<div id="playlistShelf">${wait('正在加载歌单')}</div>`);
+    const panel=$('playlistShelf');
+    modal.addEventListener('close',()=>{
+      ctl.abort();
+      if(shelfRequest!==ctl)return;
+      shelfRequest=null;
+      if(!owner||leaving||mine!==home?.mine||view!=='home')return;
+      render();playlistRail();updateRail();
+      $('content').querySelector('[data-do="browse:manage"]')?.focus({preventScroll:true});
+    },{once:true});
+    if(mine.result.playlistCount>mine.result.items.length){
+      try{
+        const data=await request('explore?'+new URLSearchParams({...mine.params,...flags(),shelf:1800}),undefined,false,ctl.signal);
+        if(ctl.signal.aborted||mine!==home?.mine||!panel.isConnected)return;
+        mine.result=data;remember(data);syncShelf(data);
+      }catch{
+        if(!ctl.signal.aborted)panel.innerHTML='<p role="alert">歌单暂时无法加载，请重新打开。</p>';
+        return;
+      }
+    }
+    let limit=60,items=ordered(shelf);
+    function paint(focus,action){
+      const top=panel.firstElementChild?.scrollTop||0;
+      const button=(key,label,glyph,on,disabled=false)=>`<button class="ic" data-shelf="${key}" title="${label}" aria-label="${label}"${on==null?'':` aria-pressed="${on}"`}${disabled?' disabled':''}>${icon(glyph,17)}</button>`;
+      panel.innerHTML=`<div class="shelfList">${items.slice(0,limit).map(({title,source,preferenceId:id},i)=>{
+        const hidden=layout.hidden.includes(id),pin=layout.pins.includes(id);
+        return `<div class="shelfRow" role="group" aria-label="${esc(title)}" data-id="${id}">${providerMark(source)||icon('queue')}
+          <span title="${esc(title)}">${esc(title)}</span>
+          ${button('hide',hidden?'在首页显示':'从首页隐藏',hidden?'hidden':'eye',hidden)}
+          ${button('pin',pin?'取消侧栏固定':'固定到侧栏','pin',pin)}
+          ${button('up','上移','up',null,i===0)}${button('down','下移','down',null,i===items.length-1)}</div>`;
+      }).join('')}${limit<items.length?'<button class="link" data-shelf="more">显示更多</button>':''}</div>
+        <div class="shelfFoot"><button class="link" data-shelf="reset">${icon('restore',16)}恢复默认</button><button class="pill primary" data-do="close">完成</button></div>`;
+      if(focus){
+        panel.firstElementChild.scrollTop=focus==='reset'?0:top;
+        const row=panel.querySelector(`[data-id="${focus}"]`);
+        (row?.querySelector(`[data-shelf="${action}"]:enabled`)||row?.querySelector('button')||panel.querySelector('[data-shelf=reset]')).focus({preventScroll:true});
+        panel.querySelector(':focus')?.scrollIntoView({block:'nearest'});
+      }
+    }
+    paint();
+    panel.onclick=event=>{
+      const control=event.target.closest('button[data-shelf]');
+      if(!control||ctl.signal.aborted||mine!==home?.mine)return;
+      const key=control.dataset.shelf,id=control.closest('.shelfRow')?.dataset.id;
+      const i=items.findIndex(x=>x.preferenceId===id);
+      if(key==='more'){const next=items[limit];limit+=60;return paint(next.preferenceId,'hide')}
+      const next={...layout};
+      if(key==='reset')Object.assign(next,{order:[],hidden:[],pins:[]});
+      else if(i<0)return;
+      else if(key==='up'||key==='down'){
+        const j=i+(key==='up'?-1:1);
+        if(!items[j])return;
+        const list=items.map(x=>x.preferenceId);
+        [list[i],list[j]]=[list[j],list[i]];
+        next.order=[...new Set([...list,...layout.order])].slice(0,1801);
+        limit=Math.max(limit,j+1);
+      }else{
+        const field=key==='pin'?'pins':'hidden',list=layout[field];
+        next[field]=list.includes(id)?list.filter(x=>x!==id):[...list,id];
+      }
+      if(!save(shelfKey(),next)){
+        if(!panel.querySelector('[role=alert]'))panel.insertAdjacentHTML('beforeend','<p role="alert">浏览器无法保存歌单设置</p>');
+        return;
+      }
+      layout=next;items=ordered(shelf);paint(id||'reset',key);
+    };
+  }
   function wait(text){
     if(text)return `<div class="browseWait" role="status"><span class="spin"></span>${text}</div>`;
     return '<div class="browseWait loadingCards" role="status" aria-label="正在加载">'+
@@ -375,14 +479,12 @@ const discovery=(()=>{
       recommend:entry({op:'recommend',source:preferred('recommend')})
     };
     for(const e of Object.values(home))ready(e);
-    const mine=[...(home.mine.result?.items||[])],recs=home.recommend.result?.items||[];
-    const saved=home.mine.result?.tracks;
-    if(saved?.length)mine.unshift({type:'saved-tracks',title:'平台收藏',count:saved.length,source:home.mine.params.source,cover:saved[0].cover});
+    const mine=ordered(shelf.length?shelf:home.mine.result?.items||[]).filter(item=>!layout.hidden.includes(item.preferenceId)),recs=home.recommend.result?.items||[];
     const hero=feature();
     const charts=home.charts.result?.items||[];
     visible=(home.chart?.result?.tracks||[]).map(t=>get(t.id)).filter(Boolean);
     const mineNotice=issues(home.mine,'mine');
-    const own=mine.length?grid(mine.slice(0,6),true)+mineNotice:mineNotice||emptyMine(home.mine);
+    const own=mine.length?grid(mine.slice(0,6),true)+mineNotice:mineNotice||(shelf.length?'<div class="browseConnect">首页歌单已隐藏</div>':emptyMine(home.mine));
     const recommendations=recs.length?grid(recs.slice(0,6)):'';
     const tops=charts.length?grid(charts.slice(0,6),true):'';
     return hero+
@@ -567,7 +669,7 @@ const discovery=(()=>{
     return more&&!e.pending&&!e.error?'<div class="browseMore">'+pill('browse:more','加载更多','down')+'</div>':'';
   }
   function page(e){
-    const r=ready(e),items=r?.items||[];
+    const r=ready(e),items=e.params.op==='mine'?ordered(r?.items||[]):r?.items||[];
     visible=listed(e);
     let result='';
     if(items.length)result=e.params.op==='categories'?categoryList(items.slice(0,e.limit),e.params.source==='all'):grid(items.slice(0,e.limit));
@@ -789,6 +891,12 @@ const discovery=(()=>{
     if(!owner||leaving)return;
     const [,act,arg]=code.split(':'),e=active;
     if(act==='open')return browse(arg);
+    if(act==='manage')return manageShelf();
+    if(act==='pinned'){
+      const item=shelf.find(x=>x.preferenceId===arg);
+      if(item&&layout.pins.includes(arg))return item.type==='saved-tracks'?browse('mine'):open(detail(item),item,'mine');
+      return;
+    }
     if(act==='alternate'&&home){
       const choices=platforms.recommend;
       return browse('recommend',choices[(choices.indexOf(home.recommend.params.source)+1)%choices.length]);
@@ -970,7 +1078,7 @@ const discovery=(()=>{
     if(!active?.selecting||active?.batch)return false;
     selectionMode(active,false);return true;
   }
-  return {nav,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain,changeFilter,endPlay};
+  return {nav,pinned,search,action,render,stop,selectRecording,extendRecording,escapeSelection,lostCover,recentlyMissing,findAgain,changeFilter,endPlay};
 })();
 function discoveryNav(){return discovery.nav()}
 function discoveryRender(){return discovery.render()}

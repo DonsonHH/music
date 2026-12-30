@@ -204,15 +204,21 @@ async function refresh(initial){
   else current=get(current.id)||current;
   shell();render();player();
 }
+function playlistRail(){
+  const pins=owner?discovery.pinned():'';
+  const held=$('playlistNav').contains(document.activeElement)?document.activeElement.dataset:null;
+  $('playlistNav').innerHTML=`<div class="sectionLabel">歌单${btn('create','新建歌单','plus',17)}</div>`+
+    [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('')+
+    (owner&&!lists.length&&!pins?'<button class="firstList" data-do="create">创建第一张歌单</button>':pins);
+  if(held)$('playlistNav').querySelector(held.view?`[data-view="${CSS.escape(held.view)}"]`:`[data-do="${CSS.escape(held.do)}"]`)?.focus({preventScroll:true});
+}
 function shell(){
   $('nav').innerHTML=nav.map(([id,label,ico])=>`<button data-view="${id}" class="navrow ${id===view?'selected':''}">${icon(ico,21)}<span>${label}</span></button>`).join('');
   $('nav').innerHTML+=discoveryNav();
   $('query').maxLength=owner?2000:100;
   updatePlaceholder();
   $('query').setAttribute('aria-label',owner?'搜歌曲、歌单、专辑或粘贴链接':'搜索歌曲、歌手或专辑');
-  $('playlistNav').innerHTML=`<div class="sectionLabel">歌单${btn('create','新建歌单','plus',17)}</div>`+
-    [...(owner?[]:mixes).map((m,i)=>({...m,id:'mix'+i})),...lists].map(m=>`<button class="navrow mix ${m.id===view?'selected':''}" data-view="${esc(m.id)}">${m.thumb?picture({cover:'/art/'+m.thumb+'.webp'}):get(m.ids[0])?picture(get(m.ids[0])):icon('music')}<span>${esc(m.name)}</span></button>`).join('')+
-    (owner&&!lists.length?'<button class="firstList" data-do="create">创建第一张歌单</button>':'');
+  playlistRail();
   $('sideFoot').innerHTML=`<button class="navrow ${view==='settings'?'selected':''}" data-do="preferences">${icon('settings')}<span>设置</span></button>`+(owner?`<button class="navrow" data-do="upload">${icon('upload')}<span>本地补录</span></button>`:'')+railTools();
   updateRail();
   syncSearch();

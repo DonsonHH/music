@@ -14,7 +14,7 @@ const item=(source,id,type='playlist',title='Lake &amp; Shore')=>
   '" data-track-count="17" data-content-type="'+type+'" data-link="https://example.org/hidden" '+
   'data-cover="https://y.gtimg.cn/cover.jpg?token=hidden" onclick="importCollectionFromButton(this)"></button>';
 
-function fixture(reply,{getBindings,lookup}={}){
+function fixture(reply,{getBindings,lookup,profileId}={}){
   const calls=[],stored=[];
   const client={
     async request(path,params,abort){
@@ -24,7 +24,7 @@ function fixture(reply,{getBindings,lookup}={}){
     },
     async cover(t){return new Response(t.image)}
   };
-  const catalog=createCatalog({getClient:()=>client,getBindings,lookup,remember:t=>stored.push(t),
+  const catalog=createCatalog({getClient:()=>client,getBindings,lookup,profileId,remember:t=>stored.push(t),
     info:({id,title,source,artist,duration,image})=>({id,title,source,artist,duration,cover:image?'/api/cover/'+id:'/art/radio.webp'})});
   return {calls,stored,catalog,explore:(params,abort=signal)=>catalog.explore(new URLSearchParams(params),abort)};
 }
@@ -83,6 +83,25 @@ test('a source search ranks the exact title first, filters previews, preserves o
   assert.equal(stored[0].image,'https://i0.hdslb.com/pub.jpg');assert(!JSON.stringify(result).includes('hidden'));
   const all=await explore({op:'search',source:'migu',q:'Falling',clean:'0',short:'0'});
   assert.equal(all.tracks.length,5);assert.equal(all.tracks.filter(t=>t.preview).length,1);
+});
+test('playlist display preferences survive refreshed handles without exposing a provider id or granting access',async()=>{
+  let title='First';
+  const make=profileId=>fixture(path=>path==='cookies'?'{"qq":"private"}':
+    Array.from({length:63},(_,i)=>item('qq','remote-private-'+i,'playlist',title)).join(''),{profileId});
+  const account=make('owner'),mine={op:'mine',source:'qq'};
+  const original=await account.explore(mine);
+  assert.equal(original.items.length,60);assert.equal(original.playlistCount,63);
+  const {id,preferenceId}=original.items[0];
+  assert.match(preferenceId,/^[a-f0-9]{32}$/);assert.notEqual(original.items[1].preferenceId,preferenceId);
+  await assert.rejects(account.explore({op:'detail',id:preferenceId}),{status:404});
+  account.catalog.reset();title='Renamed';
+  const fresh=await account.explore({...mine,shelf:'120'});
+  assert.equal(fresh.items.length,63);assert.equal(fresh.items[0].title,title);
+  assert.equal(fresh.items[0].preferenceId,preferenceId);assert.notEqual(fresh.items[0].id,id);
+  assert.notEqual((await make('member').explore(mine)).items[0].preferenceId,preferenceId);
+  assert.doesNotMatch(JSON.stringify(fresh),/remote-private-|example\.org/);
+  const last=await account.explore({...mine,shelf:61,page:2});
+  assert.deepEqual(last.items,fresh.items.slice(61));assert.equal(last.more,false);
 });
 test('a stale personal playlist is revalidated by provider identity exactly once, never by title or after rebind',async t=>{
   let now=Date.now(),present=true;

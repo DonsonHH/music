@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {allowedTrack,attributes,decode,decodeCards,providerCover,smallText,sourceNames,validResourceId} from './upstream.mjs';
 
 import {musicSupport as support,previewSource} from './music-rules.mjs';
@@ -262,8 +262,8 @@ async function load(client,request,signal,readBindings,previous){
     expires:previous?.expires??Date.now()+(op==='mine'?30000:90000),diagnostics};
 }
 
-export function createCatalog({getClient,remember,info,lookup,getBindings=async()=>new Map()}){
-  // Every map belongs to a single profile. Only transient handles leave here.
+export function createCatalog({getClient,remember,info,lookup,profileId,getBindings=async()=>new Map()}){
+  // Only transient profile handles can open a collection or its cover.
   const items=new Map(),cache=new Map(),personalReads=new Map();
   let generation=0,weight=0;
   function reset(){
@@ -304,7 +304,8 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
     item.expires=Date.now()+1800000;
     item.personal=personal;
     items.set(id,item);
-    return {id,type,title,source,artist,description,count:count>0?count:undefined,cover:image?'/api/explore-cover/'+id:''};
+    const preferenceId=personal?createHash('sha256').update(JSON.stringify([profileId,source,type,item.remoteId])).digest('hex').slice(0,32):undefined;
+    return {id,type,title,source,artist,description,preferenceId,count:count>0?count:undefined,cover:image?'/api/explore-cover/'+id:''};
   }
   function save(key,found){
     const size=found.tracks.length+found.items.length;
@@ -424,8 +425,11 @@ export function createCatalog({getClient,remember,info,lookup,getBindings=async(
       const cover=variants.find(t=>t.cover&&t.cover!=='/art/radio.webp')?.cover||variants[0].cover;
       return {...variants[0],cover,variants};
     }):slice(tracks).map(publish);
-    return {title:found.title,sources,tracks:mapped,items:slice(entries).map(item=>browserItem(item,op==='mine')),warnings,filtered,
-      more:remotePage?page<found.pages:page*limit<Math.max(groups?.length??tracks.length,entries.length),...(op==='mine'?{connected:true}:{})};
+    const shelf=op==='mine'?Math.min(1800,Math.max(limit,Math.trunc(Number(params.get('shelf')))||0)):limit;
+    const cards=remotePage?entries:entries.slice((page-1)*shelf,page*shelf);
+    return {title:found.title,sources,tracks:mapped,items:cards.map(item=>browserItem(item,op==='mine')),warnings,filtered,
+      more:remotePage?page<found.pages:page*limit<(groups?.length??tracks.length)||page*shelf<entries.length,
+      ...(op==='mine'?{connected:true,playlistCount:entries.length}:{})};
   }
   async function cover(id,signal){
     const item=items.get(id),epoch=generation;
