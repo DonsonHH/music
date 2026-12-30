@@ -104,6 +104,7 @@ async function fixture(t,opts={}){
   if(path==='lyric')return res.end('[00:00]'+scope+'-'+params.get('source'));
   if(path==='cover_proxy')return res.writeHead(200,{'content-type':'image/jpeg'}).end(scope);
   if(path==='download'){
+   if(opts.rejectRange&&req.headers.range==='bytes=5-')return res.writeHead(opts.rejectRange,{'retry-after':'60'}).end();
    if(opts.qqDown&&params.get('source')==='qq')return res.writeHead(404).end();
    if(opts.resume&&req.headers.range==='bytes=10-'){
     const total=opts.mismatched?4000:3000;
@@ -493,6 +494,23 @@ test('mid-stream origin loss, user cancellation and an unbound playlist are diff
  await stopped.body.cancel();await delay(170);
  assert(!(await events()).some(e=>e.ref===stopped.headers.get('x-music-ref')));
 });
+test('a rejected continuation must not reopen the provider or blame QQ for a substitute error',async t=>{
+ const opts={};const {app,base,req,login,calls}=await fixture(t,opts),sid=await login();
+ for(const [code,reason,fallback] of [[401,'denied',0],[403,'denied',0],[404,'missing',0],[429,'limited',0],[503,'upstream',0],[403,'denied',1]]){
+   opts.qqDown=!!fallback;opts.rejectRange=code;
+   const key='s-test?take=stop-'+code+'-'+fallback+'&fallback='+fallback;
+   await (await req('audio/'+key,sid)).text();
+   const before=calls.length;
+   const r=await fetch(base+'/api/audio/'+key,{headers:{cookie:sid,range:'bytes=5-'}});
+   assert.equal(r.status,502);assert.equal(calls.length,before+1);
+   const status=await (await req('active/'+key,sid)).json();
+   assert.equal(status.reason,reason);assert(!status.restart);assert.equal(status.noRetry,true);
+   assert.equal(status.source,fallback?'kuwo':'qq');
+   const event=(await app.manage({action:'overview',diagnostics:true})).diagnostics.find(row=>row.ref===status.ref);
+   assert.equal(event.upstream,code);assert.equal(event.noRetry,true);
+   assert.equal(event.actual,fallback?'kuwo':undefined);
+ }
+});
 test('a player can immediately resume the same QQ bytes after a broken response without mixing files',async t=>{
  const opts={midstream:55,resume:true};
  const {req,base,login,calls,app}=await fixture(t,opts),sid=await login();
@@ -795,7 +813,8 @@ test('a retry suggestion from a QQ membership or quality lookup is not an expire
  const opts={inspect:async()=>({valid:true,preview_only:false,bitrate:'320 kbps'})};
  const {login,req,cookies}=await fixture(t,opts),sid=await login();cookies.qq='not-a-real-cookie';
  const probe=async()=> (await (await req('platform',sid,{action:'status'})).json()).platforms.qq;
- for(const warning of ['未能查询 QQ 音乐会员状态，重新登录或重启服务后可重试','音质查询失败，请重新登录后重试','未能确认 QQ 音乐登录状态，请重新扫码登录']){
+ for(const warning of ['未能查询 QQ 音乐会员状态，重新登录或重启服务后可重试','音质查询失败，请重新登录后重试','未能确认 QQ 音乐登录状态，请重新扫码登录',
+   '暂时无法确认授权是否已过期，请稍后重试','Cookie 尚未过期','会员已过期','无法确认 Cookie 已失效','login token may have expired']){
    opts.warning=warning;
    const state=await probe();
    assert(state.bound&&state.warning&&!state.expired,'an inconclusive account probe must not revoke access');

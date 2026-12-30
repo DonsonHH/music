@@ -560,13 +560,19 @@ audio.onwaiting=audio.onstalled=()=>{
   if(!owner||!current?.id.startsWith('s-')||(playingDetails?.source||current.source)!=='qq'||
     starvation||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
   const key=playKey,position=audio.currentTime;
-  starvation=setTimeout(()=>{
+  const stalled=()=>key===playKey&&!leaving&&wantPlayback&&!rangeRestarted&&!audio.paused&&!audio.error&&
+    !audio.ended&&audio.readyState<3&&Math.abs(audio.currentTime-position)<=.1;
+  const timer=starvation=setTimeout(async()=>{
+    if(!stalled()){starvation=null;return}
+    // A browser may report only waiting after a refused Range request.
+    const status=await request('active/'+current.id+playParams,undefined,false,AbortSignal.timeout?.(1500)).catch(()=>null);
+    if(starvation!==timer)return;
     starvation=null;
-    if(key!==playKey||leaving||!wantPlayback||rangeRestarted||audio.paused||audio.error||
-      audio.ended||audio.readyState>=3||Math.abs(audio.currentTime-position)>.1)return;
+    if(!stalled())return;
     resumePosition=playbackPosition()||lastPosition;
     reportQQ('interrupted');
     cancelHandover();playKey++;playingDetails=null;switched=false;
+    if(status?.noRetry)return refuseReopen(status);
     restartStream();
   },7000);
 };
@@ -671,7 +677,7 @@ function playFromHere(position){
 function toggle(){
   if(!current)return;
   if(audio.error)return playFromHere(playbackPosition());
-  if(!audio.getAttribute('src'))return playFromHere();
+  if(!audio.getAttribute('src'))return playFromHere(resumePosition);
   if(audio.paused||!wantPlayback)startAudio(true);else fadePause();
 }
 function canReplaceAudio(){
@@ -775,17 +781,42 @@ async function loadDetails(){
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
-function playbackFailure(ref,reason){
+async function delegateRendition(attempt){
+  delegated=true;
+  try{
+    const {grant}=await request('delegate'+playParams,{id:current.id});
+    if(attempt===playKey)retryRendition('/api/audio/'+current.id+playParams+'&grant='+grant);
+    return true;
+  }catch{return attempt!==playKey}
+}
+async function refuseReopen(status){
+  if(streamStarted&&canReplaceAudio()){
+    // A delegated player needs a new grant for the switch itself. Its
+    // first cookie-less request would otherwise see the old refusal again.
+    failedOnce=true;
+    setRetry(status.source||current.source);
+    if(delegated&&mayDelegate()&&await delegateRendition(playKey))return;
+    delegated=false;
+    return retryRendition('/api/audio/'+current.id+playParams);
+  }
+  if(restoreRecording())return;
+  if(['missing','resolve'].includes(status.reason)&&restoreQuality())return;
+  if(!audio.error){pauseAudio();audio.removeAttribute('src');audio.load()}
+  playbackFailure(status.ref,status.reason,status.source);
+}
+function playbackFailure(ref,reason,source=current.source){
   discovery.endPlay();
   controlButtons();updateStream();
   if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
   const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
   const suffix=owner&&/^[a-f0-9]{12}$/.test(ref)?' · '+ref:'';
-  if(owner&&current.source==='qq'){
+  if(owner&&source==='qq'){
     const detail={timeout:'连接超时',limited:'正在限流',denied:'未允许本次播放',resolve:'未返回播放地址',
       network:'连接中断',missing:'暂时无法提供本曲',upstream:'服务暂不可用',invalid:'返回的音频无效'}[reason];
     toast('QQ 音乐'+(detail||'暂时无法播放')+(fixed?'，请重试或切换音源':'，请稍后重试')+suffix);
     checkQQPlayback(current.id,reason,suffix);
+  }else if(owner&&source!==current.source&&Object.hasOwn(sources,source)){
+    toast(sources[source]+'暂时无法播放，请重试或切换音源'+suffix);
   }else toast((fixed?'所选音源暂不可用，请重试或切换音源':'暂时没有找到可播放的同名版本，请换一首试试')+suffix);
 }
 audio.onerror=async()=>{
@@ -803,23 +834,17 @@ audio.onerror=async()=>{
     try{
       const status=await request('active/'+current.id+playParams);
       if(attempt!==playKey)return;
+      if(status.noRetry)return refuseReopen(status);
       if(status.restart&&!rangeRestarted)return restartStream();
       if((status.failed||status.ref)&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
         if(restoreQuality()||restoreRecording())return;
-        return playbackFailure(status.ref,status.reason);
+        return playbackFailure(status.ref,status.reason,status.source);
       }
       failedSource=status.source;
     }catch{if(attempt!==playKey)return}
   }
   // Some Windows WebKit builds delegate audio to Windows Media Foundation.
-  if(mayDelegate()&&playParams.includes('scope=owner')&&!delegated){
-    delegated=true;
-    try{
-      const {grant}=await request('delegate'+playParams,{id:current.id});
-      if(attempt!==playKey)return;
-      retryRendition('/api/audio/'+current.id+playParams+'&grant='+grant);return;
-    }catch{if(attempt!==playKey)return}
-  }
+  if(mayDelegate()&&playParams.includes('scope=owner')&&!delegated&&await delegateRendition(attempt))return;
   if(owner&&current.id.startsWith('s-')&&canReplaceAudio()){
     failedOnce=true;delegated=false;
     setRetry(failedSource||current.source);

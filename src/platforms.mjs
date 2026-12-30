@@ -172,7 +172,9 @@ export function platformAccess(ownerPool,onBindingChange=()=>{},onExpired=()=>{}
       const token=revision(name,bindings[name]),grant=revisions.get(name);
       // A failed membership query can suggest signing in again without
       // claiming that the credential has expired. Keep the two distinct.
-      const expiredWarning=name==='qq'?/expired|未登录|失效|过期|invalid (cookie|token)/i.test(warning):
+      const expiredWarning=name==='qq'?
+        !/无法确认|未能确认|是否|可能|未过期|未失效|无法判断|不确定|[?？]|\b(may|might|possibly|not|unknown)\b/i.test(warning)&&
+        /未登录|(?:授权|登录态?|凭证|cookie|token|session)\s*(?:已(?:经)?)?(?:失效|过期|expired)|\b(?:invalid|expired) (?:cookie|token|session)\b/i.test(warning):
         /expired|未登录|失效|过期|重新登录|invalid (cookie|token)/i.test(warning);
       const wasExpired=!!grant.expired;
       if(bound&&expiredWarning){

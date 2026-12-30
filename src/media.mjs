@@ -89,7 +89,7 @@ export async function serveMedia(req,res,kind,track,context){
     const opened=dl.observed.get(track.id);
     return await relay(stream,res,req.method==='HEAD',false,signal,()=>{
       // An older response may close after a newer seek has already succeeded.
-      if(dl.observed.get(track.id)===opened)dl.markFailure(track,trace?.ref,true,true);
+      if(dl.observed.get(track.id)===opened)dl.markFailure(track,trace?.ref,{interrupted:true});
       trace?.finish(stream.status,'interrupted');
     });
   }finally{pool[slot]--}

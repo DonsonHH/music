@@ -421,7 +421,7 @@ export class MusicDL {
     return {source:current.source,failed:this.failed(t),requestedQuality,selectedQuality:qualityFor(current.source,requestedQuality),
       ...(failure?.restartUntil>Date.now()?{restart:true}:{}),
       preview:!!current.preview||previewSource(current.source),...(obs?.source===current.source&&obs.expires>Date.now()?obs.data:{}),
-      ...(failure?.reportUntil>Date.now()?{ref:failure.ref,reason:failure.reason}:{})};
+      ...(failure?.reportUntil>Date.now()?{ref:failure.ref,reason:failure.reason,noRetry:failure.noRetry}:{})};
   }
   observe(t,response,reason){
     if(!response.ok)return;
@@ -452,10 +452,11 @@ export class MusicDL {
     return hit?.expires>Date.now()?hit.track:t;
   }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
-  markFailure(t,ref,restart,interrupted=false,reason){
+  markFailure(t,ref,{continuation,interrupted,reason,noRetry}){
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
     const now=Date.now();
-    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted,reason});
+    const restart=(continuation||interrupted)&&!noRetry;
+    this.failures.set(t.id,{until:now+2000,restartUntil:restart?now+30000:0,reportUntil:ref?now+30000:0,ref,interrupted,reason,noRetry});
   }
   async lyrics(t,signal){
     const active=this.active(t);
@@ -590,19 +591,23 @@ export class MusicDL {
     const limited=AbortSignal.any([signal,ctl.signal]);
     const switchSource=retry===true&&this.options.fallback!==false;
     const continuation=t.originalId?offset||(!switchSource&&this.observed.has(t.id)):offset&&this.observed.has(t.id);
-    if(trace)trace.info.continuation=continuation;
-    const job=this.resolveStream(t,range,limited,switchSource,continuation,trace?.info);
+    const info=trace?.info||{};
+    info.continuation=continuation;
+    if(switchSource&&failure?.noRetry&&failure.reportUntil>Date.now()){
+      info.reason=failure.reason;info.noRetry=true;
+    }
+    const job=this.resolveStream(t,range,limited,switchSource,continuation,info);
     const done=job.then(()=>{},()=>{});
     this.pending.set(t.id,done);
     try{
       const response=await job;
       if(resume&&response.status===206&&trace)trace.info.kind='recovered';
-      this.failures.delete(t.id);this.observe(t,response,trace?.info.reason);return response;
+      this.failures.delete(t.id);this.observe(t,response,info.reason);return response;
     }
     catch(e){
       if(!signal.aborted){
-        this.markFailure(t,trace?.ref,continuation,false,trace?.info.reason);
-        if(trace)trace.info.kind=continuation?'range':limited.aborted?'timeout':trace.info.kind||'unavailable';
+        this.markFailure(t,trace?.ref,info);
+        info.kind=continuation?'range':limited.aborted?'timeout':info.kind||'unavailable';
       }
       throw e;
     }finally{
@@ -612,6 +617,7 @@ export class MusicDL {
   }
   async resolveStream(t,range,signal,retry,continuation,trace){
     const current=this.active(t);
+    if(trace&&current.source!==t.source)trace.actual=current.source;
     const prior=this.observed.get(t.id);
     if(continuation&&(!prior||prior.expires<=Date.now()||prior.source!==current.source))throw Error('restart required');
     const canRace=this.options.retryTransient&&current.source==='qq'&&current===t&&!retry&&!continuation&&
@@ -683,6 +689,7 @@ export class MusicDL {
         if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
         if(primaryTrace&&!response.ok){
           primaryTrace.upstream=response.status;primaryTrace.phase='headers';
+          if([401,403,404,410,429].includes(response.status)||response.headers.has('retry-after'))primaryTrace.noRetry=true;
           primaryTrace.reason=response.status===429?'limited':[401,403].includes(response.status)?'denied':
             response.status===404?'missing':response.status===416?'range':'upstream';
           // The pinned resolver maps every failed URL lookup to this one

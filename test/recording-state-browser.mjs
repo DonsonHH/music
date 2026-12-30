@@ -30,7 +30,7 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0,stall;
+let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0,limitedCalls=0,stall;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end(JSON.stringify(qqFailure?{qq:qqFailure}:{}));
@@ -51,7 +51,7 @@ const provider=await serve(createServer(async(req,res)=>{
    return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
  }
  if(u.pathname.endsWith('/download')){
-   if(qqFailure==='limited'&&source==='qq')return res.writeHead(429,{'retry-after':'60'}).end();
+   if(qqFailure==='limited'&&source==='qq'){limitedCalls++;return res.writeHead(429,{'retry-after':'60'}).end()}
    if(qqFailure&&source==='qq')return res.writeHead(404).end();
    if(stall&&source==='qq'&&(!req.headers.range||req.headers.range==='bytes=0-')){
      const file=stall;stall=null;
@@ -334,7 +334,7 @@ const scenarios={
    }finally{qqFailure=false}
  },
  async qqLimited({page,search,pick,audio,click}){
-   qqFailure='limited';probeCalls=0;
+   qqFailure='limited';probeCalls=0;limitedCalls=0;
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.3);
@@ -346,6 +346,36 @@ const scenarios={
      assert.match(await page.locator('#notice').innerText(),/[a-f0-9]{12}/);
      assert.equal(probeCalls,0);assert(await audio.evaluate(a=>a.src.includes('fallback=0')));
    }finally{qqFailure=false}
+ },
+ async qqBackoffSwitch({page,search,click,audio}){
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.4);
+   qqFailure='limited';probeCalls=0;limitedCalls=0;
+   try{
+     const code=await audio.evaluate(async a=>{
+       const url=new URL(a.src);url.searchParams.delete('grant');
+       return (await fetch(url,{headers:{Range:'bytes=10-'}})).status;
+     });
+     assert.equal(code,502);
+     await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.5);
+     assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('retry')),'qq');
+     assert.equal(limitedCalls,1,'switch directly without retrying the refused provider');
+     assert.equal(probeCalls,0);
+   }finally{qqFailure=false}
+ },
+ async qqRejectedResume({page,search,pick,audio}){
+   await search('指定音源');await pick('qq');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.3);
+   const initial=await audio.evaluate(a=>a.src);
+   const hits=[];
+   page.on('request',r=>{if(/\/api\/(audio\/|delegate)/.test(r.url()))hits.push(r.method())});
+   await page.route('**/api/active/**',route=>route.fulfill({json:{source:'kuwo',failed:true,noRetry:true,
+     reason:'denied',ref:'acab01234567'}}));
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await page.locator('#notice').filter({hasText:/酷我音乐.*acab01234567/}).waitFor();
+   assert(await audio.evaluate((a,initial)=>a.paused&&(!a.getAttribute('src')||a.src===initial),initial));
+   assert.deepEqual(hits,[]);
  },
  async qqExpiry({page,search,pick}){
    qqFailure='fixture-expired';probeCalls=0;

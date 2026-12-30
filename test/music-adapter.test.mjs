@@ -254,7 +254,7 @@ test('an established range must never splice in another recording or a changed f
     await (await d.stream(track,'bytes=0-3',signal,'manual',value)).text();
     mode=value;
     await assert.rejects(d.stream(track,'bytes=30-33',signal));
-    assert.equal(d.details(track).restart,true);
+    assert.equal(!!d.details(track).restart,value!=='offline');
     assert.equal(d.active(track).source,'qq');
     assert.equal(searches,0);
   }
@@ -278,7 +278,7 @@ test('a second read at byte zero, a stale 416 and a truncated partial reply cann
       assert(!client.details(item).restart);
     }else{
       await assert.rejects(client.stream(item,kind==='offline'?'bytes=0-':'bytes=30-33',signal));
-      assert(client.details(item).restart);
+      assert.equal(!!client.details(item).restart,kind!=='offline');
     }
     assert.equal(lookups,0);
   }
