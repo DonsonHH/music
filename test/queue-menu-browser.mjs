@@ -78,9 +78,9 @@ try{
   const login=await page.request.post(origin+'/api/login',{headers:{origin,'x-donson':'1'},data:{username:'demo',password}});
   assert(login.ok());
   const session=await (await page.request.get(origin+'/api/session')).json();
-  let omitVersion=false,revision=1,detail='';
+  let omitVersion=false,revision=1,detail='',holdMine;
   await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({quality:'auto'})));
-  await page.route('**/*',r=>{
+  await page.route('**/*',async r=>{
     const u=new URL(r.request().url()),p=u.pathname;
     if(![origin,'null'].includes(u.origin)||p.startsWith('/api/audio/')||r.request().method()!=='GET'){
       errors.push('unexpected media, external request or write');return r.abort();
@@ -88,6 +88,7 @@ try{
     if(p==='/api/explore'){
       const op=u.searchParams.get('op');
       if(op==='mine'){
+        if(holdMine)await holdMine.promise;
         const items=Array.from({length:63},(_,i)=>({id:revision+'-handle-'+i,preferenceId:i.toString(16).padStart(32,'0'),
           title:i===62?'远方的山谷':i<2?'同名歌单':'海边清单 '+i,source:i?'qq':'netease',type:'playlist'}));
         return r.fulfill({json:{connected:true,items:items.slice(0,Number(u.searchParams.get('shelf'))||60),playlistCount:items.length,tracks:[]}});
@@ -130,7 +131,13 @@ try{
   assert.equal(await one('#browseHome .card').getAttribute('title'),'海边清单 2');
   assert.equal(await page.locator('#browseHome .card[title="同名歌单"]').count(),1);
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/handle-|远方的山谷|同名歌单/);
-  revision++;await page.reload({waitUntil:'domcontentloaded'});
+  revision++;holdMine=Promise.withResolvers();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await one('#nav [data-view=library]').click();await one('#content .track').waitFor();
+  await one('#content .track .rowPlay').focus();
+  holdMine.resolve();holdMine=null;
+  await one(pinned).waitFor({timeout:5000});
+  assert(await one('#content .track .rowPlay').evaluate(b=>document.activeElement===b),'a late shelf response leaves the current view alone');
   await page.locator(pinned).last().click();
   await page.waitForSelector('.browseTitle h1');await page.waitForFunction(()=>!document.querySelector('.browseWait'));
   assert.equal(detail,'2-handle-62');assert.equal(await one(pinned+'.selected').textContent(),'远方的山谷');

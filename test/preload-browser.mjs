@@ -19,7 +19,7 @@ const requests=[],errors=[];
 const server=buildServer({folder,password,username:'test',ownerSocket:'',upstream:'http://127.0.0.1:1/music',ownerUpstream:'http://127.0.0.1:2/music'});
 server.prependListener('request',(req,res)=>{
   const {pathname,searchParams}=new URL(req.url,'http://localhost');
-  if(!/^\/api\/(history|audio|quality|cover)\b/.test(pathname))return;
+  if(!/^\/api\/(active|history|audio|quality|cover)\b/.test(pathname))return;
   const row={path:pathname.slice(5),warm:searchParams.has('preload'),cache:searchParams.has('cached'),range:req.headers.range,bytes:0};
   requests.push(row);
   const write=res.write;
@@ -72,8 +72,22 @@ try{
     await toggle.check();
   }
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('#now strong');
-  if(!delegated)await page.waitForFunction(()=>warmAudio[0]?.readyState>=1);
-  await click('.mainPlay');await waitSong('one');
+  if(!delegated){
+    await page.waitForFunction(()=>warmAudio[0]?.readyState>=1);
+    await page.evaluate(()=>{
+      // A decoder can need a continuation before it can emit "playing".
+      const a=warmAudio[0],play=a.play.bind(a);
+      a.play=()=>new Promise((resolve,reject)=>{window.allowPlay=()=>play().then(resolve,reject)});
+    });
+  }
+  await click('.mainPlay');
+  if(!delegated){
+    await page.waitForTimeout(350);
+    assert.equal(requests.filter(r=>r.path==='active/l-one'&&r.warm).length,1,'release ranges before playing');
+    await page.evaluate(()=>allowPlay());
+  }
+  await waitSong('one');
+  if(!delegated)assert.equal(requests.filter(r=>r.path==='active/l-one').length,1);
   if(!delegated)assert(await audio.evaluate(a=>a===warmAudio[0]),'reuse the prepared decoder');
   await seek(50);await page.waitForTimeout(450);assert.equal(warm('l-two').length,0);
   await seek(74);
@@ -127,7 +141,17 @@ try{
   await guest.waitForFunction(()=>warmAudio[1]?.readyState>=1);
   await guest.locator('#audio').evaluate(a=>a.currentTime=1);
   await guest.waitForFunction(()=>!warmAudio[1].getAttribute('src'));
-  await guest.close();
+  await guest.reload({waitUntil:'domcontentloaded'});
+  await guest.waitForSelector('#now strong');
+  await guest.evaluate(()=>{navigator.connection.saveData=false;navigator.connection.dispatchEvent(new Event('change'))});
+  await guest.waitForFunction(()=>warmAudio[0]?.readyState>=1);
+  await guest.waitForTimeout(16000); // Outlive the speculative continuation on Firefox.
+  assert(await guest.evaluate(()=>document.querySelector('#audio').paused));
+  await guest.locator('.mainPlay').click();
+  await guest.waitForFunction(()=>document.querySelector('#audio').currentTime>.1,null,{timeout:engine==='webkit'?14000:4000});
+  await guest.locator('#audio').evaluate(a=>a.currentTime=14);
+  await guest.waitForFunction(()=>{const a=document.querySelector('#audio');return !a.seeking&&!a.paused&&a.currentTime>14.1});
+  console.log(engine,'play and seek after idle preload passed');
   assert.deepEqual(errors,[]);
   console.log(engine,'preload, reset, natural advance, pause, online metadata and history passed');
 }catch(e){console.error(requests,errors);throw e}

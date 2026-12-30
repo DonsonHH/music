@@ -188,7 +188,7 @@ const discovery=(()=>{
     try{
       let page=refresh?1:e.page+1;
       const params=new URLSearchParams({...e.params,...flags(),page});
-      if(e.params.op==='mine'&&(shelfLayout().order.length||e===home?.mine&&(layout.pins.length||layout.hidden.length)))params.set('shelf','1800');
+      if(e.params.op==='mine'&&(shelfLayout().order.length||layout.pins.length||e===home?.mine&&layout.hidden.length))params.set('shelf','1800');
       if(retry)params.set('retry','1');
       const read=()=>request('explore?'+params,undefined,false,controller.signal);
       let data,first;
@@ -218,7 +218,12 @@ const discovery=(()=>{
       }
       processing=true;
       remember(data);e.result=merge(refresh?null:e.result,data,remotePage);e.page=page;
-      if(e===home?.mine)syncShelf(e.result);
+      if(e.params.op==='mine'&&e.params.source==='all'){
+        if(home&&e!==home.mine){
+          clear(home.mine);home.mine.result=e.result;home.mine.page=e.page;home.mine.error='';
+        }
+        syncShelf(e.result);
+      }
       if(refresh)reconcileChoices(e);
       if(e.item&&e.params.op!=='category'){
         const covers=e.result.tracks.filter(t=>t.cover&&t.cover!=='/art/radio.webp').slice(0,3);
@@ -239,7 +244,7 @@ const discovery=(()=>{
     }finally{
       if(e.pending===controller){
         e.pending=null;
-        if(!e.batch&&owner&&!leaving)render();
+        if(!e.batch&&owner&&!leaving&&(e!==home?.mine||view==='home'))render();
       }
     }
   }
@@ -684,7 +689,10 @@ const discovery=(()=>{
     const onHome=view==='home',e=routes.get(view);
     if(active!==e||onHome!==!!$('browseHome')){
       if(active!==e){clear(active);active=e}
-      if(!onHome)for(const slot of Object.values(home||{}))clear(slot);
+      // A pinned playlist also belongs to the rail on every other page.
+      if(!onHome)for(const slot of Object.values(home||{})){
+        if(slot!==home.mine||!layout?.pins.length)clear(slot);
+      }
       filterOpen=false;
     }
     if(!onHome&&!view.startsWith('browse:')){hidePicker();delete $('content').dataset.browseView;return false}

@@ -731,6 +731,8 @@ function play(id,group,opts={}){
   if(warm){
     renditionStart=performance.now();adoptRendition(warm);
     warm.onloadedmetadata();
+    // A decoder may need the next range before it can fire "playing".
+    loadDetails();
     if(wantPlayback)startAudio();
   }else if(opts.prepared)adoptRendition(opts.prepared.audio);
   else loadRendition('/api/audio/'+id+playParams);
@@ -854,13 +856,20 @@ audio.onplaying=()=>{
   loadDetails();
   if(prefs.dockLyrics&&$('stage').hidden&&!lyricSource)loadLyrics();
 };
+let detailsKey;
+function reopenFile(){
+  resumePosition=playbackPosition();
+  loadRendition('/api/audio/'+current.id+playParams);
+}
 async function loadDetails(){
   const t=current,key=playKey;
-  if(!t||playingDetails||switched||leaving)return;
+  if(!t||playingDetails||switched||leaving||key===detailsKey)return;
+  detailsKey=key;
+  const warm=audio.src.includes('preload=')&&audio.src;
   try{
-    const params=audio.src.includes('preload=')?new URL(audio.src).search:playParams;
-    const info=await request('active/'+t.id+params);
-    if(key!==playKey)return;
+    const params=warm?new URL(warm).search:playParams;
+    const info=await request('active/'+t.id+params,undefined,false,warm?AbortSignal.timeout?.(3000):undefined);
+    if(key!==playKey||warm&&audio.src!==warm)return;
     playingDetails={...info,preview:info.preview||shortMedia()};
     if(playingDetails.preview||info.failed){forgetInspection(t.id);staleLevels=t.id}
     updateStream();
@@ -874,7 +883,9 @@ async function loadDetails(){
       switched=true;toast('已自动切换到'+sources[info.source]+'的同名版本');
       if((!$('stage').hidden||prefs.dockLyrics)&&!lyricChoices.has(t.id))loadLyrics(true);
     }
-  }catch{}
+  }catch{
+    if(warm&&key===playKey&&!leaving&&audio.src===warm&&!playingDetails)reopenFile();
+  }finally{if(detailsKey===key)detailsKey=undefined}
 };
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
@@ -920,10 +931,7 @@ function playbackFailure(ref,reason,source=current.source){
 audio.onerror=async()=>{
   if(!current||!audio.getAttribute('src'))return;
   cancelPreload();
-  if(audio.src.includes('preload=')){
-    resumePosition=playbackPosition();
-    return loadRendition('/api/audio/'+current.id+playParams);
-  }
+  if(audio.src.includes('preload='))return reopenFile();
   if(audio.error?.code!==1)reportQQ(navigator.onLine===false?'offline':
     audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
   cancelStarvation();clearWaiting();
