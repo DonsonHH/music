@@ -800,7 +800,7 @@ async function refuseReopen(status){
     return retryRendition('/api/audio/'+current.id+playParams);
   }
   if(restoreRecording())return;
-  if(['missing','resolve'].includes(status.reason)&&restoreQuality())return;
+  if(['missing','resolve','slow'].includes(status.reason)&&restoreQuality())return;
   if(!audio.error){pauseAudio();audio.removeAttribute('src');audio.load()}
   playbackFailure(status.ref,status.reason,status.source);
 }
@@ -811,7 +811,7 @@ function playbackFailure(ref,reason,source=current.source){
   const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
   const suffix=owner&&/^[a-f0-9]{12}$/.test(ref)?' · '+ref:'';
   if(owner&&source==='qq'){
-    const detail={timeout:'连接超时',limited:'正在限流',denied:'未允许本次播放',resolve:'未返回播放地址',
+    const detail={timeout:'连接超时',limited:'正在限流',denied:'未允许本次播放',resolve:'未返回播放地址',slow:'获取播放地址过慢',
       network:'连接中断',missing:'暂时无法提供本曲',upstream:'服务暂不可用',invalid:'返回的音频无效'}[reason];
     toast('QQ 音乐'+(detail||'暂时无法播放')+(fixed?'，请重试或切换音源':'，请稍后重试')+suffix);
     checkQQPlayback(current.id,reason,suffix);

@@ -456,7 +456,7 @@ export class MusicDL {
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
     const now=Date.now();
     const restart=(continuation||interrupted)&&!noRetry;
-    const hold=retryAfter??(noRetry&&(continuation||reason==='limited'||reason==='denied')?30000:2000);
+    const hold=retryAfter??(noRetry&&(t.originalId||continuation||reason==='limited'||reason==='denied')?30000:2000);
     this.failures.set(t.id,{until:now+hold,restartUntil:restart?now+30000:0,reportUntil:ref?now+Math.max(30000,hold):0,ref,interrupted,reason,noRetry});
   }
   async lyrics(t,signal){
@@ -707,7 +707,11 @@ export class MusicDL {
           // fixed 404. Do not record its body or infer credential expiry.
           if(candidate.source==='qq'&&response.status===404&&response.headers.get('content-length')==='17'&&
             /^text\/plain\b/i.test(response.headers.get('content-type')||'')){
-            if(await response.text()==='Failed to get URL')primaryTrace.reason='resolve';
+            if(await response.text()==='Failed to get URL'){
+              // The resolver collapses its 10 s lookup deadline and immediate
+              // misses into one 404. Don't add another probe after a slow miss.
+              primaryTrace.reason=primaryTrace.headersMs>=9500?'slow':'resolve';
+            }
             return;
           }
         }

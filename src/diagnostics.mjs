@@ -47,7 +47,8 @@ export function diagnostics(write,folder){
     if(data.upstream)row.upstream=status(data.upstream);
     if(typeof data.play==='string'&&/^[a-f0-9]{12}$/.test(data.play))row.play=data.play;
     if(['headers','body'].includes(data.phase))row.phase=data.phase;
-    for(const key of ['headersMs','firstMs','firstByteMs'])if(Number.isFinite(data[key]))row[key]=duration(data[key]);
+    for(const key of ['headersMs','firstMs','firstByteMs','waitMs','bufferedMs'])if(Number.isFinite(data[key]))row[key]=duration(data[key]);
+    if(typeof data.seeking==='boolean')row.seeking=data.seeking;
     if(data.retried===true)row.retried=true;
     if(data.noRetry===true)row.noRetry=true;
     if(Number.isFinite(data.retryAfter))row.retryAfter=Math.max(0,Math.min(3600000,Math.round(data.retryAfter)));
@@ -147,8 +148,12 @@ export function diagnostics(write,folder){
     if(recent.length>=limit)fail(429,'记录过于频繁');
     recent.push(now);limits.set(profile,recent);
     const ref=reference();
+    // The browser knows the requested track. Only the service knows which
+    // provider supplied its audio, including a switch during recovery.
+    const actual=media&&history.findLast(r=>r.play===id&&r.kind==='opening')?.actual;
     emit(ref,{stage:'browser',op:data.op,kind:data.kind,ms:data.ms,...(media?
-      {source:'qq',play:id,mediaCode:data.mediaCode}:{source:data.source,status:data.status,recovered:data.recovered})});
+      {source:'qq',actual,play:id,mediaCode:data.mediaCode,waitMs:data.waitMs,bufferedMs:data.bufferedMs,seeking:data.seeking}:
+      {source:data.source,status:data.status,recovered:data.recovered})});
     return {ref};
   }
   function read(){

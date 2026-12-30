@@ -52,6 +52,10 @@ const provider=await serve(createServer(async(req,res)=>{
  }
  if(u.pathname.endsWith('/download')){
    if(qqFailure==='limited'&&source==='qq'){limitedCalls++;return res.writeHead(429,{'retry-after':'60'}).end()}
+   if(qqFailure==='slow-lookup'&&source==='qq'){
+     await new Promise(resolve=>setTimeout(resolve,10000));
+     return res.writeHead(404,{'content-type':'text/plain','content-length':17}).end('Failed to get URL');
+   }
    if(qqFailure&&source==='qq')return res.writeHead(404).end();
    if(stall&&source==='qq'&&(!req.headers.range||req.headers.range==='bytes=0-')){
      const file=stall;stall=null;
@@ -412,6 +416,16 @@ const scenarios={
      await page.waitForFunction(()=>document.querySelector('audio').error);
      assert.equal(probeCalls,1,'use the recent check during a replay');
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   }finally{qqFailure=false}
+ },
+ async slowLookup({page,search,pick}){
+   qqFailure='slow-lookup';probeCalls=0;
+   try{
+     await search('指定音源');await pick('qq');
+     await page.waitForFunction(()=>/QQ 音乐.*重试.*[a-f0-9]{12}/.test(document.querySelector('#notice')?.textContent),null,{timeout:23000});
+     await page.waitForTimeout(420);
+     assert.equal(probeCalls,0,'a ten-second resolver failure must not start a second platform check');
+     assert.match(await page.locator('#notice').innerText(),/播放地址/);
    }finally{qqFailure=false}
  },
  async shortLocal({click,page,audio}){

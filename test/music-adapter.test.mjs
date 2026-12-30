@@ -5,6 +5,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
+import {Writable} from 'node:stream';
 import {openLibrary} from '../src/library.mjs';
 import {createCatalog} from '../src/catalog.mjs';
 import {MusicDL,safeCover,providerCover} from '../src/upstream.mjs';
@@ -401,6 +402,28 @@ test('preview-only downloads do not ask for a binding, and mixed batches keep au
   assert.equal(job.skipped,4);
 });
 
+test('a late disconnect from the previous stream keeps a newer Range refusal intact',async t=>{
+  let first,calls=0;
+  const client=await resolver(t,(_,res)=>{
+    if(++calls>1)return res.writeHead(429,{'retry-after':'60'}).end();
+    first=res;res.writeHead(206,{'content-type':'audio/mpeg','content-length':100,'content-range':'bytes 0-99/100'});
+    res.write('first');
+  },{fallback:false,retryTransient:true});
+  const pool={audio:0,get:()=>client},started=Promise.withResolvers();
+  const read=range=>{
+    const res=new Writable({write(chunk,encoding,next){started.resolve();next()}});
+    res.setHeader=()=>{};
+    return serveMedia({method:'GET',headers:{range}},res,'audio',track,{personal:true,pool,signal,
+      params:new URLSearchParams('take=one'),trace:{info:{},ref:'aabbccddeeff',started(){},finish(){}}});
+  };
+  const pending=assert.rejects(read('bytes=0-'));
+  await started.promise;await assert.rejects(read('bytes=5-'));
+  first.destroy();await pending;
+  const active=client.details({...track,id:track.id+'@one',originalId:track.id});
+  assert.equal(active.noRetry,true);assert.equal(active.reason,'limited');assert(!active.restart);
+  await assert.rejects(read('bytes=5-'));assert.equal(calls,2);
+});
+
 test('a QQ Range rejection honors Retry-After on automatic reads, including nonzero switch requests',async t=>{
  let now=Date.now();t.mock.method(Date,'now',()=>now);
  for(const useDate of [false,true]){
@@ -420,6 +443,19 @@ test('a QQ Range rejection honors Retry-After on automatic reads, including nonz
    assert.equal(await (await d.stream(item,'bytes=4-7',signal)).text(),'test');
    assert.equal(requests,3);
  }
+});
+test('automatic retries of a refused take wait for its reported cooldown, but manual play remains available',async t=>{
+  let now=Date.now(),calls=0;
+  t.mock.method(Date,'now',()=>now);
+  const client=await resolver(t,(_,res)=>{calls++;res.writeHead(404,{'content-type':'text/plain','content-length':17}).end('Failed to get URL')},
+    {fallback:false,retryTransient:true});
+  const item={...track,id:track.id+'@1',originalId:track.id};
+  const attempt=retry=>client.stream(item,'bytes=0-',signal,retry,'clicked',{info:{},ref:'abcdefabcdef'});
+  await assert.rejects(attempt(false));now+=2200;
+  assert(client.details(item).noRetry);
+  await assert.rejects(attempt(false));assert.equal(calls,1);
+  await assert.rejects(attempt('manual'));assert.equal(calls,2);
+  now+=31000;await assert.rejects(attempt(false));assert.equal(calls,3);
 });
 test('automatic media retries resume after the brief duplicate-request cooldown',async t=>{
   let now=Date.now(),attempts=0;

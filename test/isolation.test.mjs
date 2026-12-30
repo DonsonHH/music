@@ -101,6 +101,7 @@ async function fixture(t,opts={}){
   if(path==='search'){
    res.end('<li class="song-card" data-id="alt" data-source="kuwo" data-name="Azure" data-artist="Cloud" data-duration="100" data-cover="https://y.qq.com/cover.jpg?token=do-not-store#private"></li>');return;
   }
+  if(path==='lyric'&&opts.lyricDown)return res.writeHead(502).end();
   if(path==='lyric')return res.end('[00:00]'+scope+'-'+params.get('source'));
   if(path==='cover_proxy')return res.writeHead(200,{'content-type':'image/jpeg'}).end(scope);
   if(path==='download'){
@@ -397,7 +398,7 @@ test('private diagnostics explain QQ failures and keep browser reports bounded, 
 });
 test('QQ plays link provider, media and browser events without storing the supplied take or arbitrary fields',async t=>{
  const journal=[];
- const {req,login,cookies,app,folder}=await fixture(t,{qqDown:true,writeDiagnostic:line=>journal.push(line),
+ const {req,login,cookies,app,folder}=await fixture(t,{qqDown:true,lyricDown:true,writeDiagnostic:line=>journal.push(line),
    inspect:async()=>({valid:false,reason:'upstream_timeout'})});
  cookies.qq='hidden';const sid=await login(),take='private-take';
  const first=await req('audio/s-private?take='+take+'&fallback=0',sid);
@@ -412,6 +413,8 @@ test('QQ plays link provider, media and browser events without storing the suppl
  const next=await req('audio/s-private?take=another',sid);
  assert.equal(await next.text(),'owner');
  assert.equal((await req('diagnostics',sid,{...report,take:'another',kind:'playing',mediaCode:92})).status,200);
+ assert.equal((await req('lyrics/s-private?take=another',sid)).status,502);
+ await req('diagnostics',sid,{...report,take:'another',kind:'interrupted',waitMs:7210,bufferedMs:50,seeking:true,actual:'qq',position:211});
  app.flushDiagnostics();
  const rows=JSON.parse(await readFile(join(folder,'diagnostics.json'),'utf8'));
  const failed=rows.find(r=>r.ref===state.ref);assert.match(failed.play,/^[a-f0-9]{12}$/);
@@ -422,7 +425,11 @@ test('QQ plays link provider, media and browser events without storing the suppl
  assert(linked.some(r=>r.stage==='browser'&&r.mediaCode===2&&r.source==='qq'));
  const switched=rows.find(r=>r.kind==='fallback');
  assert.notEqual(switched.play,failed.play);assert.equal(switched.actual,'kuwo');
- assert(rows.some(r=>r.play===switched.play&&r.kind==='playing'&&!r.mediaCode));
+ assert(rows.some(r=>r.play===switched.play&&r.kind==='playing'&&!r.mediaCode&&r.actual==='kuwo'));
+ assert(rows.some(r=>r.play===switched.play&&r.op==='lyrics'&&r.actual==='kuwo'));
+ const stall=rows.find(r=>r.play===switched.play&&r.kind==='interrupted');
+ assert.equal(stall.actual,'kuwo');assert.equal(stall.waitMs,7210);assert.equal(stall.bufferedMs,50);
+ assert.equal(stall.seeking,true);assert(!('position' in stall));
  assert.doesNotMatch(JSON.stringify([rows,journal]),/private|hidden|another|s-test|listener|127\.0\.0\.1|Azure|Cloud|cookie|https?:/i);
 });
 test('a server restart retains only recent, allowlisted diagnostics outside every web route',async t=>{

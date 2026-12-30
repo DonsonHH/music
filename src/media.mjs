@@ -65,6 +65,7 @@ export async function serveMedia(req,res,kind,track,context){
       // Capture the provider when the request starts. Another rendition may
       // already have taken over by the time a slow lyric response returns.
       const source=personal?dl.active(track).source:undefined;
+      if(context.trace&&source&&source!==track.source)context.trace.info.actual=source;
       try{return json(res,{lrc:await dl.lyrics(track,signal),source})}
       catch(e){
         if(context.trace&&['TimeoutError','AbortError'].includes(e.name)&&!signal.aborted)context.trace.info.kind='timeout';
@@ -88,8 +89,8 @@ export async function serveMedia(req,res,kind,track,context){
     }
     const opened=dl.observed.get(track.id);
     return await relay(stream,res,req.method==='HEAD',false,signal,()=>{
-      // An older response may close after a newer seek has already succeeded.
-      if(dl.observed.get(track.id)===opened)dl.markFailure(track,trace?.ref,{interrupted:true});
+      // A later seek may already have succeeded or received a refusal.
+      if(dl.observed.get(track.id)===opened&&!dl.failures.has(track.id))dl.markFailure(track,trace?.ref,{interrupted:true});
       trace?.finish(stream.status,'interrupted');
     });
   }finally{pool[slot]--}
