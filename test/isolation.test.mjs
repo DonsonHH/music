@@ -152,6 +152,13 @@ test('preloading bounds the first file range and never starts an external stream
  assert.equal((await read('morning','bytes=0-1')).headers.get('content-length'),'2');
  assert.equal((await read('morning')).status,416);
  assert.equal((await read('s-private','bytes=0-')).status,404);
+ for(let i=2;i<=17;i++){
+   const r=await fetch(base+'/api/audio/morning?preload='+i,{headers:{cookie,range:'bytes=0-1'}});
+   assert.equal(r.status,206);await r.arrayBuffer();
+ }
+ assert.equal((await req('active/morning?scope=owner&profile=owner&preload=1',cookie)).status,409);
+ const seek=await fetch(base+'/api/audio/morning?preload=1',{headers:{cookie,range:'bytes=343000-343003'},signal:AbortSignal.timeout(1500)});
+ assert.equal(seek.status,206);assert.deepEqual(Buffer.from(await seek.arrayBuffer()),media.subarray(343000,343004));
  const quality=await req('quality/s-private?scope=owner&profile=owner&cached=1',cookie);
  assert.deepEqual(await quality.json(),{source:'qq',state:'uncached',tiers:[]});
  assert.equal(calls.length,0);
