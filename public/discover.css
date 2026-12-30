@@ -70,6 +70,8 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
 .browseActions .pill{padding:0 16px;white-space:nowrap;font-size:14px;height:37px;gap:6px}
 .browseActions .downloadTracks svg{transform:rotate(180deg)}
 .browseRows .track{content-visibility:auto;contain-intrinsic-size:auto 68px}
+/* WebKit can skip a newly focused row between pointerdown and click when focus leaves its button. */
+.browseRows .track:is(:focus-within,:hover,:active){content-visibility:visible;contain:content}
 .browseRows .track:has(input:checked){background:var(--active)}
 .browseRows.choosing .num{display:none}
 .browseGrid+.browseBatch{margin-top:24px}

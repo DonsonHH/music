@@ -208,13 +208,18 @@ async function scenario(width){
       await row.locator('[data-do^="more:"]').click();
       await click('#playerMenu [data-do^="save:"]');
       await wait(()=>document.querySelector('#notice')?.textContent.includes('已加入私人曲库'));
+      // The refreshed row gets its focus back before the next pointer press.
+      assert(await row.evaluate(el=>el.matches(':focus-within')&&getComputedStyle(el).contentVisibility==='visible'),
+        'a focused result must stay rendered as its button loses focus on pointer down');
     }
     const data=await (await page.request.get(site+'/api/library')).json();
     assert(data.tracks.some(t=>t.id===selectedId&&t.source==='netease'));
     assert(!data.tracks.some(t=>t.source==='kuwo'||t.source==='qq'));
     assert.equal(await row.count(),1,'a saved candidate does not duplicate its search group');
     await page.route('**/api/download?*',route=>{downloadIds.push(route.request().postDataJSON().ids);return route.fulfill({status:403,json:{error:'仅测试权限'}})});
-    await row.locator('[data-do^="more:"]').click();await click('#playerMenu [data-do^="download:"]');
+    await row.locator('[data-do^="more:"]').click();
+    assert(await page.locator('#playerMenu [data-do^="download:"]').isVisible(),'the first click after saving reopens the track menu');
+    await click('#playerMenu [data-do^="download:"]');
     await wait(()=>document.querySelector('#notice').textContent.includes('仅测试权限'));
     assert.deepEqual(downloadIds,[[selectedId]]);
     console.log(engine,width,'paused audio switch, recovery, queue, selected-source save and download identity passed');
