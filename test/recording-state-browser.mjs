@@ -963,12 +963,13 @@ const scenarios={
  async translatedGroup({page,click,search,audio}){
    const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
    const paired=original+'\n[00:00]纸船\n[00:11]夜晚的码头\n[00:22]三扇窗';
+   const full=original+'\n[00:34]The lighthouse\n[00:45]Summer rain\n[00:55]The last tram';
    const requests=[],hold=Promise.withResolvers();
    await page.route('**/api/lyrics/**',async r=>{
      const id=new URL(r.request().url()).pathname.split('/').pop();
      requests.push(id);
      if(id==='s-c')await hold.promise;
-     await r.fulfill({json:{lrc:id==='s-c'?paired:original,source:id==='s-c'?'netease':'qq'}});
+     await r.fulfill({json:{lrc:id==='s-c'?paired:full,source:id==='s-c'?'netease':'qq'}});
    });
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent.includes('paper boat'));
@@ -980,7 +981,9 @@ const scenarios={
    hold.resolve();
    await page.waitForSelector('#verses .active small',{timeout:5000});
    assert.equal(await page.locator('#verses .active small').textContent(),'纸船');
-   assert.equal(await page.locator('#verses').getAttribute('aria-label'),'歌词 · 网易云音乐');
+   assert.equal(await page.locator('#verses').getAttribute('aria-label'),'歌词 · QQ 音乐 · 译文来自网易云音乐');
+   assert.equal(await page.locator('#verses button').count(),6,'a truncated alternate must not remove any seek targets');
+   assert.equal(await page.locator('#verses button').last().textContent(),'The last tram');
    assert.deepEqual(requests,['s-b','s-c']);
    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=qq]');
    await page.waitForFunction(()=>document.querySelector('#verses')?.getAttribute('aria-label')==='歌词 · QQ 音乐');

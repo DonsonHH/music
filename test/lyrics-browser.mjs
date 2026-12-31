@@ -178,7 +178,8 @@ try{
     '[00:05]春の駅','[00:05]Haru no eki','[00:05]春日车站',
     '[00:08]바다','[00:08]Bada','[00:11]左声道','[00:11]右声道',
     '[00:16][00:21]Another example','[00:16]另一条示例','[00:21]再次出现',
-    '[00:23]Keep this line','[00:23]作词：示例','[00:26]A <small> test','[00:26]文本 <b> 不是标签'
+    '[00:23]Keep this line','[00:23]作词：示例','[00:26]A <small> test','[00:26]文本 <b> 不是标签',
+    '[00:30]春の空','[00:30]An independent voice'
   ].join('\n')});
   const cueRows=translated.locator('#verses button'),dock=translated.locator('#now .dockLine');
   const contents=i=>cueRows.nth(i).evaluate(b=>[...b.childNodes].map(n=>n.textContent));
@@ -196,10 +197,11 @@ try{
     await translated.locator('#now .open').click();
     await translated.locator('#verses .active').waitFor();
   };
-  assert.equal(await cueRows.count(),9);
+  assert.equal(await cueRows.count(),10);
   assert.deepEqual(await contents(0),['A paper boat','一艘纸船']);
   assert.deepEqual(await contents(2),['春の駅','春日车站']);
-  assert.deepEqual(await contents(3),['바다'],'a phonetic reading is not a translation');
+  assert.deepEqual(await contents(3),['바다','Bada'],'unlabelled second voices stay secondary');
+  assert.deepEqual(await contents(9),['春の空','An independent voice']);
   assert.deepEqual(await contents(4),['左声道','右声道'],'keep simultaneous original voices');
   assert.equal(await dock.textContent(),'A paper boat');
   const fetches=[];
@@ -208,7 +210,7 @@ try{
   assert.deepEqual(await contents(0),['一艘纸船']);assert.equal(await dock.textContent(),'一艘纸船');
   assert.deepEqual(await contents(1),['No second line']);
   assert.deepEqual(await contents(2),['春日车站']);
-  assert.deepEqual(await contents(3),['바다']);
+  assert.deepEqual(await contents(3),['바다','Bada'],'a phonetic reading must never replace the original');
   assert.deepEqual(await contents(5),['另一条示例']);assert.deepEqual(await contents(6),['再次出现']);
   assert.deepEqual(await contents(7),['Keep this line','作词：示例']);
   assert.deepEqual(await contents(8),['文本 <b> 不是标签']);assert(!await translated.locator('#verses b').count());

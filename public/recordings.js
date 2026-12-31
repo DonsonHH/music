@@ -9,7 +9,7 @@ function applyAvailability(track,variant){
     track.preview=variant.preview;
   }
 }
-let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',lyricProvider='',requestedLyrics;
+let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',lyricProvider='',translationProvider='',requestedLyrics;
 function groupFor(id){
   if(!owner)return [];
   const set=recordingGroups.get(id);
@@ -68,7 +68,8 @@ function shownLyricProvider(){
   return lyricProvider||(actual?.id===current.id&&!selected&&playingDetails?.source)||actual?.source;
 }
 function paintLyricSource(){
-  const source=shownLyricProvider(),label=sources[source]||'自动';
+  const source=shownLyricProvider(),label=(sources[source]||'自动')+
+    (translationProvider&&prefs.lyricMode!=='original'?' · 译文来自'+sources[translationProvider]:'');
   $('verses').setAttribute('aria-label',source?'歌词 · '+label:'歌词');
   if(sourceSheet?.mode==='lyrics'&&sourceSheet.id===current?.id){
     const note=sourcePicker.querySelector('[data-choice=auto] small');
@@ -100,7 +101,7 @@ function resetSources(){
     delete track.bound;
     if(basePreview.has(track)){track.preview=basePreview.get(track);basePreview.delete(track)}
   }
-  lyricProvider=displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
+  lyricProvider=translationProvider=displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
   paintLyricSource();
 }
 function placeSource(){
@@ -385,8 +386,8 @@ function chooseLyrics(song,id){
   setLyricChoice(song,id);
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }
-// Only a known sibling can supply a missing translation. Keep the original
-// visible while checking, then use one complete, matching timeline.
+// Only a known sibling can supply a missing translation. Its lines can
+// supplement existing cues, never replace their text, timing or seek targets.
 let translationChecked;
 async function checkTranslation(){
   if(!owner||!current?.id.startsWith('s-')||lyricAbort||translationChecked===lyricKey||
@@ -399,8 +400,8 @@ async function checkTranslation(){
     !t.preview&&t.duration&&current.duration&&Math.abs(t.duration-current.duration)<=3)).find(Boolean);
   if(!sibling)return;
   const key=text=>lookupText(text).replace(/[^\p{L}\p{N}]/gu,'');
-  const times=new Map(verses.filter(c=>foreignLine(c.text)).map(c=>[key(c.text),c.time]));
-  if(times.size<3)return;
+  const originals=verses.filter(c=>foreignLine(c.text));
+  if(originals.length<3)return;
   translationChecked=lyricKey;
   const controller=lyricAbort=new AbortController();
   const timer=setTimeout(()=>controller.abort(),3800);
@@ -408,20 +409,23 @@ async function checkTranslation(){
   clearTimeout(timer);
   if(lyricAbort!==controller)return;
   lyricAbort=null;
-  if(controller.signal.aborted||!found?.lines||leaving||prefs.lyricMode==='original'||
-    $('verses').contains(document.activeElement)||scrollUntil)return;
-  const required=Math.max(3,Math.ceil(times.size/2));
-  let matches=0,translated=false;
-  for(const cue of found.lines){
-    const line=key(cue.text);
-    if(Math.abs(times.get(line)-cue.time)<=1.5){
-      times.delete(line);matches++;
-      if(cue.translation)translated=true;
+  if(controller.signal.aborted||!found?.lines||leaving)return;
+  const matches=new Set(),additions=[];
+  let i=0;
+  for(const cue of originals){
+    while(i<found.lines.length&&found.lines[i].time<cue.time-1)i++;
+    const other=found.lines[i];
+    if(!other)break;
+    if(other.time<=cue.time+1&&key(cue.text)===key(other.text)){
+      matches.add(key(cue.text));i++;
+      if(other.translation)additions.push([cue,other.translation]);
     }
   }
-  if(!translated||matches<required)return;
-  displayedLyric=found.id;lyricProvider=found.provider;verses=found.lines;
-  paintLyricSource();renderLyrics();
+  if(matches.size<3||!additions.length)return;
+  if($('verses').contains(document.activeElement)||scrollUntil){translationChecked=undefined;return}
+  for(const [cue,text] of additions)cue.translation=text;
+  translationProvider=found.provider||sibling.source;
+  if(prefs.lyricMode!=='original')renderLyrics();
 }
 // Try the current stream first. A timed result outranks plain lyrics. Never
 // search for private audio automatically or leave a chain of pending requests.
