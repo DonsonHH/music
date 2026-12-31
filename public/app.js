@@ -558,7 +558,7 @@ function bufferEnd(){
   return at;
 }
 audio.onsuspend=()=>bandwidth.resetWindow();
-audio.onseeking=()=>{underrun=null;bandwidth.resetWindow()};
+audio.onseeking=()=>{cancelStarvation();bandwidth.resetWindow()};
 audio.onprogress=()=>{
   if(!current?.id.startsWith('s-')||!streamStarted||!wantPlayback||audio.paused||audio.seeking||
     audio.error||playingDetails?.preview||resumePosition!==null)return bandwidth.resetWindow();
@@ -592,24 +592,27 @@ function retryRendition(src){
   loadRendition(src);
   if(!$('stage').hidden)loadLyrics();
 }
-function restartStream(lower){
+function restartStream(lower,source=current.source){
   // Keep this play's source policy even if preferences changed mid-track.
   const params=new URLSearchParams(playParams);
   if(lower)params.set('quality',lower);
   for(const key of ['retry','retryId','grant'])params.delete(key);
   if(lockedRecording===current.id)params.set('fallback','0');
-  if(params.has('take'))params.set('resumeOf',params.get('take'));
-  if(owner)params.set('take',newTake());
+  // The profile's substitution is keyed by take across encodings.
+  if(owner&&source===current.source){
+    if(params.has('take'))params.set('resumeOf',params.get('take'));
+    params.set('take',newTake());
+  }
   rangeRestarted=true;delegated=false;playParams='?'+params;
   retryRendition('/api/audio/'+current.id+playParams);
 }
-function rememberUnderrun(){
+function rememberUnderrun(source){
   const requested=new URLSearchParams(playParams).get('quality');
-  const cost=streamBudget(current.source,deliveredTier()||requested);
+  const cost=streamBudget(source,deliveredTier()||requested);
   backoffRate=cost>320?320:128;
   backoffUntil=performance.now()+90000;
-  const target=automaticTarget(current);
-  if(streamBudget(current.source,target)<cost&&target!==requested)return target;
+  const target=automaticTarget(current,source);
+  if(streamBudget(source,target)<cost&&target!==requested)return target;
 }
 // A half-open 206 can run dry without ever firing error. Leave the initial
 // resolver its full budget and reopen a running track at most once, in seconds.
@@ -620,29 +623,38 @@ audio.onwaiting=audio.onstalled=()=>{
   const source=playingDetails?.source||current.source,qq=owner&&source==='qq';
   const starving=()=>!audio.seeking&&resumePosition===null&&!handover&&navigator.onLine!==false&&
     bufferEnd()-audio.currentTime<.5&&audio.duration-audio.currentTime>3;
-  const adaptive=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&source===current.source&&starving();
+  const adaptive=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(source)&&starving();
   if(!qq&&!adaptive)return;
-  if(adaptive)underrun=performance.now();
+  const start=performance.now();
+  if(adaptive)underrun=start;
   const key=playKey,position=audio.currentTime;
-  const stalled=()=>key===playKey&&!leaving&&wantPlayback&&!rangeRestarted&&!audio.paused&&!audio.error&&
+  const stalled=()=>key===playKey&&!leaving&&wantPlayback&&!handover&&!rangeRestarted&&!audio.paused&&!audio.error&&
     !audio.ended&&audio.readyState<3&&Math.abs(audio.currentTime-position)<=.1;
-  const timer=starvation=setTimeout(async()=>{
+  async function recover(){
+    const timer=starvation;
     if(!stalled())return cancelStarvation();
     // A browser may report only waiting after a refused Range request.
     const status=await request('active/'+current.id+playParams,undefined,false,AbortSignal.timeout?.(1500)).catch(()=>null);
     if(starvation!==timer)return;
-    const canAdapt=underrun!=null&&starving();
-    cancelStarvation();
-    if(!stalled()||adaptive&&!canAdapt)return;
+    if(!stalled()||adaptive&&!starving())return cancelStarvation();
+    const confirmed=status?.source===source&&!status.preview;
     let lower;
-    if(canAdapt&&status?.source===current.source&&!status.noRetry&&!status.failed&&!status.preview)lower=rememberUnderrun();
-    if(!qq&&!lower)return;
+    if(adaptive&&confirmed&&!status.noRetry&&!status.failed)lower=rememberUnderrun(source);
+    // Only a confirmed downgrade can spend the recovery attempt early.
+    const remaining=7000-(performance.now()-start);
+    if(qq&&!lower&&!status?.noRetry&&remaining>0){
+      starvation=setTimeout(recover,Math.ceil(remaining));return;
+    }
+    cancelStarvation();
+    if(!confirmed||!qq&&!lower)return;
+    if(status.failed&&!status.restart&&!status.noRetry)return;
     resumePosition=playbackPosition()||lastPosition;
     reportQQ('interrupted');
     cancelHandover();playKey++;playingDetails=null;switched=false;
-    if(status?.noRetry)return refuseReopen(status);
-    restartStream(lower);
-  },adaptive?(performance.now()<backoffUntil?1000:2500):7000);
+    if(status.noRetry)return refuseReopen(status);
+    restartStream(lower,source);
+  }
+  starvation=setTimeout(recover,adaptive?(start<backoffUntil?1000:2500):7000);
 };
 // Only an in-flight quality change may use this one-shot recovery. Resolve
 // afresh in the current profile, without replaying a grant or manual retry.
@@ -874,7 +886,7 @@ audio.onplay=audio.onpause=()=>{
 let guestHistoryWarning=false;
 audio.onplaying=()=>{
   if(underrun!=null&&performance.now()-underrun>=1000&&!audio.seeking&&wantPlayback&&!handover&&
-    !playingDetails?.preview&&navigator.onLine!==false)rememberUnderrun();
+    !playingDetails?.preview&&navigator.onLine!==false)rememberUnderrun(playingDetails?.source||current.source);
   cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;

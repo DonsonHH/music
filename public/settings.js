@@ -164,22 +164,23 @@ function deliveredTier(){
   return qualityFromRate(source,bitrate());
 }
 let bandwidth=playbackBandwidth(),backoffUntil=0,backoffRate;
-function automaticTarget(track,sheet=qualitySheet){
+function automaticTarget(track,source=track.source){
   let tiers;
-  if(sheet?.kind==='track'&&sheet.id===track.id&&sheet.source===track.source&&sheet.state==='ready')tiers=sheet.tiers;
-  else if(owner&&staleLevels!==track.id&&Date.now()-inspectionChecked<inspectionInterval){
-    const entry=inspectedTiers.get(inspectionKey(track,track));
+  // Only complete inspections enter the cache. A partial menu can omit lower tiers.
+  if(owner&&staleLevels!==track.id&&Date.now()-inspectionChecked<inspectionInterval){
+    const entry=inspectedTiers.get(inspectionKey({id:track.id,source},track));
     if(entry?.until>Date.now())tiers=entry.tiers;
   }
   const now=performance.now();
-  return automaticQuality(track.source,tiers,navigator.connection,prefs.speed,bandwidth.estimate(now),
+  return automaticQuality(source,tiers,navigator.connection,prefs.speed,bandwidth.estimate(now),
     now<backoffUntil?backoffRate:Infinity);
 }
 function autoTier(sheet){
   const actual=deliveredTier();
   if(actual||playingDetails||audio.getAttribute('src'))return actual;
   if(!sheet||sheet.kind!=='track'||sheet.id!==current?.id||sheet.state!=='ready'||audio.error)return;
-  return automaticTarget(current,sheet);
+  const target=automaticTarget(current,sheet.source);
+  if(sheet.tiers.includes(target))return target;
 }
 function automaticLabel(tier){return tier?'自动（'+qualityLabels[tier]+'）':'自动'}
 function shortQuality(){
@@ -263,13 +264,17 @@ function cacheTiers(key,sheet,result){
 }
 async function preloadTiers(track,signal){
   const key=inspectionKey(track,track);
-  if(!key||staleLevels===track.id||inspectedTiers.get(key)?.until>Date.now()||qualitySheet?.id===track.id)return;
+  if(!key||staleLevels===track.id||qualitySheet?.id===track.id||
+     inspectedTiers.get(key)?.until>Date.now()&&Date.now()-inspectionChecked<inspectionInterval)return;
   try{
     const result=await request('quality/'+track.id+mediaQuery(track,false)+'&cached=1',undefined,false,signal);
     if(signal.aborted||leaving||!owner||result.inspectionVersion!==inspectionVersion||result.source!==track.source||
        result.state!=='ready'||result.partial||key!==inspectionKey(track,track)||!Array.isArray(result.tiers))return;
     const tiers=Object.keys(audioLevels).filter(id=>result.tiers.includes(id));
-    if(tiers.length)cacheTiers(key,{...track,tiers},result);
+    if(tiers.length){
+      syncInspectionVersion(result.inspectionVersion);
+      cacheTiers(key,{...track,tiers},result);
+    }
   }catch{} // A cache miss or a cancelled warm-up never changes playback.
 }
 function forgetInspection(id){

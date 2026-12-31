@@ -1,5 +1,5 @@
 import './quiet.cjs';
-import {chooseLevel,inspected} from './quality-fixture.mjs';
+import {ageInspection,chooseLevel,inspected} from './quality-fixture.mjs';
 // Deliberately vary the resolver response between two searches in one signed session.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -79,7 +79,81 @@ async function autoStart(page,click,downlink=10){
   await click('#account [data-do=preferences]');await click('[data-pref=quality]');await click('[data-do=autoTier]');
   await page.keyboard.press('Escape');
 }
+function freezePlayback(a){
+  const at=a.currentTime;
+  Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+    buffered:{configurable:true,value:{length:0}}});
+  a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
+  a.dispatchEvent(new Event('waiting'));return at;
+}
 const scenarios={
+ async adaptivePartial({page,click,search,audio}){
+   await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.2);
+   await page.route('**/api/quality/**',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['lossless'],partial:true}}));
+   await click('.qualityBadge');await page.locator('[data-do=onlyTier]').waitFor();
+   await click('#qualityMenu [data-do=autoTier]');
+   assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard','a partial ladder must not force lossless');
+ },
+ async adaptivePreload({page,click,audio}){
+   await autoStart(page,click);
+   const {inspectionVersion}=await (await page.request.get(base+'/api/session')).json();
+   await click('#nav [data-view=library]');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.2);
+   await click('main [data-track=s-c] [data-do="more:s-c"]');await click('[data-do="enqueue:s-c"]');
+   await ageInspection(page,1);
+   await page.route('**/api/quality/s-c?*cached=1',r=>r.fulfill({headers:{'X-Music-Levels-Version':inspectionVersion,
+     'X-Music-Levels-TTL':'600000'},json:{source:'netease',state:'ready',tiers:['standard']}}));
+   const cached=page.waitForResponse(r=>r.url().includes('/api/quality/s-c?')&&r.url().includes('cached=1'));
+   await audio.evaluate(a=>a.currentTime=a.duration-7);
+   await (await cached).finished();await page.waitForTimeout(150);
+   await click('#controls [data-do=next]');
+   assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard','use the just-verified next track after a long session');
+ },
+ async adaptiveSubstitute({page,click,search,audio}){
+   await autoStart(page,click);qqFailure='fixture-fallback';
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.5);
+     const first=new URL(await audio.evaluate(a=>a.src));qqFailure=false;
+     const at=await audio.evaluate(freezePlayback);
+     await page.waitForFunction(t=>{
+       const a=document.querySelector('audio');
+       return a.currentTime>t+.1&&!a.seeking&&!a.paused&&document.querySelector('.qualityBadge').title.includes('网易云');
+     },at,{timeout:7000});
+     const next=new URL(await audio.evaluate(a=>a.src));
+     assert.equal(next.searchParams.get('take'),first.searchParams.get('take'),'keep the same replacement recording');
+     assert(['standard','high'].includes(next.searchParams.get('quality')));
+   }finally{qqFailure=false}
+ },
+ async adaptiveGuard({page,click,search,audio}){
+   await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const checks=[],first=await audio.evaluate(a=>a.src);
+   const start=Date.now();
+   await page.route('**/api/active/**',r=>{
+     checks.push(Date.now()-start);
+     return checks.length===1?r.fulfill({status:503,json:{}}):r.fulfill({json:{source:'qq',failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}});
+   });
+   await audio.evaluate(freezePlayback);
+   await page.waitForTimeout(3500);
+   assert.equal(await audio.evaluate(a=>a.src),first,'unknown status does not spend the recovery attempt');
+   await page.locator('#notice').filter({hasText:/限流.*acbd01234567/}).waitFor({timeout:7500});
+   assert.equal(checks.length,2);assert(checks[1]>=6900);
+   assert(!await audio.evaluate(a=>a.getAttribute('src')));
+ },
+ async adaptiveFloor({page,click,search,audio}){
+   await autoStart(page,click,.2);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const first=await audio.evaluate(a=>a.src);
+   await audio.evaluate(freezePlayback);
+   await page.waitForTimeout(3400);
+   assert.equal(await audio.evaluate(a=>a.src),first,'do not reopen the lowest tier early');
+   await click('.mainPlay');await page.waitForTimeout(4100);
+   assert(await audio.evaluate((a,src)=>a.paused&&a.src===src,first),'pause cancels the remaining deadline');
+ },
  async adaptiveStart({page,click,search,audio}){
    await autoStart(page,click,.25);await search('授权状态');
    await click('main [data-track=s-b] .rowPlay');
@@ -110,14 +184,7 @@ const scenarios={
      const stuck=engine==='chromium'?await audio.evaluate(a=>new Promise(resolve=>{
        a.addEventListener('waiting',()=>resolve(a.currentTime),{once:true});
        setTimeout(()=>resolve(-1),7000);
-     })):await audio.evaluate(a=>{
-       // Native pipelines may wait for the entire fixture before starting.
-       const at=a.currentTime;
-       Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
-         buffered:{configurable:true,value:{length:0}}});
-       a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
-       a.dispatchEvent(new Event('waiting'));return at;
-     });
+     })):await audio.evaluate(freezePlayback);
      assert(stuck>.15);
      await page.waitForFunction(at=>{
        const a=document.querySelector('audio');
@@ -161,11 +228,7 @@ const scenarios={
    const attempts=[];
    page.on('request',r=>{if(/\/api\/(audio\/|delegate)/.test(r.url()))attempts.push(r.method())});
    await page.route('**/api/active/**',route=>route.fulfill({json:{source:'qq',failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}}));
-   await audio.evaluate(a=>{
-     Object.defineProperties(a,{currentTime:{configurable:true,value:a.currentTime},readyState:{configurable:true,value:2},
-       buffered:{configurable:true,value:{length:0}}});
-     a.dispatchEvent(new Event('waiting'));
-   });
+   await audio.evaluate(freezePlayback);
    await page.locator('#notice').filter({hasText:/限流.*acbd01234567/}).waitFor({timeout:7000});
    assert.deepEqual(attempts,[],'a rate limit cannot be bypassed with a lower rendition');
  },
