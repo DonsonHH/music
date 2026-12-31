@@ -87,6 +87,36 @@ function freezePlayback(a){
   a.dispatchEvent(new Event('waiting'));return at;
 }
 const scenarios={
+ async waitingCause({page,click,search,audio}){
+   const reports=[];
+   page.on('request',r=>{if(new URL(r.url()).pathname==='/api/diagnostics')reports.push(r.postDataJSON())});
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const src=await audio.evaluate(a=>a.src);
+   await audio.evaluate(async a=>{
+     let at=a.currentTime,ready=4,seeking=false;
+     Object.defineProperties(a,{currentTime:{configurable:true,get:()=>at},readyState:{configurable:true,get:()=>ready},
+       seeking:{configurable:true,get:()=>seeking},buffered:{configurable:true,value:{length:0}}});
+     const emit=name=>a.dispatchEvent(new Event(name));
+     for(const order of ['seek','late-seek','buffer']){
+       ready=2;
+       if(order==='seek'){seeking=true;emit('seeking')}
+       emit('waiting');
+       if(order==='late-seek'){seeking=true;emit('seeking')}
+       await new Promise(done=>setTimeout(done,1200));
+       ready=4;at+=.3;
+       if(seeking){seeking=false;emit('seeked')}
+       at+=.3;
+       if(order!=='seek')emit('timeupdate');
+       emit('playing');emit('timeupdate');
+     }
+     for(const k of ['currentTime','readyState','seeking','buffered'])delete a[k];
+   });
+   await page.waitForTimeout(250);
+   const resumed=reports.filter(r=>r.kind==='playing'&&r.waitMs>=1000);
+   assert.deepEqual(resumed.map(r=>r.seeking),[true,true,false],'one report per wait, including seeks completed before playing');
+   assert.equal(await audio.evaluate(a=>a.src),src);
+ },
  async adaptivePartial({page,click,search,audio}){
    await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');

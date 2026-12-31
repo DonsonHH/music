@@ -469,10 +469,11 @@ function progress(){
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
 let seekRepair,seekRetries=0,previousQuality,rangeRestarted=false,streamStarted=false,starvation,underrun;
 function cancelStarvation(){clearTimeout(starvation);starvation=null;underrun=null}
-let waitingSince,loadingTimer;
+let waitingSince,waitingSeek,loadingTimer;
 function waitingForAudio(){
   if(waitingSince!==undefined||!wantPlayback||audio.ended||audio.error)return;
   waitingSince=performance.now();
+  waitingSeek=audio.seeking||resumePosition!==null;
   // A normal play or a buffered seek should not flash the loading controls.
   loadingTimer=setTimeout(()=>{
     if(!wantPlayback||audio.paused||audio.ended||audio.error||audio.readyState>=3)return clearWaiting();
@@ -480,16 +481,23 @@ function waitingForAudio(){
   },180);
 }
 function clearWaiting(){
-  clearTimeout(loadingTimer);waitingSince=undefined;
+  clearTimeout(loadingTimer);waitingSince=undefined;waitingSeek=false;
   if($('player').classList.contains('loadingAudio')){
     $('player').classList.remove('loadingAudio');controlButtons();
   }
+}
+function finishWaiting(){
+  // timeupdate can precede playing, and seeked can precede both.
+  if(waitingSince===undefined)return;
+  if(streamStarted&&wantPlayback&&!audio.paused&&performance.now()-waitingSince>1000)reportQQ('playing');
+  clearWaiting();
 }
 function playbackPosition(){
   if(resumePosition!==null)return resumePosition;
   return audio.error&&!audio.currentTime?lastPosition:audio.currentTime;
 }
 function requestSeek(position){
+  if(waitingSince!==undefined)waitingSeek=true;
   cancelStarvation();
   clearTimeout(seekRepair);seekRetries=0;
   lyricFollow.reset();
@@ -558,7 +566,10 @@ function bufferEnd(){
   return at;
 }
 audio.onsuspend=()=>bandwidth.resetWindow();
-audio.onseeking=()=>{cancelStarvation();bandwidth.resetWindow()};
+audio.onseeking=()=>{
+  if(waitingSince!==undefined)waitingSeek=true;
+  cancelStarvation();bandwidth.resetWindow();
+};
 audio.onprogress=()=>{
   if(!current?.id.startsWith('s-')||!streamStarted||!wantPlayback||audio.paused||audio.seeking||
     audio.error||playingDetails?.preview||resumePosition!==null)return bandwidth.resetWindow();
@@ -572,7 +583,7 @@ function reportQQ(kind){
   const timing={ms:performance.now()-renditionStart};
   if(waitingSince!==undefined&&(streamStarted||kind!=='playing')){
     timing.waitMs=performance.now()-waitingSince;
-    timing.seeking=audio.seeking;timing.bufferedMs=(bufferEnd()-audio.currentTime)*1000;
+    timing.seeking=waitingSeek||audio.seeking;timing.bufferedMs=(bufferEnd()-audio.currentTime)*1000;
   }
   request('diagnostics',{op:'audio',kind,take,mediaCode:audio.error?.code,...timing},
     false,AbortSignal.timeout?.(3500)).catch(()=>{});
@@ -899,8 +910,8 @@ audio.onplaying=()=>{
   cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
-  if(!streamStarted||waitingSince!==undefined&&performance.now()-waitingSince>1000)reportQQ('playing');
-  clearWaiting();
+  if(!streamStarted)reportQQ('playing');
+  finishWaiting();
   streamStarted=true;
   historyIds=[t.id,...historyIds.filter(x=>x!==t.id)].slice(0,100);
   if(owner){
@@ -1027,7 +1038,7 @@ audio.onerror=async()=>{
 };
 audio.onended=()=>{clearWaiting();cancelHandover();if(timerEnd===-1||timerEnd>0&&Date.now()>=timerEnd){setSleep('off');updateSleep();toast('定时已结束');return}if(wantPlayback)step(1,true)};
 audio.ontimeupdate=()=>{
-  if(waitingSince!==undefined&&audio.readyState>=3&&!audio.seeking&&audio.currentTime>lastPosition)clearWaiting();
+  if(waitingSince!==undefined&&audio.readyState>=3&&!audio.seeking&&audio.currentTime>lastPosition)finishWaiting();
   if(audio.readyState>=1&&!audio.error&&!audio.seeking&&resumePosition===null)lastPosition=audio.currentTime;
   progress();
   if(prefs.preload)preloadAudio();
