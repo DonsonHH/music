@@ -115,14 +115,21 @@ try{
   await one('#now strong.movingTitle').waitFor({timeout:3000});
   assert(await one('#now .open').evaluate(b=>b.offsetWidth<=300&&b.querySelector('strong span').offsetWidth>b.querySelector('strong').clientWidth));
   const manage=one('[data-do="browse:manage"]'),shelf='#modal .shelfRow';
-  await manage.click({timeout:4000});
+  await page.setViewportSize({width:1119,height:717});
+  // Measure from the actual click, excluding the driver's wait for resize frames.
+  await manage.evaluate(b=>b.addEventListener('click',()=>performance.mark('manage-click'),{once:true}));
+  await manage.click();
   await one(shelf).waitFor();
+  assert(await one(shelf).evaluate(()=>performance.now()-performance.getEntriesByName('manage-click')[0].startTime<4000));
+  await settle('#modal');
   const row=i=>page.locator(shelf).nth(i);
-  await page.setViewportSize({width:1119,height:717});await settle('#modal');
   await hover('.shelfRow [data-shelf=down]');
   assert(await one('.shelfList').evaluate(el=>el.scrollWidth===el.clientWidth&&el.scrollHeight>el.clientHeight),
     'hovering the rightmost button must leave just the vertical scroll range');
   await hover('#modal [data-do=close]');
+  await hover('.shelfFoot [data-shelf=reset]');
+  await hover('.shelfFoot .primary');
+  await hover('.shelfRow [data-shelf=hide]');
   await page.setViewportSize({width:2278,height:1237});
   await row(2).locator('[data-shelf=up]').press('Enter');
   await row(1).locator('[data-shelf=up]').press('Enter');
@@ -176,6 +183,7 @@ try{
   await one('#browseHome .card[title="远方的山谷"]').waitFor({timeout:4000});
   assert.equal(await page.locator('#browseHome .card').count(),3,'a visit to all playlists must not truncate hidden-only preferences');
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
+  await hover('.qualityBadge');
   const profile=one('#account .profile');
   await profile.click();await settle(menu);
   assert.equal(await one('dialog').isVisible(),false);assert.equal(await page.locator('#playerMenu [role=menuitem]').count(),4);

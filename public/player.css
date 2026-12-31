@@ -38,7 +38,8 @@
 @media(forced-colors:active){.levelTrack,.levelThumb{border:1px solid CanvasText}.levelFill{background:Highlight;forced-color-adjust:none}.automaticTier[aria-pressed=true]{outline:1px solid Highlight}}
 .qualityBadge{white-space:nowrap;line-height:1.2;display:inline-flex;gap:6px;align-items:center;min-width:64px;min-height:38px;padding:4px 9px;border-radius:var(--r-md);font-size:12px;color:var(--font);background:var(--hover);font-variant-numeric:tabular-nums}
 .qualityBadge .platformMark{width:17px;height:17px}.qualityBadge b{font-weight:600}
-.qualityBadge[aria-expanded=true],.qualityBadge:hover{color:var(--accent);background:var(--active)}
+.qualityBadge[aria-expanded=true]{color:var(--accent);background:var(--active)}
+.qualityBadge:hover{box-shadow:var(--button-edge)}
 .prefLevel{justify-content:flex-start;min-width:148px;gap:10px;padding:9px 13px;background:var(--surface);border-radius:var(--r-sm);color:var(--font);font-size:14px}
 .prefLevel svg{color:var(--accent)}
 .prefLevel svg:last-child{margin-left:auto;color:var(--muted)}

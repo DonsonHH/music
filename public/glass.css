@@ -355,6 +355,8 @@ body #player #tools [data-do=lyricView]{
 }
 body #stage .stageMeta .ic.liked{color:#ffb3c9}
 @media(hover:hover) and (pointer:fine){
+  /* Screen blending needs a light backing inside an isolated icon. */
+  body.light:not(.immersive) .ic{--hover:#ffffffe6}
   body :is(#stage .stageTop,#stage .stageMeta,#playlistNav .sectionLabel,#rail .railTools) button:enabled:hover,
   body #player #tools [data-do=lyricView]:enabled:hover,
   #queue .queueCap .ic:enabled:hover,#content .track .ic:enabled:hover,#modal .ic:enabled:hover{

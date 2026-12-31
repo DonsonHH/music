@@ -65,7 +65,7 @@ header:empty:before{content:"";grid-column:2;width:100%;height:68%;border-radius
 .dots{position:absolute;bottom:16px;display:flex;gap:6px;left:50%;transform:translateX(-50%)}
 .dots button{height:20px;width:7px}.dots button:before{content:'';width:100%;height:6px;border-radius:var(--r-sm);background:#ffffff80}.dots button.on{width:22px}.dots button.on:before{background:white}
 .pager{position:absolute;bottom:23px;right:26px;gap:9px}.pager .ic{width:32px;height:32px;background:#17152c73;color:white;border:1px solid #ffffff33}
-.heading{margin:32px 0 18px}.link{font-size:13px;color:var(--muted);gap:3px}.link:hover{color:var(--accent)}
+.heading{margin:32px 0 18px}.link{font-size:13px;color:var(--muted);gap:3px}
 .cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(15px,1.45vw,28px)}
 .card{display:block;min-width:0;text-align:left}
 .art{aspect-ratio:1;position:relative;overflow:hidden;border-radius:var(--r-md);box-shadow:0 6px 18px #08060e17;background:var(--surface);margin-bottom:12px}
