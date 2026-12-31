@@ -643,7 +643,8 @@ audio.onwaiting=audio.onstalled=()=>{
   if(!audio.paused&&audio.readyState<3)waitingForAudio();
   if(!current?.id.startsWith('s-')||
     starvation||recheckBuffer||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
-  const source=playingDetails?.source||current.source,qq=owner&&source==='qq';
+  const actualSource=()=>playingDetails?.source||current.source;
+  const isQQ=()=>owner&&actualSource()==='qq';
   const starving=()=>{
     if(audio.seeking||waitingSeek||resumePosition!==null||handover||navigator.onLine===false)return false;
     // A decoder can still be waiting with a few seconds of slowly refilling data.
@@ -651,28 +652,46 @@ audio.onwaiting=audio.onstalled=()=>{
     return audio.duration-audio.currentTime>3&&
       (ahead<.5||ahead<4*prefs.speed&&rate>0&&rate<bitrate()*prefs.speed);
   };
-  const auto=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(source);
-  if(!qq&&!auto)return;
+  const auto=()=>qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(actualSource());
+  if(!isQQ()&&!auto())return;
   const start=performance.now();
+  const remaining=()=>7000-(performance.now()-start);
+  let checks=0;
   const key=playKey,position=audio.currentTime;
   const stalled=()=>key===playKey&&!leaving&&wantPlayback&&!handover&&!rangeRestarted&&!audio.paused&&!audio.error&&
     !audio.ended&&audio.readyState<3&&Math.abs(audio.currentTime-position)<=.1;
+  function watchBuffer(){
+    cancelStarvation();
+    if(isQQ())starvation=setTimeout(recover,Math.max(0,Math.ceil(remaining())));
+    // A partial refill can leave the decoder waiting without a second event.
+    if(auto()&&checks<2)recheckBuffer=()=>{
+      if(!stalled())return cancelStarvation();
+      if(!starving())return;
+      recheckBuffer=null;underrun=start;
+      clearTimeout(starvation);
+      const delay=start<backoffUntil?1000:2500;
+      starvation=setTimeout(recover,Math.max(0,delay-(performance.now()-start)));
+    };
+  }
   async function recover(){
     const timer=starvation;
     const adaptive=underrun!=null;
     recheckBuffer=null;
     if(!stalled())return cancelStarvation();
+    if(adaptive&&!starving()&&(!isQQ()||remaining()>0))return watchBuffer();
     // A browser may report only waiting after a refused Range request.
+    checks++;
     const status=await request('active/'+current.id+playParams,undefined,false,AbortSignal.timeout?.(1500)).catch(()=>null);
     if(starvation!==timer)return;
-    if(!stalled()||adaptive&&!starving())return cancelStarvation();
+    if(!stalled())return cancelStarvation();
+    const source=actualSource(),qq=isQQ();
+    if(adaptive&&!status?.noRetry&&!starving()&&(!qq||remaining()>0))return watchBuffer();
     const confirmed=status?.source===source&&!status.preview;
     let lower;
-    if(adaptive&&confirmed&&!status.noRetry&&!status.failed)lower=rememberUnderrun(source);
+    if(adaptive&&auto()&&starving()&&confirmed&&!status.noRetry&&!status.failed)lower=rememberUnderrun(source);
     // Only a confirmed downgrade can spend the recovery attempt early.
-    const remaining=7000-(performance.now()-start);
-    if(qq&&!lower&&!status?.noRetry&&remaining>0){
-      starvation=setTimeout(recover,Math.ceil(remaining));return;
+    if(qq&&!lower&&!status?.noRetry&&remaining()>0){
+      starvation=setTimeout(recover,Math.ceil(remaining()));return;
     }
     cancelStarvation();
     if(!confirmed){
@@ -687,19 +706,8 @@ audio.onwaiting=audio.onstalled=()=>{
     if(status.noRetry)return refuseReopen(status);
     restartStream(lower,source);
   }
-  if(qq)starvation=setTimeout(recover,7000);
-  if(auto){
-    // A decoder may fire waiting just once, before its first useful rate sample.
-    recheckBuffer=()=>{
-      if(!stalled())return cancelStarvation();
-      if(!starving())return;
-      recheckBuffer=null;underrun=start;
-      clearTimeout(starvation);
-      const delay=start<backoffUntil?1000:2500;
-      starvation=setTimeout(recover,Math.max(0,delay-(performance.now()-start)));
-    };
-    recheckBuffer();
-  }
+  watchBuffer();
+  recheckBuffer?.();
 };
 // Only an in-flight quality change may use this one-shot recovery. Resolve
 // afresh in the current profile, without replaying a grant or manual retry.

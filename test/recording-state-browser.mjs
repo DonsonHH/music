@@ -348,6 +348,45 @@ const scenarios={
      },src,{timeout:4700});
    }
  },
+ async adaptiveRegrowth({page,click,audio}){
+   await autoStart(page,click,0);
+   await page.route('**/api/active/s-c?*',r=>r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}}));
+   await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('高品质'));
+   const first=await audio.evaluate(a=>a.src);
+   await audio.evaluate(async a=>{
+     const at=a.currentTime;
+     let ahead=.05;
+     Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+       buffered:{configurable:true,value:{length:1,start:()=>0,end:()=>at+ahead}}});
+     a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
+     a.dispatchEvent(new Event('waiting'));
+     await new Promise(done=>setTimeout(done,1750));
+     ahead=1.2;a.dispatchEvent(new Event('suspend'));a.dispatchEvent(new Event('progress'));
+     await new Promise(done=>setTimeout(done,1450));
+     ahead=1.8;a.dispatchEvent(new Event('progress'));
+   });
+   await page.waitForFunction(src=>{
+     const a=document.querySelector('#audio');
+     return a.src!==src&&a.src.includes('quality=standard')&&!a.paused&&!a.seeking&&a.currentTime>.4;
+   },first,{timeout:3100});
+ },
+ async adaptiveLateSource({page,click,search,audio}){
+   await autoStart(page,click,0);
+   const release=Promise.withResolvers();
+   await page.route('**/api/active/s-b?*',async r=>{
+     await release.promise;
+     await r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
+   });
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5);
+   const first=new URL(await audio.evaluate(a=>a.src));
+   try{await audio.evaluate(freezePlayback)}finally{release.resolve()}
+   await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云'));
+   await page.waitForFunction(()=>document.querySelector('#audio').src.includes('quality=standard'),null,{timeout:5600});
+   const next=new URL(await audio.evaluate(a=>a.src));
+   assert.equal(next.searchParams.get('take'),first.searchParams.get('take'),'late metadata still identifies the active replacement');
+ },
  async adaptiveWait({page,click,search,audio}){
    // The fixture is MP3. Pin the delivered tier so decoder metadata timing
    // cannot turn this lossless-to-high case into a standard-to-standard one.
@@ -991,6 +1030,32 @@ const scenarios={
    assert.equal(await page.locator('#verses small').count(),0,'respect manual selection');
    assert.deepEqual(requests,['s-b','s-c','s-b']);
    assert.equal(await audio.evaluate(a=>a.src),stream);
+ },
+ async translatedPreferenceRace({page,click,search}){
+   const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
+   const hold=Promise.withResolvers();
+   let checks=0;
+   await page.route('**/api/lyrics/**',async r=>{
+     const alt=r.request().url().includes('/s-c?');
+     if(alt){checks++;await hold.promise}
+     await r.fulfill({json:{lrc:alt?original+'\n[00:00]纸船':original,source:alt?'netease':'qq'}});
+   });
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   const reply=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
+   await click('#now .open');await page.locator('#verses .active').waitFor();
+   const select=async label=>{
+     await page.getByRole('combobox',{name:'歌词显示'}).click();
+     await page.getByRole('option',{name:label,exact:true}).click();
+   };
+   try{
+     await click('[data-do=collapse]');await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+     await select('仅原文');
+   }finally{hold.resolve()}
+   await (await reply).finished();await page.waitForTimeout(120);
+   assert.equal(await page.locator('#verses small').count(),0);
+   await select('仅译文');
+   await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent==='纸船');
+   assert.equal(checks,1,'reuse a verified translation received while viewing originals');
  },
  async translatedGuard({page,click,search}){
    const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
