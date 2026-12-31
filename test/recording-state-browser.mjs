@@ -376,16 +376,21 @@ const scenarios={
    const release=Promise.withResolvers();
    await page.route('**/api/active/s-b?*',async r=>{
      // Allow WebKit's failed first read to complete its normal delegation.
-     if(await audio.evaluate(a=>!!a.error))return r.continue();
+     if(engine==='webkit'&&await audio.evaluate(a=>!!a.error))return r.continue();
      await release.promise;
      await r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
    });
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5);
    const first=new URL(await audio.evaluate(a=>a.src));
-   try{await audio.evaluate(freezePlayback)}finally{release.resolve()}
+   let at;
+   try{at=await audio.evaluate(freezePlayback)}finally{release.resolve()}
    await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云'));
-   await page.waitForFunction(()=>document.querySelector('#audio').src.includes('quality=standard'),null,{timeout:5600});
+   await page.waitForFunction(at=>{
+     const a=document.querySelector('#audio');
+     return a.src.includes('quality=standard')&&a.currentTime>at+.1&&!a.paused&&!a.seeking&&
+       document.querySelector('.qualityBadge').title.includes('网易云');
+   },at,{timeout:5600});
    const next=new URL(await audio.evaluate(a=>a.src));
    assert.equal(next.searchParams.get('take'),first.searchParams.get('take'),'late metadata still identifies the active replacement');
  },
