@@ -878,7 +878,9 @@ function adjacent(dir,ended=false){
 }
 function step(dir,ended=false){
   const next=adjacent(dir,ended);
-  if(next)play(next);
+  if(!next)return;
+  if(ended&&next===current.id)play(next,null,{keepQuality:true,manualSource:lockedRecording===next});
+  else play(next);
 }
 async function skipSample(){
   const key=++playKey,track=current,position=playbackPosition();

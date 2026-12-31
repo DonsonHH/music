@@ -87,6 +87,30 @@ function freezePlayback(a){
   a.dispatchEvent(new Event('waiting'));return at;
 }
 const scenarios={
+ async repeatSelection({page,click,search,pick,audio}){
+   await autoStart(page,click);await search('指定音源');await pick('qq');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.35);
+   await click('.qualityBadge');await chooseLevel(page,'标准');await page.keyboard.press('Escape');
+   await page.waitForFunction(()=>{
+     const a=document.querySelector('#audio');return a.src.includes('quality=standard')&&!a.paused&&!a.seeking&&a.currentTime>.25;
+   });
+   const query=()=>audio.evaluate(a=>Object.fromEntries(new URL(a.src).searchParams));
+   const initial=await query();
+   assert.equal(initial.fallback,'0');
+   await click('#controls [data-do=loop]');await click('#controls [data-do=loop]');
+   assert.equal(await page.locator('#controls [data-do=loop]').getAttribute('aria-label'),'单曲循环');
+   await audio.evaluate(a=>{a.currentTime=a.duration-.4});
+   await page.waitForFunction(take=>{
+     const a=document.querySelector('#audio');
+     return new URL(a.src).searchParams.get('take')!==take&&a.currentTime>.1&&a.currentTime<10&&!a.paused;
+   },initial.take);
+   const repeated=await query();
+   assert.equal(repeated.quality,'standard','a loop is the same song');
+   assert.equal(repeated.fallback,'0','keep the user-selected source on repeat');
+   await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   assert.equal((await query()).fallback,'1');
+   assert.equal((await query()).quality,'lossless','a different song goes back to automatic mode');
+ },
  async waitingCause({page,click,search,audio}){
    const reports=[];
    page.on('request',r=>{if(new URL(r.url()).pathname==='/api/diagnostics')reports.push(r.postDataJSON())});
