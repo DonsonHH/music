@@ -13,8 +13,9 @@ const error=(status,message)=>{throw Object.assign(Error(message),{status})};
 // This decision sticks to the binding. Accept only an affirmative status,
 // never an expiry mentioned in a retry suggestion or list of possible causes.
 function qqExpired(warning){
-  if(/[?？]|可能|是否|不确定|未过期|未失效|(?:未能|无法)(?:判断|确认|确定)|\b(?:may|might|possibly|not|unknown|unconfirmed|uncertain)\b|(?:cannot|unable to) confirm|[，,。.!！;；]\s*(?:或|or\b)/i.test(warning))return false;
-  const status=warning.trim().split(/[，,。.!！;；]/,1)[0].trim()
+  // Only a known sign-in instruction can follow a definitive status.
+  const status=warning.trim().replace(/[。.!！]$/,'')
+    .replace(/[，,。.!！;；]\s*(?:请您?(?:重新)?(?:扫码(?:登录)?|登录(?:或扫码)?|授权)(?:后重试)?|please (?:log|sign) in again)$/i,'').trim()
     .replace(/^QQ\s*(?:音乐)?\s*[:：]?\s*/i,'').replace(/^(?:您的?|你的?|当前|该)?(?:账号|账户)?\s*/,'');
   return status.split('或').every(part=>/^(?:尚?未登录|(?:授权|登录(?:状态|态|凭证)?|凭证|cookie|token|session)\s*(?:已(?:经)?)?(?:失效|过期))$/i.test(part.trim()))||
     /^(?:(?:login )?(?:cookie|token|session) (?:has (?:already )?|is )?expired|(?:invalid|expired) (?:cookie|token|session))$/i.test(status);
