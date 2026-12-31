@@ -44,7 +44,7 @@ body.compactRail{--rail:72px}
 #sideFoot{padding:8px 0 0;flex:none}
 .railTools{border-top:1px solid var(--line);margin:9px 1px 0;padding:11px 0 0;display:flex;align-items:center;justify-content:space-between;gap:4px}
 .railTools button{color:var(--muted);height:40px;font-size:13px;gap:7px;border-radius:13px;padding-inline:11px;white-space:nowrap}
-.railTools button:hover{color:var(--font);background:var(--tile)}
+.railTools button:hover{background:var(--tile)}
 .railTools .quickTheme{background:var(--tile);box-shadow:var(--tile-rim);color:var(--font)}
 .quickTheme svg:first-child{color:var(--accent)}
 .railTools [data-do=foldRail] svg{transition:rotate .23s var(--morph)}
@@ -97,8 +97,9 @@ body:not(.immersive) #notice{left:calc(50% + var(--workspace)/2);max-width:calc(
 #browseHome .heading .link:hover{background:var(--tile)}
 #browseHome .heading [data-do="browse:manage"]{margin:0 auto 0 6px;color:var(--muted);width:34px;height:34px}
 #modal:has(#playlistShelf){width:min(510px,96vw);padding:18px}
-.shelfList{max-height:min(58dvh,480px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.shelfRow{display:flex;align-items:center;gap:4px;min-height:48px;border-bottom:1px solid var(--line)}
+.shelfList{max-height:min(58dvh,480px);overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* Leave room for the rightmost control to grow on press. */
+.shelfRow{display:flex;align-items:center;gap:4px;min-height:48px;padding-inline:2px;overflow:clip;border-bottom:1px solid var(--line)}
 .shelfRow>span{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px;margin-inline:4px}
 .shelfRow>svg{flex:none;color:var(--muted);margin-left:4px}
 #modal .shelfRow .ic{width:36px;height:36px;color:var(--muted);outline-offset:-2px}

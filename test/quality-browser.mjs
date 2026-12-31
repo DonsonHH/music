@@ -239,6 +239,7 @@ try{
   const started=Promise.withResolvers(),finish=Promise.withResolvers(),seen=[];
   const capability=async route=>{
     const params=new URL(route.request().url()).searchParams;
+    if(params.get('cached')==='1')return route.fulfill({json:{source:'qq',state:'uncached',tiers:[]}});
     seen.push([params.get('scope'),params.has('refresh')]);
     if(seen.length===1){started.resolve();await finish.promise}
     const modes=[['standard','lossless'],['high'],[],['standard','high','lossless']];

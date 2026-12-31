@@ -667,7 +667,8 @@ function preloadAudio(){
   if(!track||track.preview||!idle&&track.id===current.id)return;
   const controller=new AbortController();
   upcoming={id:track.id,controller};
-  const cover=sourceImages(track)[0];
+  // The idle dock already requested the correct responsive cover.
+  const cover=idle?null:sourceImages(track)[0];
   if(/^\/api\/cover\/[\w-]+$/.test(cover))coverQueue.preload(cover);
   else if(cover?.startsWith('/art/')){
     const image=new Image();image.fetchPriority='low';image.src=artworkURL(cover.replace('/art/','/compact/'));

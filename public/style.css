@@ -16,7 +16,7 @@ strong,b{font-weight:600}small,time{color:var(--muted);font-weight:400}
 .brand{height:86px;flex:none;align-self:flex-start;font-size:clamp(18px,1.46vw,23px);letter-spacing:-.75px;font-weight:750;gap:0;margin:0 0 22px 8px;white-space:nowrap}
 .brand img{width:34px;margin-right:9px}.brand span{font-weight:450;margin-left:4px}
 .navrow{width:100%;justify-content:flex-start;border-radius:var(--r-sm);height:46px;gap:15px;padding:0 16px;color:var(--muted);font-weight:500;margin:2px 0;white-space:nowrap}
-.navrow:hover,.ic:hover:not(:disabled),.option:hover{background:var(--hover);color:var(--font)}
+.navrow:hover,.ic:hover:not(:disabled),.option:hover{background:var(--hover)}
 .navrow.selected{background:var(--active);color:var(--accent);font-weight:600}
 #playlistNav{border-top:1px solid var(--line);padding-top:17px;margin-top:22px}
 .sectionLabel,.heading,.stageTop,.subhead,.stageMeta{display:flex;align-items:center;justify-content:space-between}
@@ -196,6 +196,8 @@ background:linear-gradient(90deg,#141632ee,#29203c99 51%,#14172a4d),url(/compact
 .qualityJump:hover{background:#ffffff44;color:white}
 .prefBox{background:var(--tile);border:1px solid var(--line);border-radius:var(--r-lg);padding:0 25px}
 .prefRow,.platformLine{gap:18px;min-height:72px;font-size:15px}
+.prefRow:has(#preloadHint){padding-block:10px}
+#preloadHint{display:block;margin-top:3px;font-size:13px;line-height:1.45}
 .prefRow+.prefRow,.platformLine+.platformLine{border-top:1px solid var(--line)}
 .prefRow select{border:1px solid var(--line);padding:9px 13px;border-radius:var(--r-sm);color:var(--font);font:inherit;font-size:14px;min-width:148px;cursor:pointer;background:var(--surface)}
 .prefRow input[role=switch]{flex:none;appearance:none;position:relative;width:43px;height:25px;border-radius:var(--r-pill);background:#85828f66;cursor:pointer;transition:background .18s}

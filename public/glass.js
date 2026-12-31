@@ -17,7 +17,7 @@ function updateGlassLabel(el,html){
 const glassControls=(()=>{
   const panel=actionBars+','+passiveGlass;
   const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
-  const ignore='#verses,.queueRows,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
+  const ignore='#verses,.queueRows,.shelfRow,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
   let wanted,loading=false,failed=false;
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){

@@ -68,7 +68,11 @@ try{
   delivered.length=0;
   page.setDefaultTimeout(42000);
   page.on('pageerror',e=>issues.push(e.name));
-  page.on('request',r=>requests.push(new URL(r.url()).pathname));
+  page.on('request',r=>{
+    const u=new URL(r.url());
+    if(u.pathname==='/api/audio/coast'&&u.searchParams.has('preload'))return;
+    requests.push(u.pathname);
+  });
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.querySelectorAll('.card .art img').length===6&&
     [...document.querySelectorAll('.card .art img')].every(i=>i.complete&&i.naturalWidth>0));

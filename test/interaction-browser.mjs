@@ -95,11 +95,11 @@ async function check(width,mode){
     assert.equal(await page.locator('.adjust').getByRole('slider').count(),3);
     const marker=page.locator('[data-pref=coverProgress]+.switchDrop');
     const before=await marker.count()?await marker.boundingBox():null;
-    await page.locator('[data-pref=coverProgress]').uncheck();
+    await page.locator('[data-pref=coverProgress]').check();
     await page.waitForFunction(x=>{
       const glyph=document.querySelector('[data-pref=coverProgress]+.switchDrop');
-      if(glyph&&x!==null)return glyph.getBoundingClientRect().x<x-12;
-      return document.querySelector('[data-pref=coverProgress]')?.getAttribute('aria-checked')==='false';
+      if(glyph&&x!==null)return glyph.getBoundingClientRect().x>x+12;
+      return document.querySelector('[data-pref=coverProgress]')?.getAttribute('aria-checked')==='true';
     },before?.x??null);
     await page.locator('[data-pref=font]').fill('120');
     await wait(()=>document.querySelector('[data-value=font]').textContent==='120%');

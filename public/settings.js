@@ -3,7 +3,7 @@ const defaultLevels=['standard','high','lossless','hires'];
 const playbackSpeeds=[.5,.75,1,1.25,1.5,1.75,2];
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',speed:1,fallback:true,preload:false,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:false,coverProgress:true,colorMarks:false};
+const prefsDefault={quality:'high',speed:1,fallback:true,preload:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:true,coverProgress:false,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0,accountCheck;
 let qqCheck,qqHint;
@@ -717,12 +717,12 @@ function preferencePage(){
       <div class="prefRow"><span>默认在线音质</span><button class="prefLevel" data-pref="quality" data-do="quality" value="${prefs.quality}">${icon('wave',17)}<span>${qualityLabels[prefs.quality]}</span>${icon('down',14)}</button></div>
       ${choice('优先音源','priority',{auto:'自动',...platformNames})}
       <label class="prefRow"><span>播放失败时自动换源</span><span class="switchGlass"><input aria-label="播放失败时自动换源" role="switch" type="checkbox" data-pref="fallback" ${prefs.fallback?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
-      <label class="prefRow"><span>智能预加载</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="preload" ${prefs.preload?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+      <label class="prefRow"><span>智能预加载<small id="preloadHint">提前准备下一首的封面和已知音质。站内音频还会缓冲开头几秒。</small></span><span class="switchGlass"><input aria-label="智能预加载" aria-describedby="preloadHint" role="switch" type="checkbox" data-pref="preload" ${prefs.preload?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
       ${owner?`<label class="prefRow"><span>隐藏 Live、Remix、Demo 等版本</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="clean" ${prefs.clean?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
       <label class="prefRow"><span>隐藏不足 60 秒的试听</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="short" ${prefs.short?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>`:''}
       <div class="prefRow"><span id="sleepLabel">${sleepText()}</span>${glassChoice('睡眠定时',
         sleepChoices(),sleepValue(),'id="sleepSelect" data-pref="sleep"')}</div></section>
-      <p class="prefHint">优先音源用于搜索排序和自动换源。预加载会提前准备封面和已知音质，站内音频还会缓冲开头几秒。</p>`;
+      <p class="prefHint">优先音源用于搜索排序和自动换源。</p>`;
   }else if(settingsTab==='appearance'){
     inner=prefPreview()+`<section class="prefBox">
        ${choice('主题','theme',themeItems)}
@@ -799,7 +799,7 @@ function resetPreferences(){
   }else{
     for(const k of ['priority','quality','speed','fallback','preload','clean','short','merge'])prefs[k]=prefsDefault[k];
     applySpeed(audio);
-    setSleep('off');temporaryQuality='';changeStream();
+    setSleep('off');temporaryQuality='';changeStream();preloadAudio();
   }
   save(prefName(),prefs);applyAppearance();shell();render();
 }

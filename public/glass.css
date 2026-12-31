@@ -31,17 +31,16 @@ dm-skin[data-glass-host]{
 .heroActs [data-glass=tinted]>dm-skin{background-color:#f7f4ff}
 [data-glass=hybrid]>dm-skin,[data-glass=frosted]>dm-skin{background:transparent}
 body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
-body [data-glass-mounted]:where(:not(#player *,#stage *,#queue *,#rail .sectionLabel .ic,.railTools *,.track .ic,.sourceActions *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
+body [data-glass-mounted]:where(:not(#player *,#stage *,#queue *,.ic,.railTools *,.sourceActions *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
 /* Keep white and secondary labels readable during the brightest press.
    Only the optical backing is blended, never the control or its content. */
-body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *,#queue *,#rail .sectionLabel .ic,.railTools *,.track .ic,.sourceActions *)){
+body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *,#queue *,.ic,.railTools *,.sourceActions *)){
   background:color-mix(in srgb,var(--glass-tint) 78%,transparent)!important
 }
 body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted])>dm-skin[data-glass-ready]{opacity:.62}
-/* A hover must not replace the transport's clear backing with an opaque
-   dark tile. Keep its normal surface and blend only the optical highlights. */
-body :is(#player,#stage,#queue,#rail .sectionLabel,#rail .railTools,.track,.sourceActions) [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:.24;mix-blend-mode:screen}
-body :is(#player,#stage,#queue,#rail .sectionLabel,#rail .railTools,.track,.sourceActions) [data-glass-mounted]:not(:hover,:focus-visible,:active)>dm-skin[data-glass-ready]{opacity:0}
+/* Keep icon colours and pressed surfaces intact. Blend only optical highlights. */
+body :is(#player *,#stage *,#queue *,.ic,#rail .railTools *,.track *,.sourceActions *)[data-glass-mounted]>dm-skin[data-glass-ready]{opacity:.24;mix-blend-mode:screen}
+body :is(#player *,#stage *,#queue *,.ic,#rail .railTools *,.track *,.sourceActions *)[data-glass-mounted]:not(:hover,:focus-visible,:active)>dm-skin[data-glass-ready]{opacity:0}
 body.immersive #player #tools .ic:hover,body.immersive #player #tools .qualityBadge:hover{background-color:#ffffff26;color:white}
 body #search[data-glass-mounted]:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 body.still dm-skin{display:none}
@@ -358,9 +357,10 @@ body #stage .stageMeta .ic.liked{color:#ffb3c9}
 @media(hover:hover) and (pointer:fine){
   body :is(#stage .stageTop,#stage .stageMeta,#playlistNav .sectionLabel,#rail .railTools) button:enabled:hover,
   body #player #tools [data-do=lyricView]:enabled:hover,
-  #queue .queueCap .ic:enabled:hover,#content .track .ic:enabled:hover{
+  #queue .queueCap .ic:enabled:hover,#content .track .ic:enabled:hover,#modal .ic:enabled:hover{
     background-color:var(--hover);box-shadow:var(--button-edge)
   }
+  #modal .shelfRow .ic[aria-pressed=true]:hover{background:var(--tile);box-shadow:var(--button-edge)}
   #queue .queueModes button:enabled:hover{background-color:#ffffff14}
 }
 body #player #controls .ic:not(.mainPlay){background:none;box-shadow:none}

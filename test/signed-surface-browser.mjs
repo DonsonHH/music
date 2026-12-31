@@ -473,6 +473,12 @@ async function settingsControls(){
   await page.locator('[data-do="tab:appearance"]').hover();
   await waitForOptics(page);
   const ready=await page.evaluate(()=>window.dmGlass?.status==='ready'&&!window.testNative);
+  const warm=page.getByRole('switch',{name:'智能预加载',exact:true});
+  if(ready)await page.locator('dm-widget[data-setting=preload] [role=switch]').waitFor({timeout:3200});
+  assert(await warm.isChecked());
+  assert(await warm.evaluate(b=>document.getElementById(b.getAttribute('aria-describedby'))?.textContent.includes('下一首')));
+  await warm.press('Space');assert(!await warm.isChecked());
+  await warm.press('Space');assert(await warm.isChecked());
   await press('[data-do="tab:appearance"]');
   if(ready){
     await page.locator('dm-widget[data-setting=font] canvas').first().waitFor({state:'attached',timeout:3200});

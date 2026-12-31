@@ -50,10 +50,10 @@ try{
   await page.addInitScript(watch);
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.waitForSelector('#now strong');
   await click('#account [data-do=preferences]');
-  const toggle=page.locator('[data-pref=preload]');
-  assert.equal(await toggle.count(),1);assert(!await toggle.isChecked());
-  assert(!requests.some(r=>r.path.startsWith('audio/')));
-  await toggle.check();
+  const toggle=page.getByRole('switch',{name:'智能预加载',exact:true});
+  assert.equal(await toggle.count(),1);assert(await toggle.isChecked());
+  assert(await toggle.evaluate(b=>document.getElementById(b.getAttribute('aria-describedby'))?.textContent.includes('下一首')));
+  assert(!requests.some(r=>r.path.startsWith('audio/')&&!r.warm));
   const delegated=engine==='webkit'&&await page.evaluate(()=>navigator.platform==='Win32');
   if(delegated){
     await page.waitForTimeout(450);
@@ -69,7 +69,9 @@ try{
     assert(!requests.some(r=>r.path==='history'));
     console.log(engine,'opening preload',first);
     await toggle.uncheck();await page.waitForFunction(()=>!warmAudio[0].getAttribute('src'));
-    await toggle.check();
+    await page.reload({waitUntil:'domcontentloaded'});await toggle.waitFor();
+    assert(!await toggle.isChecked());assert.equal(await page.evaluate(()=>warmAudio.length),0);
+    await click('[data-do=resetPrefs]');assert(await toggle.isChecked());
   }
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('#now strong');
   if(!delegated){
@@ -116,7 +118,6 @@ try{
   guest.on('pageerror',e=>errors.push(e.message));
   await guest.addInitScript(watch);
   await guest.addInitScript(()=>{
-    localStorage.setItem('dm.visitor.preferences','{"preload":true}');
     const connection=Object.assign(new EventTarget(),{saveData:true});
     Object.defineProperty(navigator,'connection',{value:connection});
   });

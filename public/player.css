@@ -116,9 +116,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   #tools .qualityBadge{min-width:43px;padding-inline:3px;font-size:10px}
 }
 @media(hover:hover){
-  #player .ic:not(:disabled):hover,.stageTop button:hover,.stageMeta .ic:hover{background:var(--hover);color:var(--font)}
-  #player .ic.liked:hover,.stageMeta .ic.liked:hover{color:#ff97a7}
-  #controls .ic.accent:hover{color:var(--accent)}
+  #player .ic:not(:disabled):hover,.stageTop button:hover,.stageMeta .ic:hover{background:var(--hover)}
 }
 /* Immersive listening. Sample the cached cover into a very small canvas once. */
 body.immersive{--stageTop:clamp(62px,9dvh,96px);--stageBottom:clamp(124px,17dvh,166px);--stageWidth:min(84vw,1270px)}

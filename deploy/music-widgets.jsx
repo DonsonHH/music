@@ -102,7 +102,7 @@ export function collectionSearch(bar,find){
 
 const items=new Map();
 const inputSelector='input[data-pref],input[data-discovery-filter]';
-const domain=['colorMarks','coverProgress','dockLyrics','short','clean','fallback','merge','font','offset','motion'];
+const domain=['colorMarks','coverProgress','dockLyrics','short','clean','fallback','preload','merge','font','offset','motion'];
 function keepSwitchOnScroll(slot,control){
   let press,cancelled=false;
   // A click on the caption is forwarded by the outer label. That is a
@@ -193,6 +193,7 @@ function mount(input,onInput){
     const control=entry.control=slot.querySelector(range?'input[type=range]':filter?'[role=checkbox]':'[role=switch]');
     if(!control)return release(slot);
     control.setAttribute('aria-label',label);
+    if(input.hasAttribute('aria-describedby'))control.setAttribute('aria-describedby',input.getAttribute('aria-describedby'));
     control.dataset[filter?'discoveryFilter':'pref']=key;
     if(key==='motion')keepMotionDrag(slot,entry,onInput);
     if(!range&&!filter)keepSwitchOnScroll(slot,control);

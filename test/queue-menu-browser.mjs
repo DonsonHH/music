@@ -90,7 +90,7 @@ try{
       if(op==='mine'){
         if(holdMine)await holdMine.promise;
         const items=Array.from({length:63},(_,i)=>({id:revision+'-handle-'+i,preferenceId:i.toString(16).padStart(32,'0'),
-          title:i===62?'远方的山谷':i<2?'同名歌单':'海边清单 '+i,source:i?'qq':'netease',type:'playlist'}));
+          title:i===62?'远方的山谷':i===4?'A'.repeat(200):i<2?'同名歌单':'海边清单 '+i,source:i?'qq':'netease',type:'playlist'}));
         return r.fulfill({json:{connected:true,items:items.slice(0,Number(u.searchParams.get('shelf'))||60),playlistCount:items.length,tracks:[]}});
       }
       if(op==='detail')detail=u.searchParams.get('id');
@@ -102,6 +102,7 @@ try{
     }
     if(p.startsWith('/api/lyrics/'))return r.fulfill({json:{source:'qq',lrc:'[00:00]海风经过\n[00:04]拂过灯塔'}});
     if(p.startsWith('/api/quality/')){
+      if(u.searchParams.get('cached')==='1')return r.fulfill({json:{source:'qq',state:'uncached',tiers:[]}});
       const headers=omitVersion?{}:{'X-Music-Levels-Version':session.inspectionVersion};
       probes++;return r.fulfill({headers,json:{source:'qq',tiers:['standard','high','lossless'],state:'ready'}});
     }
@@ -114,12 +115,20 @@ try{
   await manage.click({timeout:4000});
   await one(shelf).waitFor();
   const row=i=>page.locator(shelf).nth(i);
+  await page.setViewportSize({width:1119,height:717});await settle('#modal');
+  await hover('.shelfRow [data-shelf=down]');
+  assert(await one('.shelfList').evaluate(el=>el.scrollWidth===el.clientWidth&&el.scrollHeight>el.clientHeight),
+    'hovering the rightmost button must leave just the vertical scroll range');
+  await hover('#modal [data-do=close]');
+  await page.setViewportSize({width:2278,height:1237});
   await row(2).locator('[data-shelf=up]').press('Enter');
   await row(1).locator('[data-shelf=up]').press('Enter');
   assert.match(await row(0).textContent(),/海边清单 2/);
   assert(await row(0).evaluate(r=>r.contains(document.activeElement)));
   await row(1).locator('[data-shelf=hide]').click();
   await row(2).locator('[data-shelf=pin]').click();
+  await hover('.shelfRow [data-shelf=pin][aria-pressed=true]');
+  assert(await row(0).locator('[data-shelf=up]').isDisabled());
   await shot('shelf');
   await one('[data-shelf=more]').click();
   await row(62).locator('[data-shelf=pin]').click();

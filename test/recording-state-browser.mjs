@@ -614,6 +614,11 @@ const scenarios={
  },
  async entry({page,click,audio}){
    for(const method of ['timeline','line','edge']){
+     if(method==='edge'){
+       await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+       await page.locator('[data-pref=coverProgress]').check();
+       await click('#nav [data-view=home]');
+     }
      await click('.qualityBadge');await click('#qualityMenu [data-source-mode=audio]');
      const prior=await page.locator('#sourcePicker [aria-pressed=true]').getAttribute('data-audio-source');
      const next=prior==='soda'?'qq':'soda';

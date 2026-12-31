@@ -39,6 +39,7 @@ async function scenario(width){
   const height=({1440:900,390:844,320:640,844:390,1024:768,768:1024,375:667,667:375,1366:768,568:320,600:580,580:575,540:360,960:540,800:600})[width]||820;
   const context=await browser.newContext({viewport:{width,height},hasTouch:width<1000,reducedMotion:'reduce',colorScheme:width===320?'light':'dark'});
   const page=await context.newPage(),errors=[],requests=[];
+  await page.addInitScript(()=>localStorage.setItem('dm.visitor.preferences','{"coverProgress":true,"preload":false}'));
   page.setDefaultTimeout(engine==='webkit'?50000:10000);
   const click=s=>page.locator(s).first().click();
   const shot=async name=>{await page.screenshot({path:join(output,engine+'-'+width+'-'+name+'.png')})};
