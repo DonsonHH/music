@@ -211,7 +211,7 @@ body:not(.immersive) #player #now .mini{border-radius:14px;box-shadow:0 4px 14px
 .immersive #tools .ic[aria-pressed=true],.immersive #tools .ic[aria-expanded=true]{background:#ffffff26;box-shadow:var(--glassLip)}
 @media(hover:hover) and (pointer:fine){
   .browseGrid .card:hover,#content .track:not(.current):hover{background-color:var(--wash);box-shadow:var(--edgeLight),var(--tile-rim)}
-  :is(.browseBatch,.subactions,.queueModes,.sourceActions,.browseTools,.serviceButtons,.browseTags) button:not(.primary,:disabled):hover{background-color:var(--chip);color:var(--accent)}
+  :is(.browseBatch,.subactions,.queueModes,.sourceActions,.browseTools,.serviceButtons,.browseTags) button:not(.primary,:disabled):hover{background-color:var(--chip)}
   .stageTop .ic:hover,.immersive .stageMeta .ic:hover{background-color:#ffffff24}
 }
 @media(max-width:760px){
@@ -329,7 +329,7 @@ body .browseFeature .heroActs .glyphAction{background:linear-gradient(140deg,#ff
 }
 .browseBatch:not(.selecting) .browseActions button:not(.primary){color:var(--muted)}
 .browseBatch:not(.selecting) .browseActions button:focus-visible{outline-offset:-2px}
-.browseBatch:not(.selecting) .browseActions button:not(.primary):not(:first-child):hover{color:var(--accent);background-color:var(--chip)}
+.browseBatch:not(.selecting) .browseActions button:not(.primary):not(:first-child):hover{background-color:var(--chip)}
 .subactions .glyphAction{font-size:14px}
 .subactions .pill:not(.glyphAction):not(.primary){padding-inline:15px}
 #actionHint{

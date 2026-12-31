@@ -3,7 +3,7 @@
 #search:has(#browsePicker){position:relative;z-index:4}
 #browsePicker{position:absolute;left:0;top:calc(100% + 8px);width:100%;min-width:min(252px,calc(100vw - 104px));display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:var(--side);border:1px solid var(--line);box-shadow:0 10px 26px var(--shadow);border-radius:var(--r-lg);padding:9px}
 #browsePicker button{padding:9px 5px;border-radius:var(--r-sm);color:var(--muted);font-size:14px}
-#browsePicker button:hover{background:var(--hover);color:var(--font)}
+#browsePicker button:hover{background:var(--hover)}
 #browsePicker button[aria-checked=true]{background:var(--active);color:var(--accent);font-weight:600}
 .browseFeature{isolation:isolate;position:relative;overflow:hidden;border-radius:var(--r-lg);display:flex;align-items:center;justify-content:space-between;min-height:clamp(262px,22vw,390px);background:linear-gradient(120deg,#27264b,#855d8b 62%,#ab674c);padding:3% 5%;color:white}
 .browseBackdrop,.browseBackdrop img,.browseFeature:before{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
@@ -54,7 +54,8 @@ background:radial-gradient(circle,#14131c 1.5%,#b097d5 2% 17%,transparent 17.5%)
 .browseSource select,.browseFilter,.browseTags button{font:inherit;color:var(--font);font-size:14px;appearance:none;cursor:pointer;padding:0 15px;line-height:1;border:1px solid var(--line);border-radius:var(--r-pill);height:37px;background:var(--surface);white-space:nowrap}
 .browseSource select{padding-right:35px;min-width:130px}
 .browseSource svg{position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted)}
-.browseFilter:hover,.browseFilter[aria-expanded=true],.browseTags button:hover,.browseSource select:hover{color:var(--accent);background:var(--active)}
+.browseFilter:hover,.browseTags button:hover,.browseSource select:hover{background:var(--chip)}
+.browseFilter[aria-expanded=true]{color:var(--accent);background:var(--active)}
 .browseChecks{gap:12px 25px;flex-wrap:wrap;margin:0 0 20px;padding:0 2px}
 .browseChecks label{cursor:pointer;gap:9px;font-size:14px}
 .browseChecks input,.browseRows input{width:17px;height:17px;flex:none;cursor:pointer;margin:0}

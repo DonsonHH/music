@@ -2,7 +2,7 @@
 .identityRows .prefRow{width:100%;text-align:left}
 .identityRows .prefRow>span:first-child{flex:none}
 .identityRows .prefRow>span+span{min-width:0;overflow-wrap:anywhere;display:flex;align-items:center;gap:8px;justify-content:flex-end;color:var(--muted)}
-.identityRows .prefRow:hover,.identityRows .prefRow:hover>span+span{color:var(--accent)}
+.identityRows .prefRow:hover{background:var(--tile)}
 .identityRows .danger{color:#ec7588}
 .switchAuth{margin:18px auto 0;display:flex}
 dialog select{width:100%;color:var(--font);background:var(--surface);border:0;border-radius:var(--r-sm);padding:11px;font:inherit}

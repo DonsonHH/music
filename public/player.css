@@ -117,7 +117,7 @@ main{padding-bottom:calc(var(--bar) + 24px)}
   #tools .qualityBadge{min-width:43px;padding-inline:3px;font-size:10px}
 }
 @media(hover:hover){
-  #player .ic:not(:disabled):hover,.stageTop button:hover,.stageMeta .ic:hover{background:var(--hover)}
+  #player .ic:not(:disabled,.mainPlay):hover,.stageTop button:hover,.stageMeta .ic:hover{background:var(--hover)}
 }
 /* Immersive listening. Sample the cached cover into a very small canvas once. */
 body.immersive{--stageTop:clamp(62px,9dvh,96px);--stageBottom:clamp(124px,17dvh,166px);--stageWidth:min(84vw,1270px)}
@@ -334,7 +334,7 @@ body:not(.playing) .aurora i,body.still .aurora i{animation-play-state:paused}
   overscroll-behavior:contain;scrollbar-width:thin;border-radius:22px;padding:6px;color:var(--font);
   background:var(--glaze),var(--modal);box-shadow:var(--glassLip),var(--depth)}
 #playerMenu .option{height:40px;gap:10px;padding:0 12px;border-radius:16px;white-space:nowrap;outline-offset:-2px}
-#playerMenu .option:focus-visible,#playerMenu .option:hover{background:var(--hover);color:var(--font)}
+#playerMenu .option:focus-visible,#playerMenu .option:hover{background:var(--hover)}
 #playerMenu hr{height:1px;background:currentColor;opacity:.16;border:0;margin:5px 10px}
 #playerMenu [data-do^="remove:"],#playerMenu [data-do^="unlist:"]{color:#ffadb8}
 .light:not(.immersive) #playerMenu :is([data-do^="remove:"],[data-do^="unlist:"]){color:#a51938}

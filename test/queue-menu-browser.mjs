@@ -101,7 +101,7 @@ try{
         const original={...t,cover:'/art/radio.webp',saved:true};
         return {...original,variants:[original,{...original,id:t.id+'-b',source:'kugou',saved:false}]};
       });
-      return r.fulfill({json:{items:[],tracks:u.searchParams.get('op')==='search'?rows:[],warnings:[],filtered:18}});
+      return r.fulfill({json:{items:[],tracks:['search','detail'].includes(op)?rows:[],warnings:[],filtered:18}});
     }
     if(p.startsWith('/api/lyrics/'))return r.fulfill({json:{source:'qq',lrc:'[00:00]海风经过\n[00:04]拂过灯塔'}});
     if(p.startsWith('/api/quality/')){
@@ -117,10 +117,20 @@ try{
   const manage=one('[data-do="browse:manage"]'),shelf='#modal .shelfRow';
   await page.setViewportSize({width:1119,height:717});
   // Measure from the actual click, excluding the driver's wait for resize frames.
-  await manage.evaluate(b=>b.addEventListener('click',()=>performance.mark('manage-click'),{once:true}));
+  await manage.evaluate(b=>b.addEventListener('click',()=>{
+    const start=performance.now();
+    const watch=new MutationObserver(()=>{
+      if(!document.querySelector('#modal[open] .shelfRow'))return;
+      watch.disconnect();
+      requestAnimationFrame(()=>window.shelfReadyMs=performance.now()-start);
+    });
+    watch.observe(document.querySelector('#modal'),{subtree:true,childList:true});
+  },{once:true}));
   await manage.click();
   await one(shelf).waitFor();
-  assert(await one(shelf).evaluate(()=>performance.now()-performance.getEntriesByName('manage-click')[0].startTime<4000));
+  const ready=await page.waitForFunction(()=>window.shelfReadyMs);
+  const elapsed=await ready.jsonValue();console.log(engine,'playlist first frame',elapsed,'ms');
+  assert(elapsed<4000);
   await settle('#modal');
   const row=i=>page.locator(shelf).nth(i);
   await hover('.shelfRow [data-shelf=down]');
@@ -157,9 +167,11 @@ try{
   holdMine.resolve();holdMine=null;
   await one(pinned).waitFor({timeout:5000});
   assert(await one('#content .track .rowPlay').evaluate(b=>document.activeElement===b),'a late shelf response leaves the current view alone');
+  await hover('[data-do=findSongs]');
   await page.locator(pinned).last().click();
   await page.waitForSelector('.browseTitle h1');await page.waitForFunction(()=>!document.querySelector('.browseWait'));
   assert.equal(detail,'2-handle-62');assert.equal(await one(pinned+'.selected').textContent(),'远方的山谷');
+  await hover('[data-do="browse:find"]');
   await one('#nav [data-view=home]').click();
   for(const width of [390,320]){
     await page.setViewportSize({width,height:720});await manage.click();await one(shelf).waitFor();await settle('#modal');
@@ -184,9 +196,11 @@ try{
   assert.equal(await page.locator('#browseHome .card').count(),3,'a visit to all playlists must not truncate hidden-only preferences');
   for(const s of ['#playlistNav .sectionLabel button','#sideFoot [data-do=foldRail]','.quickTheme'])await hover(s,true);
   await hover('.qualityBadge');
+  await hover('.mainPlay');
   const profile=one('#account .profile');
   await profile.click();await settle(menu);
   assert.equal(await one('dialog').isVisible(),false);assert.equal(await page.locator('#playerMenu [role=menuitem]').count(),4);
+  await hover('#playerMenu [data-do=logout]');
   await page.keyboard.press('End');assert(await one('#playerMenu [data-do=logout]').evaluate(b=>document.activeElement===b));
   await shot('account');await close(menu);assert(await profile.evaluate(b=>document.activeElement===b));
   const query=one('#query');await query.fill('潮汐');await query.press('Enter');
