@@ -319,6 +319,7 @@ try{
   assert(await page.locator('#queue .track').count()<=96);
   await queueGeometry(2278,true);await shot('queue');
   for(const s of ['#queue [data-do=close]','#queue [data-do=findQueue]','#queue [data-do=queueLoop]','#queue [data-do=locateCurrent]'])await hover(s);
+  await hover('#queue [data-do^="dequeue:"]');
   await page.keyboard.press('End');await one('#queue [data-jump="s-280"]:focus').waitFor();
   await one('#queue [data-do=findQueue]').click();await one('#queueFind').fill('练习曲 217');
   assert.equal(await one('#queueTotal').innerText(),'1 / 281');

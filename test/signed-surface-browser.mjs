@@ -239,6 +239,14 @@ async function fields(){
   assert.equal(await actions.locator('button').evaluateAll(els=>els.filter(b=>!b.getAttribute('aria-label')||b.innerText.trim()).length),0);
   await actions.locator('[tabindex="0"]').focus();await page.keyboard.press('End');
   assert(await actions.locator('[data-do=findSongs]').evaluate(b=>b===document.activeElement));
+  if(ready){
+    await page.locator('main [data-do="more:s-demo"]').click();
+    await page.locator('#playerMenu [data-do="remove:s-demo"]').click();
+    const remove=page.locator('.removalActions .destructive');
+    await remove.hover();await page.waitForTimeout(320);
+    assert(await contrast(remove)>=4.5,'the warning label stays readable on hover');
+    await page.keyboard.press('Escape');
+  }
   await page.close();
 }
 async function removeLocal(){

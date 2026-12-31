@@ -17,7 +17,7 @@ function updateGlassLabel(el,html){
 const glassControls=(()=>{
   const panel=actionBars+','+passiveGlass;
   const separate='.ic,.pill,.glyphAction,.sourceChip,.qualityBadge,.glassChoice,.prefLevel,.browseFilter,.connect,.round,.browseTags button,.railTools button,.firstList,.sourceActions button,.qualityHead button,.serviceButtons button,.confirmActions button,.removalActions button';
-  const ignore='#verses,.queueRows,.shelfRow,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option';
+  const ignore='#verses,.queueRows,.shelfRow,.dots,.rowPlay,.card,.open,.bigCover,.browseDisc,.brand,.navrow,.choiceOption,.sourceOption,.listPick,.option,.destructive';
   let wanted,loading=false,failed=false;
   const allow=()=>effectsAllowed()&&!failed;
   function host(node){
@@ -33,7 +33,7 @@ const glassControls=(()=>{
     if(!el||el.hasAttribute('data-glass'))return;
     const passive=el.matches(passiveGlass);
     if(passive)el.setAttribute('data-glass-passive','');
-    el.dataset.glass=el.matches('.primary,.destructive')?'tinted':el.matches(glassFields)?'frosted':'hybrid';
+    el.dataset.glass=el.matches('.primary')?'tinted':el.matches(glassFields)?'frosted':'hybrid';
   }
   function intent(event){
     const el=host(event.target);

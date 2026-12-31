@@ -375,7 +375,7 @@ function clearLight(){
   light?.remove();
 }
 function illuminate(x,y,el){
-  if(!el||!finePointer.matches||!effectsAllowed())return clearLight();
+  if(!el||!finePointer.matches||!effectsAllowed()||el.classList.contains('destructive'))return clearLight();
   const button=opticalTarget(el);
   hoverControl(button);
   if(button?.hasAttribute('data-glass-mounted')){

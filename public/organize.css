@@ -53,7 +53,6 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 .insetSearch .ic{height:38px;width:38px;flex:none}
 @media(hover:hover) and (pointer:fine){
   #queue .queueModes button:hover,#queue .track:not(.current):hover{background-color:var(--tile-top)}
-  #queue [data-do^="dequeue:"]:not(:disabled):hover{color:var(--danger)}
 }
 @media(max-width:460px){
   #queue .track{padding-right:0}#queue .rowPlay img{width:40px;height:40px}
@@ -174,7 +173,7 @@ body.light{--panel-shadow:var(--edgeLight),0 20px 60px #2b154525,0 5px 12px #281
 .removalText{overflow-wrap:anywhere;line-height:1.75}
 .removalActions{display:flex;gap:10px}
 .removalActions .pill{min-height:44px;flex:1;white-space:nowrap;background:var(--frost);box-shadow:var(--edgeLight),var(--tile-rim)}
-.removalActions .destructive{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,transparent)}
+.removalActions .pill.destructive{color:var(--danger);background:color-mix(in srgb,var(--danger) 13%,transparent);filter:none}
 .subactions [data-do=deleteList]{margin-left:auto}
 @media(max-width:560px){
   #modal[data-panel=library]{margin:auto auto max(10px,env(safe-area-inset-bottom));transform-origin:50% 100%;--from:translateY(38px) scale(.97);--away:translateY(24px) scale(.98);--curve:var(--morph)}
