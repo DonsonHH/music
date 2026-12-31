@@ -88,6 +88,8 @@ function freezePlayback(a){
 }
 const scenarios={
  async repeatSelection({page,click,search,pick,audio}){
+   // Do not populate the shared resolver's tier cache for later cold-start cases.
+   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
    await autoStart(page,click);await search('指定音源');await pick('qq');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.35);
    await click('.qualityBadge');await chooseLevel(page,'标准');await page.keyboard.press('Escape');
@@ -957,6 +959,67 @@ const scenarios={
      assert.equal(target,'0',method+' must request the selected source');
      await page.reload({waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('#browseHome');
    }
+ },
+ async translatedGroup({page,click,search,audio}){
+   const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
+   const paired=original+'\n[00:00]纸船\n[00:11]夜晚的码头\n[00:22]三扇窗';
+   const requests=[],hold=Promise.withResolvers();
+   await page.route('**/api/lyrics/**',async r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id==='s-c')await hold.promise;
+     await r.fulfill({json:{lrc:id==='s-c'?paired:original,source:id==='s-c'?'netease':'qq'}});
+   });
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent.includes('paper boat'));
+   assert.deepEqual(requests,['s-b'],'the single-line dock needs only the current lyrics');
+   const stream=await audio.evaluate(a=>a.src);
+   await click('#now .open');
+   await page.locator('#verses .active').waitFor();
+   assert.equal(await page.locator('#verses .active').textContent(),'The paper boat','show the original immediately');
+   hold.resolve();
+   await page.waitForSelector('#verses .active small',{timeout:5000});
+   assert.equal(await page.locator('#verses .active small').textContent(),'纸船');
+   assert.equal(await page.locator('#verses').getAttribute('aria-label'),'歌词 · 网易云音乐');
+   assert.deepEqual(requests,['s-b','s-c']);
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=qq]');
+   await page.waitForFunction(()=>document.querySelector('#verses')?.getAttribute('aria-label')==='歌词 · QQ 音乐');
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.equal(await page.locator('#verses small').count(),0,'respect manual selection');
+   assert.deepEqual(requests,['s-b','s-c','s-b']);
+   assert.equal(await audio.evaluate(a=>a.src),stream);
+ },
+ async translatedGuard({page,click,search}){
+   const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
+   const translated=original+'\n[00:00]纸船\n[00:11]夜晚的码头\n[00:22]三扇窗';
+   const started=Promise.withResolvers(),hold=Promise.withResolvers();
+   let checks=0;
+   await page.route('**/api/lyrics/**',async r=>{
+     const alt=r.request().url().includes('/s-c?');
+     if(alt&&++checks===2){started.resolve();await hold.promise}
+     const lrc=alt?(checks===1?translated.replaceAll('[00:','[01:'):translated):original;
+     await r.fulfill({json:{lrc,source:alt?'netease':'qq'}});
+   });
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   const miss=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
+   await click('#now .open');await (await miss).finished();
+   await page.locator('#verses .active').waitFor();
+   const originalStillShown=async()=>{
+     assert.equal(await page.locator('#verses').getAttribute('aria-label'),'歌词 · QQ 音乐');
+     assert.equal(await page.locator('#verses small').count(),0);
+   };
+   await click('[data-do=collapse]');await click('#now .open');await originalStillShown();
+   assert.equal(checks,1,'reject a different timeline and do not repeatedly probe it');
+   const select=async name=>{
+     await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click(`[data-lyric-source=${name}]`);
+   };
+   try{
+     await select('qq');await select('auto');
+     await Promise.race([started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('no delayed lyrics')),7000).unref())]);
+     const pin=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-b?'));
+     await select('qq');await (await pin).finished();
+   }finally{hold.resolve()}
+   await page.waitForTimeout(150);await originalStillShown();assert.equal(checks,2);
  },
  async rapidLyrics({page,click,search,pick}){
    await search('快速切换');await pick('soda');await click('#now .open');

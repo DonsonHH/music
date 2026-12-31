@@ -385,6 +385,44 @@ function chooseLyrics(song,id){
   setLyricChoice(song,id);
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }
+// Only a known sibling can supply a missing translation. Keep the original
+// visible while checking, then use one complete, matching timeline.
+let translationChecked;
+async function checkTranslation(){
+  if(!owner||!current?.id.startsWith('s-')||lyricAbort||translationChecked===lyricKey||
+    !verses.length||displayedLyric!==current.id||shownLyricProvider()!==current.source||lyricChoices.has(current.id)||
+    prefs.lyricMode==='original'||prefs.lyricMode==='both'&&!isShown(stageUI)||current.preview||playingDetails?.preview||
+    navigator.onLine===false||saveBandwidth(navigator.connection))return;
+  const group=groupFor(current.id);
+  if(group.length<2||verses.some(c=>c.translation))return;
+  const sibling=['netease','kugou','kuwo','qq'].map(name=>group.find(t=>t.source===name&&t.source!==current.source&&
+    !t.preview&&t.duration&&current.duration&&Math.abs(t.duration-current.duration)<=3)).find(Boolean);
+  if(!sibling)return;
+  const key=text=>lookupText(text).replace(/[^\p{L}\p{N}]/gu,'');
+  const times=new Map(verses.filter(c=>foreignLine(c.text)).map(c=>[key(c.text),c.time]));
+  if(times.size<3)return;
+  translationChecked=lyricKey;
+  const controller=lyricAbort=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),3800);
+  const found=await findLyrics(current,controller.signal,{id:sibling.id});
+  clearTimeout(timer);
+  if(lyricAbort!==controller)return;
+  lyricAbort=null;
+  if(controller.signal.aborted||!found?.lines||leaving||prefs.lyricMode==='original'||
+    $('verses').contains(document.activeElement)||scrollUntil)return;
+  const required=Math.max(3,Math.ceil(times.size/2));
+  let matches=0,translated=false;
+  for(const cue of found.lines){
+    const line=key(cue.text);
+    if(Math.abs(times.get(line)-cue.time)<=1.5){
+      times.delete(line);matches++;
+      if(cue.translation)translated=true;
+    }
+  }
+  if(!translated||matches<required)return;
+  displayedLyric=found.id;lyricProvider=found.provider;verses=found.lines;
+  paintLyricSource();renderLyrics();
+}
 // Try the current stream first. A timed result outranks plain lyrics. Never
 // search for private audio automatically or leave a chain of pending requests.
 async function findLyrics(track,signal,selection){

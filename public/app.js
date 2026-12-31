@@ -742,8 +742,7 @@ function cancelPreload(){
   if(media&&media!==audio){media.removeAttribute('src');media.load()}
 }
 function preloadAudio(){
-  if(!prefs.preload||!current||leaving||handover||navigator.onLine===false||navigator.connection?.saveData||
-     /(^|-)2g$/.test(navigator.connection?.effectiveType))return cancelPreload();
+  if(!prefs.preload||!current||leaving||handover||navigator.onLine===false||saveBandwidth(navigator.connection))return cancelPreload();
   const idle=!audio.getAttribute('src');
   if(idle&&document.hidden)return cancelPreload();
   if(!idle){
@@ -1094,6 +1093,9 @@ $('tools').oninput=e=>{
 // Only labelled production roles count as credits. Ordinary lyrics containing
 // a colon and titles without a role stay on the sung timeline.
 const creditLine=/^(?:作词|作曲|作词作曲|词曲|词|曲|填词|编曲|制作人|制作|编制|监制|出品人?|发行|策划|人声(?:录音|编辑)?|录音(?:师|室|棚)?|母带(?:处理|工程师)?|混音(?:师|工程师)?|混录|演唱|原唱|演奏|和声(?:编写|编配)?|鼓|弦乐(?:编写|编配)?|贝斯|钢琴|键盘|吉他|电吉他|木吉他|音乐总监|统筹|OP|SP|作詞|編曲|lyrics?(?: by)?|music by|arranged by|produced by|mixed by|mastered by|vocals?|guitar|bass|piano|drums)\s*[:：]\s*\S/iu;
+const phonetic=/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const han=/\p{Script=Han}/u;
+const foreignLine=text=>!creditLine.test(text)&&(phonetic.test(text)||!han.test(text)&&/\p{L}/u.test(text));
 function parseLrc(lrc){
   const groups=new Map(),offset=Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
   for(const row of lrc.split(/\r?\n/)){
@@ -1114,10 +1116,8 @@ function parseLrc(lrc){
     group.delete(text);
     // Providers may insert a phonetic reading between the original and
     // Chinese. A second voice or a production credit is not a translation.
-    const phonetic=/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-    const han=/\p{Script=Han}/u;
     let translation;
-    if(group.size&&!creditLine.test(text)&&(phonetic.test(text)||!han.test(text)&&/\p{L}/u.test(text))){
+    if(group.size&&foreignLine(text)){
       for(const value of group){
         if(creditLine.test(value))continue;
         if(!translation&&han.test(value)&&!phonetic.test(value)){
@@ -1142,6 +1142,7 @@ function renderLyrics(){
   lyricFollow.reset();
   $('verses').innerHTML=verses.map(lyricRow).join('');
   syncLyrics(true);
+  checkTranslation();
 }
 let lyricSource='',lyricAbort;
 function clearLyrics(){
@@ -1190,7 +1191,7 @@ function updateDockLyrics(){
 }
 async function loadLyrics(force=false){
   if(!current||leaving)return;
-  if(!force&&lyricSource===current.id){syncLyrics(true);return}
+  if(!force&&lyricSource===current.id){syncLyrics(true);checkTranslation();return}
   const selection=requestedLyrics?.song===current.id?requestedLyrics:null;
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
