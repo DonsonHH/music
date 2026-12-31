@@ -70,6 +70,26 @@ async function resolver(t,reply,options={}){
 const song=(source,cover='')=>'<li class="song-card" data-source="'+source+'" data-id="9" data-artist="Ada" data-name="River" data-cover="'+cover+'" data-duration="152"></li>';
 const catalogFor=client=>createCatalog({getClient:()=>client,remember:()=>{},info:({title,source})=>({title,source})});
 
+test('online lyrics retain translations and remove word clocks without introducing extra seek targets',async t=>{
+  const calls=[];
+  const client=await resolver(t,(p,res,path)=>{
+    calls.push([path,p.get('source'),p.get('format')]);
+    if(p.get('id')==='empty')return res.end('[00:00.00]纯音乐 / 无歌词');
+    if(p.get('id')==='plain')return res.end('Untimed text\nTwo lines');
+    if(p.get('format')==='line')return res.end('[00:02.00]One example');
+    res.end('[offset:500]\n[00:02.00][00:02.15]One [00:02.40]example[00:02.90]\n[00:02.00]一个[00:02.40]例子[00:02.80]\n[00:03.125]Next');
+  });
+  for(const source of ['qq','netease','kugou','kuwo']){
+    const text=await client.lyrics({source,remoteId:'demo',id:source},signal);
+    assert.equal(text,'[offset:500]\n[00:02.00]One example\n[00:02.00]一个例子\n[00:03.125]Next');
+  }
+  assert.equal(await client.lyrics({source:'migu',id:'other',remoteId:'demo'},signal),'[00:02.00]One example');
+  assert.deepEqual(calls.map(c=>c[2]),['auto','auto','auto','auto','line']);
+  assert(calls.every(([path])=>path==='lyric'));
+  assert.equal(await client.lyrics({source:'qq',id:'missing',remoteId:'empty'},signal),'');
+  assert.equal(await client.lyrics({source:'qq',id:'plain',remoteId:'plain'},signal),'Untimed text\nTwo lines');
+});
+
 test('a stalled Kugou search leaves the other providers available within the same deadline',async t=>{
   const calls=[];
   let open=0,peak=0;

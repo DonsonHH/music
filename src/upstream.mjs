@@ -472,8 +472,19 @@ export class MusicDL {
   }
   async lyrics(t,signal){
     const active=this.active(t);
-    const r=await this.request('lyric',{...metadata(active),format:'line'},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
-    return smallText(r,512000);
+    const format=['qq','netease','kugou','kuwo'].includes(active.source)?'auto':'line';
+    const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
+    const lrc=await smallText(r,512000);
+    // The resolver's line format discards translations. Keep the first
+    // clock on each raw row so older players never seek to individual words.
+    return lrc.split(/\r?\n/).map(row=>{
+      if(format==='line')return row;
+      let first=true;
+      return row.replace(/\[\d+:\d+(?:[.:]\d+)?\]/g,stamp=>{
+        if(!first)return '';
+        first=false;return stamp;
+      });
+    }).filter(row=>!/^\s*(?:\[\d+:\d+(?:[.:]\d+)?\])?\s*纯音乐\s*\/\s*无歌词\s*$/.test(row)).join('\n');
   }
   async inspectLevels(t,signal,trace={}){
     const {source}=t,verified=new Map();
