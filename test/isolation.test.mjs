@@ -887,6 +887,8 @@ test('a retry suggestion from a QQ membership or quality lookup is not an expire
    '暂时无法确认授权是否已过期，请稍后重试','Cookie 尚未过期','会员已过期','无法确认 Cookie 已失效','login token may have expired',
    '网络连接超时，如授权已失效请重新登录','超时或授权过期，请稍后重试','网络繁忙，无法确定登录状态已过期',
    '若授权已过期，请重新登录','如果 Cookie 过期，请重新扫码','只有未登录用户会受限','未登录时无法提供高音质',
+   '登录过期！或网络错误','Invalid session. Or network timeout','登录状态已失效，未能确认，请重试',
+   'Session expired. Cannot confirm status','授权已失效，但无法确定','登录状态失效。也可能是网络问题',
    '登录状态已失效或网络异常','timeout: check if the login token has expired','Possible invalid session','Invalid session or connection timed out']){
    opts.warning=warning;
    const state=await probe();
@@ -894,7 +896,8 @@ test('a retry suggestion from a QQ membership or quality lookup is not an expire
    assert.equal(state.playback,'available');
  }
  for(const warning of ['该账号授权已过期，请重新登录','登录状态已失效，请重新登录','账号登录状态过期，请重新扫码','Cookie has expired',
-   'QQ 音乐未登录，请扫码','您的账号登录态已经失效，请重新登录或扫码','Invalid session','QQ 音乐：Cookie 已过期']){
+   'QQ 音乐未登录，请扫码','您的账号登录态已经失效，请重新登录或扫码','Invalid session','QQ 音乐：Cookie 已过期',
+   '登录凭证已过期，请重新登录','未登录或登录状态已失效，请重新登录']){
    cookies.qq='fixture-'+warning;opts.warning=warning;
    assert((await probe()).expired,warning);
  }
