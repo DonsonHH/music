@@ -621,8 +621,13 @@ audio.onwaiting=audio.onstalled=()=>{
   if(!current?.id.startsWith('s-')||
     starvation||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
   const source=playingDetails?.source||current.source,qq=owner&&source==='qq';
-  const starving=()=>!audio.seeking&&resumePosition===null&&!handover&&navigator.onLine!==false&&
-    bufferEnd()-audio.currentTime<.5&&audio.duration-audio.currentTime>3;
+  const starving=()=>{
+    if(audio.seeking||resumePosition!==null||handover||navigator.onLine===false)return false;
+    // A decoder can still be waiting with a few seconds of slowly refilling data.
+    const ahead=bufferEnd()-audio.currentTime,rate=bandwidth.estimate(performance.now());
+    return audio.duration-audio.currentTime>3&&
+      (ahead<.5||ahead<4*prefs.speed&&rate>0&&rate<bitrate()*prefs.speed);
+  };
   const adaptive=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(source)&&starving();
   if(!qq&&!adaptive)return;
   const start=performance.now();

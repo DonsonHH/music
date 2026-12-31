@@ -228,6 +228,33 @@ const scenarios={
      assert(['high','standard'].includes(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality'))),'do not bounce straight back to lossless');
    }finally{stall=null}
  },
+ async adaptiveRefill({page,click,search,audio}){
+   await autoStart(page,click,0);
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',bytes:3240000,observedDuration:81,observedQuality:'high'}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('高品质'));
+   const first=await audio.evaluate(a=>a.src);
+   assert.equal(new URL(first).searchParams.get('quality'),'high');
+   // The decoder can remain at HAVE_CURRENT_DATA as a short range refills too slowly.
+   await audio.evaluate(async a=>{
+     const at=a.currentTime;
+     let ahead=6;
+     Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+       buffered:{configurable:true,value:{length:1,start:()=>0,end:()=>at+ahead}}});
+     a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
+     a.dispatchEvent(new Event('suspend'));a.dispatchEvent(new Event('progress'));
+     await new Promise(resolve=>setTimeout(resolve,1400));
+     ahead+=.65;a.dispatchEvent(new Event('progress'));a.dispatchEvent(new Event('waiting'));
+     await new Promise(resolve=>setTimeout(resolve,3000));
+     if(a.buffered.end(0)!==at+ahead)throw Error('do not replace a stream with a healthy buffer');
+     a.dispatchEvent(new Event('playing'));
+     ahead=1.65;a.dispatchEvent(new Event('waiting'));
+   });
+   await page.waitForFunction(src=>{
+     const a=document.querySelector('audio');
+     return a.src!==src&&new URL(a.src).searchParams.get('quality')==='standard'&&!a.paused&&!a.seeking&&a.currentTime>.5;
+   },first,{timeout:6000});
+ },
  async adaptiveWait({page,click,search,audio}){
    await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
