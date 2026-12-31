@@ -5,7 +5,7 @@ const discovery=(()=>{
   const platforms={...musicSupport,song:[...musicSupport.song,'local']};
   const sections={mine:'平台歌单',charts:'排行榜',categories:'歌单广场',recommend:'推荐歌单'};
   const types={song:'单曲',playlist:'歌单',album:'专辑'};
-  const navIcons={mine:'queue',charts:'wave',categories:'disc'};
+  const navIcons={mine:'queue',charts:'wave'};
   const name=src=>Object.hasOwn(labels,src)?labels[src]:'在线音乐';
   const flags=()=>({clean:prefs.clean===false?'0':'1',short:prefs.short===false?'0':'1',priority:prefs.priority||'auto',merge:prefs.merge===false?'0':'1'});
   const routes=new Map();

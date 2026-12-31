@@ -219,7 +219,7 @@ function shell(){
   updatePlaceholder();
   $('query').setAttribute('aria-label',owner?'搜歌曲、歌单、专辑或粘贴链接':'搜索歌曲、歌手或专辑');
   playlistRail();
-  $('sideFoot').innerHTML=`<button class="navrow ${view==='settings'?'selected':''}" data-do="preferences">${icon('settings')}<span>设置</span></button>`+(owner?`<button class="navrow" data-do="upload">${icon('upload')}<span>本地补录</span></button>`:'')+railTools();
+  $('sideFoot').innerHTML=railTools();
   updateRail();
   syncSearch();
   $('arrows').innerHTML=btn('menu','菜单','menu',23,'mobile')+btn('back','后退','left',22,'desk')+btn('forward','前进','right',22,'desk');

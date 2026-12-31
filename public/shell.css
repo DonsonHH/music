@@ -42,7 +42,6 @@ body.compactRail{--rail:72px}
 .sectionLabel{margin:0 3px 5px 15px;font-size:13px}
 #playlistNav .firstList{margin-inline:2px;width:calc(100% - 4px);margin-top:4px;height:40px}
 #sideFoot{padding:8px 0 0;flex:none}
-#sideFoot .navrow{height:40px;margin:1px 0}
 .railTools{border-top:1px solid var(--line);margin:9px 1px 0;padding:11px 0 0;display:flex;align-items:center;justify-content:space-between;gap:4px}
 .railTools button{color:var(--muted);height:40px;font-size:13px;gap:7px;border-radius:13px;padding-inline:11px;white-space:nowrap}
 .railTools button:hover{color:var(--font);background:var(--tile)}
@@ -147,8 +146,6 @@ body #rail.swiping{transform:translate3d(var(--swipe),0,0);transition:none}
 }
 @media(max-height:510px){
   #rail .brand{height:49px}
-  #sideFoot{display:flex;align-items:center;flex-wrap:wrap;gap:2px}
-  #sideFoot .navrow{font-size:13px;gap:5px;padding:0 9px;width:auto}
   .railTools{margin-top:1px;padding-top:3px;width:100%}
   .compactRail #sideFoot{display:block;max-height:34%;overflow:auto;scrollbar-width:none}
 }

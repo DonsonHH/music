@@ -123,7 +123,8 @@ try{
   console.log(engine,'lyrics retry after partial failure preserved the single upload');
   await click('#account [data-do=preferences]');
   await page.locator('[data-pref=priority]').click();await page.getByRole('option',{name:'QQ 音乐',exact:true}).click();
-  await openRail();await click('#nav [data-do="browse:open:categories"]');
+  assert.equal(await page.locator('#rail [data-do="browse:open:categories"],#sideFoot [data-do=upload],#sideFoot [data-do=preferences]').count(),0);
+  await navigate('home');await click('#browseHome [data-do="browse:open:categories"]');
   await page.locator('.browseEmpty').waitFor();
   assert.equal(requests.at(-1).source,'qq');
   await navigate('home');

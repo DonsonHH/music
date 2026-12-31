@@ -98,6 +98,7 @@ async function check(width){
     await page.goto('http://127.0.0.1:58123/');
     await main.getByText('公开精选').waitFor();assert.deepEqual(calls,[]);
     await page.locator('#switch').click();await main.getByText('通勤清单').waitFor();
+    assert.equal(await page.locator('#nav [data-do="browse:open:categories"]').count(),0);
     await main.getByText('热歌榜',{exact:true}).first().waitFor();await tracks(1);await fits();
     assert.equal(calls.length,4);
     await query.focus();await page.locator('[data-browse-kind="album"]').click();
@@ -141,7 +142,9 @@ async function check(width){
     assert(await provider.evaluate(el=>el===document.activeElement&&el.getAttribute('aria-expanded')==='true'),
       'an in-flight response keeps the active platform listbox usable');
     await page.keyboard.press('Escape');
-    await page.locator('#download').uncheck();await act('open:categories');
+    await page.locator('#download').uncheck();
+    await page.locator('#switch').click();await page.locator('#switch').click();
+    await act('open:categories');
     await main.getByText('流行',{exact:true}).click();await main.getByText('流行精选').click();await tracks(2);
     assert.equal(await main.locator('[data-do="browse:batch:download"]').count(),0);
     await fits();await search('慢查询');await page.locator('#switch').click();await page.waitForTimeout(350);
