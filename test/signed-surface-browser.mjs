@@ -236,6 +236,8 @@ async function fields(){
 }
 async function removeLocal(){
   const page=await open('dark',false),click=sel=>page.locator(sel).first().click();
+  // This removal fixture supplies metadata only. No private audio file exists.
+  await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({preload:false})));
   let removes=0,decline=true;
   const waiting=Promise.withResolvers(),done=Promise.withResolvers();
   await page.route('**/api/library',async route=>{
