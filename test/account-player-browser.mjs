@@ -169,14 +169,24 @@ try{
   assert(!await paused());assert(await page.locator('audio').evaluate(a=>a.currentTime>=26.7));
   assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard','hires','standard']);
   await click('.mainPlay');await wait(()=>document.querySelector('audio').paused);
+  await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:{downlink:.2}}));
+  await click('.qualityBadge');await click('[data-do=autoTier]');await restored();
+  await wait(()=>document.querySelector('audio').readyState>=2&&!document.querySelector('audio').seeking);
+  await page.evaluate(()=>{navigator.connection.downlink=10});
+  await chooseLevel(page,'无损');
+  await wait(()=>window.tierChanges.length>=6);await restored();
+  assert.equal(await page.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'true','failed manual selection retains auto intent');
+  assert.equal(await page.locator('audio').evaluate(a=>new URL(a.src).searchParams.get('quality')),'standard','resume the previously playable target');
+  await chooseLevel(page,'标准');await restored();await page.keyboard.press('Escape');
+  await page.evaluate(()=>{window.tierChanges=[]});
   // Force a fresh media URL. Chromium can replay an identical rendition
   // from its media buffer without hitting the simulated offline source.
   await click('[data-do="tab:playback"]');
   await page.locator('[data-pref=priority]').click();await page.getByRole('option',{name:'网易云音乐',exact:true}).click();
   failAll=true;
   await switchTier('lossless');
-  await wait(()=>window.tierChanges.length>=6&&document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
-  assert.deepEqual(await page.evaluate(()=>window.tierChanges.slice(4)),['lossless','standard']);
+  await wait(()=>window.tierChanges.length>=2&&document.querySelector('audio').error&&document.querySelector('#notice').textContent.includes('同名版本'));
+  assert.deepEqual(await page.evaluate(()=>window.tierChanges),['lossless','standard']);
   assert.equal(await page.locator('#qualityTitle').textContent(),'标准');
   failAll=false;
   assert.equal(await page.locator('[data-pref=quality]').getAttribute('value'),'high');

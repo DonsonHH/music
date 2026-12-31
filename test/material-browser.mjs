@@ -24,6 +24,7 @@ async function check(width,mode){
   const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<=760,reducedMotion:mode==='layout'?'reduce':'no-preference',colorScheme:'dark'});
   const page=await ctx.newPage(),issues=[],audio=[],outsiders=[],optics=[];
   await page.addInitScript(()=>{
+    localStorage.setItem('dm.visitor.preferences','{"preload":false}');
     window.turns=0;window.policyViolations=[];
     document.addEventListener('securitypolicyviolation',event=>window.policyViolations.push(event.violatedDirective));
     new MutationObserver(records=>{

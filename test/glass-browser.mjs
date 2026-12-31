@@ -309,7 +309,11 @@ async function review(width,height,storageState,extra=false){
       await nav('#nav [data-view=history]');await shot('recent');
       await nav('#playlistNav [data-view=p-fog]');await shot('list');
       for(const view of ['mine','categories','charts']){
-        step=view;await nav('#nav [data-do="browse:open:'+view+'"]');await page.waitForSelector('.browseTitle');await shot(view);
+        step=view;
+        if(view==='categories'){
+          await nav('#nav [data-view=home]');await click('#browseHome [data-do="browse:open:categories"]');
+        }else await nav('#nav [data-do="browse:open:'+view+'"]');
+        await page.waitForSelector('.browseTitle');await shot(view);
       }
       await click('.profile');await page.getByRole('menu',{name:'账号菜单'}).waitFor();await shot('profile-menu');await page.keyboard.press('Escape');
       await click('#tools [data-do=queue]');await shot('queue');await page.keyboard.press('Escape');

@@ -66,6 +66,7 @@ function mediaQuery(track,exact=lockedRecording===track?.id){
   return '?'+p;
 }
 function hydratePreferences(){
+  bandwidth=playbackBandwidth();backoffUntil=0;
   const stored=read(prefName(),{});
   prefs={...prefsDefault};
   for(const [k,choices] of Object.entries({quality:['auto',...defaultLevels],speed:playbackSpeeds,priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system']})){
@@ -162,13 +163,23 @@ function deliveredTier(){
   if(!['MP3','AAC','Ogg','M4A','MP4'].includes(format))return;
   return qualityFromRate(source,bitrate());
 }
+let bandwidth=playbackBandwidth(),backoffUntil=0,backoffRate;
+function automaticTarget(track,sheet=qualitySheet){
+  let tiers;
+  if(sheet?.kind==='track'&&sheet.id===track.id&&sheet.source===track.source&&sheet.state==='ready')tiers=sheet.tiers;
+  else if(owner&&staleLevels!==track.id&&Date.now()-inspectionChecked<inspectionInterval){
+    const entry=inspectedTiers.get(inspectionKey(track,track));
+    if(entry?.until>Date.now())tiers=entry.tiers;
+  }
+  const now=performance.now();
+  return automaticQuality(track.source,tiers,navigator.connection,prefs.speed,bandwidth.estimate(now),
+    now<backoffUntil?backoffRate:Infinity);
+}
 function autoTier(sheet){
   const actual=deliveredTier();
   if(actual||playingDetails||audio.getAttribute('src'))return actual;
   if(!sheet||sheet.kind!=='track'||sheet.id!==current?.id||sheet.state!=='ready'||audio.error)return;
-  // The provider chooses the rendition. Show its best compatible verified
-  // target pending playback, without inserting an extra stop in the slider.
-  return sheet.tiers.findLast(t=>!['master','atmos_51','atmos'].includes(t))||sheet.tiers.at(-1);
+  return automaticTarget(current,sheet);
 }
 function automaticLabel(tier){return tier?'自动（'+qualityLabels[tier]+'）':'自动'}
 function shortQuality(){
@@ -344,7 +355,7 @@ function selectQuality(id,velocity){
     if(pref){pref.value=id;pref.querySelector('span').textContent=qualityLabels[id]}
   }else temporaryQuality=id;
   syncOpenQuality(velocity);
-  if(before!==qualityFor())changeStream();
+  if(before!==qualityFor())changeStream(before);
   updateStream();
 }
 function autoQuality(){
@@ -675,7 +686,7 @@ function qualityPopup(){
   panel.scrollTop=0;
   panel.innerHTML='<div class="qualityHead"><button type="button" class="ic rateButton" data-do="speed"></button>'+
     '<div><strong id="qualityTitle" aria-live="polite"></strong><small id="qualityReadout"><span data-stream-info></span></small></div>'+
-    '<button type="button" class="ic automaticTier" data-do="autoTier" title="自动选择音质" aria-label="自动选择音质">'+
+    '<button type="button" class="ic automaticTier" data-do="autoTier" title="根据网速和缓冲自动选择音质" aria-label="自动选择音质">'+
     '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+
     '<path d="M8.5 16.5 12 7.7l3.5 8.8M10 13.3h4M19.5 6.2A9.5 9.5 0 1 0 21.4 13M19.5 2.8v3.8h-3.8"/></svg></button></div>'+
     '<div id="levelSlot"></div>'+(kind==='default'?'':sourceButtons(current)+qqHelp(current?.id));
@@ -697,12 +708,12 @@ window.addEventListener('blur',()=>hideQuality());
 $('rightPane').addEventListener('scroll',()=>{
   if(isShown($('qualityMenu'))&&anchorMoved(qualityAnchor,qualityTop))hideQuality();
 },{passive:true});
-function changeStream(){
+function changeStream(before){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
-  const prior=audio.readyState>=2&&!audio.error?new URLSearchParams(playParams).get('quality'):previousQuality;
+  const prior=audio.readyState>=2&&!audio.error?{mode:before,target:new URLSearchParams(playParams).get('quality')}:previousQuality;
   play(current.id,null,{position,paused,qualityChange:true,keepQuality:true,manualSource:lockedRecording===current.id,
-    rollback:sourceReturn,previousQuality:prior!==qualityFor()?prior:''});
+    rollback:sourceReturn,previousQuality:prior?.mode!==qualityFor()?prior:null});
 }
 function prefPreview(){
   return `<div class="lyricSample"><span>海风先坐了进来</span><strong>沿着蓝色的弯道</strong><span>把城市留在身后</span></div>`;
@@ -797,9 +808,10 @@ function resetPreferences(){
     for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
     updateDockLyrics();
   }else{
+    const before=qualityFor();
     for(const k of ['priority','quality','speed','fallback','preload','clean','short','merge'])prefs[k]=prefsDefault[k];
     applySpeed(audio);
-    setSleep('off');temporaryQuality='';changeStream();preloadAudio();
+    setSleep('off');temporaryQuality='';changeStream(before);preloadAudio();
   }
   save(prefName(),prefs);applyAppearance();shell();render();
 }

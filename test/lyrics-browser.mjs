@@ -47,7 +47,7 @@ async function open(width,height,{font=100,motion=85,reduce=false,dpr=1,lrc=time
     if(u.pathname.startsWith('/api/audio/'))media.push('audio');
     return r.continue();
   });
-  await page.addInitScript(({key,font,motion})=>localStorage.setItem(key,JSON.stringify({font,motion})),
+  await page.addInitScript(({key,font,motion})=>localStorage.setItem(key,JSON.stringify({font,motion,preload:false})),
     {font,motion,key:bright?'dm.owner.preferences':'dm.visitor.preferences'});
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.locator('#now .open').click();

@@ -166,8 +166,9 @@ try{
  await click('.qualityBadge');
  assert.equal(await page.locator('dialog[open]').count(),0);
  assert.equal(await page.locator('#qualityLevel').count(),0,'no speculative provider checks for a public recording');
+ await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
  await click('[data-do=autoTier]');
- await page.waitForFunction(()=>document.querySelector('audio').src.includes('quality=auto'));
+ await page.waitForFunction(()=>document.querySelector('audio').src.includes('quality=standard'));
  assert.equal(await page.locator('[data-do=autoTier]').getAttribute('aria-pressed'),'true');
  await page.keyboard.press('Escape');
  await change('high');

@@ -79,7 +79,10 @@ try{
   assert(login.ok());
   const session=await (await page.request.get(origin+'/api/session')).json();
   let omitVersion=false,revision=1,detail='',holdMine;
-  await page.addInitScript(()=>localStorage.setItem('dm.owner.preferences',JSON.stringify({quality:'auto'})));
+  await page.addInitScript(()=>{
+    localStorage.setItem('dm.owner.preferences',JSON.stringify({quality:'auto'}));
+    Object.defineProperty(navigator,'connection',{value:{downlink:10}});
+  });
   await page.route('**/*',async r=>{
     const u=new URL(r.request().url()),p=u.pathname;
     if(![origin,'null'].includes(u.origin)||p.startsWith('/api/audio/')||r.request().method()!=='GET'){

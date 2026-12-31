@@ -14,6 +14,50 @@ import {serveMedia} from '../src/media.mjs';
 import {downloads} from '../src/downloads.mjs';
 
 const signal=new AbortController().signal;
+
+test('automatic playback budgets for network, speed and a recording’s verified tiers',async()=>{
+  const {automaticQuality}=await import('../src/music-rules.mjs');
+  const choose=(network,speed=1,tiers,source='qq')=>automaticQuality(source,tiers,network,speed);
+  assert.equal(choose(undefined),'high');
+  assert.equal(choose({downlink:10,saveData:true}),'standard');
+  assert.equal(choose({effectiveType:'slow-2g',downlink:5}),'standard');
+  assert.equal(choose({effectiveType:'3g',downlink:10}),'high');
+  assert.equal(choose({downlink:.25}),'standard');
+  assert.equal(choose({downlink:.7}),'high');
+  assert.equal(choose({downlink:.7},2),'standard');
+  assert.equal(choose({downlink:10}),'lossless');
+  assert.equal(automaticQuality('qq',undefined,{downlink:10},1,153,320),'standard');
+  assert.equal(choose({downlink:10},1,['standard','high']),'high');
+  assert.equal(choose({downlink:10},1,['standard','high','lossless','hires'],'netease'),'hires');
+  assert.equal(choose({downlink:.2},1,['standard','lossless']),'standard');
+  assert.equal(choose({downlink:NaN}),'high');
+  assert.equal(choose({downlink:10},1,undefined,'bilibili'),'high');
+});
+
+test('continuous buffer growth wins over a stale link hint and ignores seeks and short bursts',async()=>{
+  const {automaticQuality,playbackBandwidth}=await import('../src/music-rules.mjs');
+  const supply=playbackBandwidth();
+  const tier=now=>automaticQuality('qq',undefined,{downlink:10},1,supply.estimate(now));
+  supply.sample(0,2,320);supply.sample(100,5,320);
+  assert.equal(supply.estimate(100),0);
+  supply.resetWindow();
+  supply.sample(200,61,320);supply.sample(2200,62.5,320);
+  assert.equal(supply.estimate(2200),240);
+  assert.equal(tier(2200),'standard');
+  supply.sample(4200,92.5,320);
+  assert.equal(tier(4200),'high','one burst cannot jump back to lossless');
+  for(let i=1;i<=5;i++)supply.sample(4200+i*2000,92.5+30*i,320);
+  assert.equal(tier(14200),'lossless');
+  supply.sample(16200,243.5,320);
+  assert.notEqual(tier(16200),'lossless','respond quickly when supply falls');
+  const last=supply.estimate(16200);
+  supply.sample(16400,20,320);supply.sample(30000,52,320);
+  assert.equal(supply.estimate(30000),last,'eviction and long gaps start a fresh sample');
+  assert.equal(supply.estimate(400000),0,'do not use old evidence indefinitely');
+  supply.resetWindow();
+  for(let i=0;i<=3;i++)supply.sample(400100+i*1000,1+i*.5,128);
+  assert.equal(supply.estimate(403100),64,'accumulate small samples on very slow connections');
+});
 async function resolver(t,reply,options={}){
   const server=createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');

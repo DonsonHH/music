@@ -31,7 +31,8 @@ async function scenario(width,height){
   await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('.card');
   await page.waitForFunction(()=>[...document.querySelectorAll('.art img')].every(i=>i.complete&&i.naturalWidth>0));
   assert.equal(await page.locator('.card').count(),6);
-  assert.equal(requests.filter(u=>u.includes('/api/audio')).length,0);
+  assert(requests.filter(u=>u.includes('/api/audio')).every(u=>new URL(u).pathname==='/api/audio/coast'&&new URL(u).searchParams.has('preload')));
+  assert(await page.locator('#audio').evaluate(a=>a.paused&&!a.getAttribute('src')));
   stat.initialBytes=await page.evaluate(()=>performance.getEntriesByType('resource').reduce((n,x)=>n+x.transferSize,0)+performance.getEntriesByType('navigation')[0].transferSize);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth&&document.querySelector('#rightPane').scrollWidth<=document.querySelector('#rightPane').clientWidth+1));
   await shot('home');
@@ -62,7 +63,7 @@ async function scenario(width,height){
   await shot('stage');
   await click('[data-do=collapse]');assert(await page.locator('audio').evaluate(a=>!a.paused&&a.currentTime>=6));
   const b=await page.locator('#seek').boundingBox();await page.mouse.click(b.x+.96*b.width,b.y+b.height/2);
-  await page.waitForFunction(()=>document.querySelector('audio').src.endsWith('/evening')&&document.querySelector('audio').currentTime>.05);
+  await page.waitForFunction(()=>{const a=document.querySelector('audio');return a.src&&new URL(a.src).pathname==='/api/audio/evening'&&a.currentTime>.05});
   await click('.mainPlay');await click('[data-do=queue]');assert.equal(await page.locator('#queue .track').count(),6);
   await click('#queue [data-do=close]');
   await click('[data-do="like:coast"]');await page.waitForSelector('[data-do="like:coast"].liked');

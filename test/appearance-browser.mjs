@@ -27,7 +27,10 @@ async function scenario(width){
   const page=await browser.newPage({viewport:{width,height},hasTouch:width<=500,colorScheme:'dark',reducedMotion:'reduce'});
   const errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('request',r=>{if(r.url().includes('/api/audio/')&&!new URL(r.url()).searchParams.has('preload'))requests.push(r.method())});
+  page.on('request',r=>{
+    const u=new URL(r.url());
+    if(u.pathname.startsWith('/api/audio/')&&!(u.pathname==='/api/audio/coast'&&u.searchParams.has('preload')))requests.push(r.method());
+  });
   page.setDefaultTimeout(engine==='webkit'?50000:12000);
   const click=selector=>page.locator(selector).first().click();
   const color=()=>page.locator('meta[name=theme-color]').getAttribute('content');

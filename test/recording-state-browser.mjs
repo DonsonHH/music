@@ -74,7 +74,101 @@ const provider=await serve(createServer(async(req,res)=>{
 }));
 const app=buildServer({folder,password,username:'test',ownerSocket:'',ownerUpstream:provider+'/music',upstream:'http://127.0.0.1:1/music'});
 const base=await serve(app);
+async function autoStart(page,click,downlink=10){
+  await page.evaluate(d=>Object.defineProperty(navigator,'connection',{value:Object.assign(new EventTarget(),{downlink:d})}),downlink);
+  await click('#account [data-do=preferences]');await click('[data-pref=quality]');await click('[data-do=autoTier]');
+  await page.keyboard.press('Escape');
+}
 const scenarios={
+ async adaptiveStart({page,click,search,audio}){
+   await autoStart(page,click,.25);await search('授权状态');
+   await click('main [data-track=s-b] .rowPlay');
+   const target=()=>audio.evaluate(a=>new URL(a.src).searchParams.get('quality'));
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+   assert.equal(await target(),'standard');
+   assert.match(await page.locator('.qualityBadge').innerText(),/自动/);
+   await page.evaluate(()=>{navigator.connection.downlink=10;navigator.connection.dispatchEvent(new Event('change'))});
+   await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   assert.equal(await target(),'lossless');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+   await page.evaluate(()=>{navigator.connection.saveData=true;navigator.connection.dispatchEvent(new Event('change'))});
+   await click('.qualityBadge');await chooseLevel(page,'高品质');
+   assert.equal(await target(),'high','manual tier overrides data saver');
+   await page.keyboard.press('Escape');await click('main [data-track=s-b] .rowPlay');
+   assert.equal(await target(),'standard','a per-track override expires on advance');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('dm.owner.preferences')).quality),'auto');
+ },
+ async adaptiveStarved({page,click,search,audio}){
+   await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
+   await search('授权状态');
+   if(engine==='chromium')stall=await readFile('starter/audio/evening.mp3');
+   try{
+     await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
+     const first=new URL(await audio.evaluate(a=>a.src));
+     assert.equal(first.searchParams.get('quality'),'lossless');
+     const stuck=engine==='chromium'?await audio.evaluate(a=>new Promise(resolve=>{
+       a.addEventListener('waiting',()=>resolve(a.currentTime),{once:true});
+       setTimeout(()=>resolve(-1),7000);
+     })):await audio.evaluate(a=>{
+       // Native pipelines may wait for the entire fixture before starting.
+       const at=a.currentTime;
+       Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+         buffered:{configurable:true,value:{length:0}}});
+       a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
+       a.dispatchEvent(new Event('waiting'));return at;
+     });
+     assert(stuck>.15);
+     await page.waitForFunction(at=>{
+       const a=document.querySelector('audio');
+       return a.currentTime>at+.1&&!a.seeking&&!a.paused;
+     },stuck,{timeout:6500});
+     const next=new URL(await audio.evaluate(a=>a.src));
+     // A decoder that reports slow buffer growth can already justify standard.
+     assert(['high','standard'].includes(next.searchParams.get('quality')),'a frozen lossless stream resumes below lossless');
+     console.log(engine,'starvation',stuck,first.searchParams.get('quality'),next.searchParams.get('quality'));
+     assert.equal(next.searchParams.get('resumeOf'),first.searchParams.get('take'));
+     assert.equal(next.searchParams.get('fallback'),'0');
+     assert(await audio.evaluate((a,at)=>a.currentTime<at+2,stuck));
+     await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+     assert(['high','standard'].includes(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality'))),'do not bounce straight back to lossless');
+   }finally{stall=null}
+ },
+ async adaptiveWait({page,click,search,audio}){
+   await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const first=await audio.evaluate(a=>a.src);
+   // A later buffered range is useless if a gap surrounds the playhead.
+   await audio.evaluate(async a=>{
+     const at=a.currentTime;
+     Object.defineProperties(a,{
+       currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+       buffered:{configurable:true,value:{length:2,start:i=>i?at+10:0,end:i=>i?at+20:at+.05}}
+     });
+     a.dispatchEvent(new Event('waiting'));
+     await new Promise(resolve=>setTimeout(resolve,1300));
+     delete a.currentTime;delete a.readyState;delete a.buffered;
+     a.dispatchEvent(new Event('playing'));
+   });
+   assert.equal(await audio.evaluate(a=>a.src),first,'leave a recovered stream playing');
+   await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality')),'high','the next start remembers the underrun');
+ },
+ async adaptiveRefusal({page,click,search,audio}){
+   await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const attempts=[];
+   page.on('request',r=>{if(/\/api\/(audio\/|delegate)/.test(r.url()))attempts.push(r.method())});
+   await page.route('**/api/active/**',route=>route.fulfill({json:{source:'qq',failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}}));
+   await audio.evaluate(a=>{
+     Object.defineProperties(a,{currentTime:{configurable:true,value:a.currentTime},readyState:{configurable:true,value:2},
+       buffered:{configurable:true,value:{length:0}}});
+     a.dispatchEvent(new Event('waiting'));
+   });
+   await page.locator('#notice').filter({hasText:/限流.*acbd01234567/}).waitFor({timeout:7000});
+   assert.deepEqual(attempts,[],'a rate limit cannot be bypassed with a lower rendition');
+ },
  async bufferingControls({page,search,click,audio}){
    await page.emulateMedia({reducedMotion:'no-preference'});
    await search('授权状态');

@@ -31,6 +31,42 @@ export function compatibleQuality(source,requested){
   if(requested==='lossless'&&source==='bilibili'||source==='fivesing'&&['lossless','hires'].includes(requested))return 'high';
   return requested;
 }
+// Lossless files vary by recording. These are conservative budgets in kbps,
+// never evidence of the format that actually reached the listener.
+const streamBudget=(source,tier)=>tierBitrate(source,tier)||({lossless:2000,hires:5200})[tier];
+export function automaticQuality(source,tiers,network,speed,measured,ceiling=Infinity){
+  const hint=network?.downlink;
+  const kbps=measured||(Number.isFinite(hint)&&hint>0?hint*1000:640);
+  const limit=network?.saveData||/(^|-)2g$/.test(network?.effectiveType)?128:
+    network?.effectiveType==='3g'?320:Infinity;
+  const available=Math.min(ceiling,limit,kbps*.7/speed);
+  const choices=(tiers||['standard','high','lossless']).filter(id=>streamBudget(source,id)&&compatibleQuality(source,id)===id);
+  return choices.findLast(id=>streamBudget(source,id)<=available)||choices[0];
+}
+// Measure the end of the contiguous range, not seconds remaining (which
+// shrink during playback). Fast and slow averages favour the safer rate.
+export function playbackBandwidth(){
+  let since,edge,fast,slow,expires=0;
+  const resetWindow=()=>{since=undefined};
+  const estimate=now=>now<expires?Math.min(fast,slow):0;
+  function sample(now,end,rate){
+    if(!end||!rate)return resetWindow();
+    const elapsed=now-since;
+    if(since!==undefined&&elapsed<=8000&&end>=edge){
+      if(elapsed<1000)return;
+      const kbits=(end-edge)*rate;
+      if(kbits<128&&elapsed<4000)return;
+      if(kbits>=128){
+        const current=kbits*1000/elapsed;
+        if(!estimate(now))fast=slow=current;
+        else{fast+=.75*(current-fast);slow+=.25*(current-slow)}
+        expires=now+300000;
+      }
+    }
+    since=now;edge=end;
+  }
+  return {sample,estimate,resetWindow};
+}
 // The same nominal bitrate can identify a different tier on each platform.
 export function qualityFromRate(source,rate){
   if(!rate||!Object.hasOwn(sourceNames,source))return;

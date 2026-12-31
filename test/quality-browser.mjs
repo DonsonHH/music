@@ -248,6 +248,7 @@ try{
   };
   await page.route('**/api/explore?*',r=>r.fulfill({json:{items:[],tracks:[]}}));
   await page.route('**/api/quality/*',capability);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{downlink:10}}));
   await page.goto(base,{waitUntil:'commit',timeout:60000});await page.locator('#browseHome').waitFor();
   assert.equal(seen.length,0,'no checks until the picker is actually opened');
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -270,7 +271,7 @@ try{
   assert.equal(await automatic.getAttribute('aria-pressed'),'true');
   assert.equal(await panel.locator('#qualityTitle').textContent(),'自动（无损）');
   assert.equal(await slider.getAttribute('aria-valuetext'),'自动（无损）');
-  assert.equal(await slider.inputValue(),'100','auto marks the best verified target while waiting for playback');
+  assert.equal(await slider.inputValue(),'100','fast connections can use the verified lossless target');
   assert.equal(await thumb.evaluate(el=>getComputedStyle(el).opacity),'1');
   await slider.press('ArrowLeft');
   assert.equal(await slider.getAttribute('aria-valuetext'),'标准');
