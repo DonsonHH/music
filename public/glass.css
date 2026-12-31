@@ -31,7 +31,8 @@ dm-skin[data-glass-host]{
 .heroActs [data-glass=tinted]>dm-skin{background-color:#f7f4ff}
 [data-glass=hybrid]>dm-skin,[data-glass=frosted]>dm-skin{background:transparent}
 body [data-glass-mounted]>dm-skin[data-glass-ready]{opacity:1}
-body [data-glass-mounted]:where(:not(#player *,#stage *,#queue *,.ic,.railTools *,.sourceActions *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
+/* Keep the tint under the fading skin so its first frame cannot expose the panel. */
+body [data-glass-mounted]:where(:not([data-glass=tinted],#player *,#stage *,#queue *,.ic,.railTools *,.sourceActions *)){box-shadow:none!important;background:transparent!important;border-color:transparent!important}
 /* Keep white and secondary labels readable during the brightest press.
    Only the optical backing is blended, never the control or its content. */
 body:is(:not(.light),.immersive) [data-glass-mounted]:not([data-glass=tinted],[data-glass=frosted]):where(:not(#player *,#stage *,#queue *,.ic,.railTools *,.sourceActions *)){

@@ -223,6 +223,13 @@ async function fields(){
   await name.hover();await name.fill('云端的风');
   if(ready)await page.locator('#newList .fieldGlass[data-glass-mounted] dm-skin>[data-glass-drop]').waitFor({state:'attached',timeout:3000});
   await page.waitForTimeout(450);await photo(page,'name');
+  if(ready){
+    await form.locator('.primary').hover();
+    const submit=form.locator('.primary[data-glass-mounted]');
+    await submit.waitFor({timeout:3000});
+    assert(await submit.evaluate(b=>getComputedStyle(b).backgroundImage!=='none'),
+      'a primary button keeps its backing while the glass fades in');
+  }
   await form.locator('.fieldClear').click();assert.equal(await name.inputValue(),'');
   await page.keyboard.press('Escape');await form.waitFor({state:'hidden'});
   await page.locator('#nav [data-view=library]').click();
