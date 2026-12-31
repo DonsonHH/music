@@ -1076,14 +1076,36 @@ function parseLrc(lrc){
   for(const [at,group] of groups){
     const text=[...group].find(s=>!creditLine.test(s))||group.values().next().value;
     group.delete(text);
-    lines.push({time:at,text,secondary:[...group]});
+    // Providers may insert a phonetic reading between the original and
+    // Chinese. A second voice or a production credit is not a translation.
+    const phonetic=/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+    const han=/\p{Script=Han}/u;
+    let translation;
+    if(group.size&&!creditLine.test(text)&&(phonetic.test(text)||!han.test(text)&&/\p{L}/u.test(text))){
+      for(const value of group){
+        if(creditLine.test(value))continue;
+        if(!translation&&han.test(value)&&!phonetic.test(value)){
+          translation=value;group.delete(value);
+        }else if(phonetic.test(text)&&/\p{Script=Latin}/u.test(value)&&!han.test(value)&&!phonetic.test(value))group.delete(value);
+      }
+    }
+    lines.push({time:at,text,translation,secondary:[...group]});
   }
   return lines.sort((a,b)=>a.time-b.time);
 }
-function lyricRow({text,secondary},i){
-  const detail=secondary.map(value=>'<small dir="auto">'+esc(value)+'</small>').join('');
+const lyricLead=cue=>prefs.lyricMode==='translation'&&cue.translation||cue.text;
+function lyricRow(cue,i){
+  const {text,secondary,translation}=cue;
+  const extras=translation&&prefs.lyricMode==='both'?[translation,...secondary]:secondary;
+  const detail=extras.map(value=>'<small dir="auto">'+esc(value)+'</small>').join('');
   const role=creditLine.test(text)?' class="credit"':'';
-  return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+esc(text)+detail+'</button>';
+  return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+esc(lyricLead(cue))+detail+'</button>';
+}
+function renderLyrics(){
+  if(!verses.length)return;
+  lyricFollow.reset();
+  $('verses').innerHTML=verses.map(lyricRow).join('');
+  syncLyrics(true);
 }
 let lyricSource='',lyricAbort;
 function clearLyrics(){
@@ -1111,7 +1133,7 @@ function paintDockLine(){
   const line=$('now').querySelector('.dockLine');
   if(!line)return;
   const cue=verses[activeLine];
-  const text=prefs.dockLyrics&&lyricSource===current?.id&&cue&&!creditLine.test(cue.text)?cue.text:'';
+  const text=prefs.dockLyrics&&lyricSource===current?.id&&cue&&!creditLine.test(cue.text)?lyricLead(cue):'';
   if(line.textContent===text&&line.hidden===!text)return;
   const animate=canAnimate()&&stageUI.hidden;
   const before=heartPosition();
@@ -1152,13 +1174,13 @@ async function loadLyrics(force=false){
   if(found&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
   lyricProvider=found?.provider||'';
-  lyricFollow.reset();
   verses=found?.lines||[];activeLine=-1;
   $('verses').tabIndex=verses.length?-1:0;
-  $('verses').innerHTML=verses.length?verses.map(lyricRow).join(''):
-    `<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
-  if(!verses.length)$('verses').scrollTop=0;
-  paintLyricSource();paintDockLine();syncLyrics(true);
+  paintLyricSource();
+  if(verses.length)return renderLyrics();
+  lyricFollow.reset();
+  $('verses').innerHTML=`<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
+  $('verses').scrollTop=0;paintDockLine();
 }
 function syncLyrics(force=false){
   if(!verses.length)return;

@@ -3,7 +3,8 @@ const defaultLevels=['standard','high','lossless','hires'];
 const playbackSpeeds=[.5,.75,1,1.25,1.5,1.75,2];
 const platformNames=Object.fromEntries(Object.entries(sources).filter(([k])=>!['studio','local'].includes(k)));
 const qrNames=['qq','netease','kugou','bilibili','soda'];
-const prefsDefault={quality:'high',speed:1,fallback:true,preload:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:true,coverProgress:false,colorMarks:false};
+const lyricModes={both:'原文和译文',original:'仅原文',translation:'仅译文'};
+const prefsDefault={quality:'high',speed:1,fallback:true,preload:true,clean:true,short:true,merge:true,priority:'auto',theme:'system',font:100,offset:0,motion:85,dockLyrics:true,lyricMode:'both',coverProgress:false,colorMarks:false};
 let prefs={...prefsDefault},settingsTab='playback',temporaryQuality='',timerEnd=0,timerJob,timerLabel,playingDetails=null;
 let qrState,platformData={},platformError='',checking=false,settingsSeq=0,accountCheck;
 let qqCheck,qqHint;
@@ -69,7 +70,7 @@ function hydratePreferences(){
   bandwidth=playbackBandwidth();backoffUntil=0;
   const stored=read(prefName(),{});
   prefs={...prefsDefault};
-  for(const [k,choices] of Object.entries({quality:['auto',...defaultLevels],speed:playbackSpeeds,priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system']})){
+  for(const [k,choices] of Object.entries({quality:['auto',...defaultLevels],speed:playbackSpeeds,priority:['auto',...Object.keys(platformNames)],theme:['dark','light','system'],lyricMode:Object.keys(lyricModes)})){
     if(choices.includes(stored?.[k]))prefs[k]=stored[k];
   }
   if(!stored?.theme&&read('light',null)!==null)prefs.theme=read('light',false)?'light':'dark';
@@ -749,6 +750,7 @@ function preferencePage(){
        </label>
        <label class="prefRow"><span>封面边缘进度</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="coverProgress" ${prefs.coverProgress?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
        <label class="prefRow"><span>底栏同步歌词</span><span class="switchGlass"><input role="switch" type="checkbox" data-pref="dockLyrics" ${prefs.dockLyrics?'checked':''}><i class="switchDrop" aria-hidden="true"></i></span></label>
+        ${choice('歌词显示','lyricMode',lyricModes)}
        ${slider('歌词大小','font',80,140,5)}
        ${slider('歌词提前量','offset',-5,5,.1)}
        ${slider('动态光影','motion',0,100,5)}</section>
@@ -800,6 +802,7 @@ function changePref(target){
   if(k==='theme')syncThemeControls();
   if(k==='preload'){cancelPreload();preloadAudio()}
   if(k==='dockLyrics')updateDockLyrics();
+  if(k==='lyricMode')renderLyrics();
   if(k==='priority'||k==='fallback')toast('下次点播时生效');
 }
 function drawSlider(input){
@@ -811,8 +814,8 @@ $('content').addEventListener('input',e=>{if(e.target.type==='range'&&!e.target.
 $('content').addEventListener('change',e=>{if(e.target.type!=='range'&&!e.target.closest('dm-widget'))changePref(e.target)});
 function resetPreferences(){
   if(settingsTab==='appearance'){
-    for(const k of ['theme','font','offset','motion','dockLyrics','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
-    updateDockLyrics();
+    for(const k of ['theme','font','offset','motion','dockLyrics','lyricMode','coverProgress','colorMarks'])prefs[k]=prefsDefault[k];
+    renderLyrics();updateDockLyrics();
   }else{
     const before=qualityFor();
     for(const k of ['priority','quality','speed','fallback','preload','clean','short','merge'])prefs[k]=prefsDefault[k];

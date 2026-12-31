@@ -173,6 +173,51 @@ try{
   await lines.first().press('ArrowDown');assert(await lines.nth(1).evaluate(b=>document.activeElement===b));
   assert(Math.abs(dual.anchor-.5)<.04&&!dual.overflow);
   await bilingual.close();
+  const translated=await open(1119,717,{reduce:true,lrc:[
+    '[00:00.00]A paper boat','[00:00.000]一艘纸船','[00:03]No second line',
+    '[00:05]春の駅','[00:05]Haru no eki','[00:05]春日车站',
+    '[00:08]바다','[00:08]Bada','[00:11]左声道','[00:11]右声道',
+    '[00:16][00:21]Another example','[00:16]另一条示例','[00:21]再次出现',
+    '[00:23]Keep this line','[00:23]作词：示例','[00:26]A <small> test','[00:26]文本 <b> 不是标签'
+  ].join('\n')});
+  const cueRows=translated.locator('#verses button'),dock=translated.locator('#now .dockLine');
+  const contents=i=>cueRows.nth(i).evaluate(b=>[...b.childNodes].map(n=>n.textContent));
+  const select=async label=>{
+    await translated.locator('[data-do=collapse]').click();
+    await translated.locator('#account [data-do=preferences]').click();
+    await translated.locator('[data-do="tab:appearance"]').click();
+    const menu=translated.getByRole('combobox',{name:'歌词显示'});
+    if(label==='恢复默认')await translated.locator('[data-do=resetPrefs]').click();
+    else{
+      await menu.click();await translated.getByRole('option',{name:label,exact:true}).click();
+      assert(await menu.evaluate(b=>document.activeElement===b));
+    }
+    assert.equal(await menu.textContent(),label==='恢复默认'?'原文和译文':label);
+    await translated.locator('#now .open').click();
+    await translated.locator('#verses .active').waitFor();
+  };
+  assert.equal(await cueRows.count(),9);
+  assert.deepEqual(await contents(0),['A paper boat','一艘纸船']);
+  assert.deepEqual(await contents(2),['春の駅','春日车站']);
+  assert.deepEqual(await contents(3),['바다'],'a phonetic reading is not a translation');
+  assert.deepEqual(await contents(4),['左声道','右声道'],'keep simultaneous original voices');
+  assert.equal(await dock.textContent(),'A paper boat');
+  const fetches=[];
+  translated.on('request',r=>{if(/\/api\/(lyrics|audio)\//.test(r.url()))fetches.push(r.resourceType())});
+  await select('仅译文');
+  assert.deepEqual(await contents(0),['一艘纸船']);assert.equal(await dock.textContent(),'一艘纸船');
+  assert.deepEqual(await contents(1),['No second line']);
+  assert.deepEqual(await contents(2),['春日车站']);
+  assert.deepEqual(await contents(3),['바다']);
+  assert.deepEqual(await contents(5),['另一条示例']);assert.deepEqual(await contents(6),['再次出现']);
+  assert.deepEqual(await contents(7),['Keep this line','作词：示例']);
+  assert.deepEqual(await contents(8),['文本 <b> 不是标签']);assert(!await translated.locator('#verses b').count());
+  await select('仅原文');assert.deepEqual(await contents(0),['A paper boat']);
+  assert.deepEqual(await contents(2),['春の駅']);assert.equal(await dock.textContent(),'A paper boat');
+  await select('恢复默认');assert.deepEqual(await contents(0),['A paper boat','一艘纸船']);
+  assert.deepEqual(fetches,[],'display changes do not fetch lyrics or audio');
+  await translated.close();
+  console.log(engine,'translation modes, fallback, romanization and dock passed');
   const plain=await open(390,844,{reduce:true,font:125,lrc:Array.from({length:470},(_,i)=>'无时间轴的示例文本 '+i).join('\n')});
   assert.match(await plain.locator('#verses p').textContent(),/示例文本 469$/,'long text keeps its last line');
   const staticText=await plain.locator('#verses').evaluate(pane=>{
