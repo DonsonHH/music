@@ -5,6 +5,7 @@ import {relay} from './upstream.mjs';
 
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const slots={audio:8,covers:24,lyrics:6};
+const validTake=/^[a-zA-Z0-9_-]{1,40}$/;
 
 export async function serveMedia(req,res,kind,track,context){
   const {root,library,personal,pool,params,signal,json}=context;
@@ -13,8 +14,14 @@ export async function serveMedia(req,res,kind,track,context){
   // Keep the chosen rendition with this play, including its Range requests
   // and lyrics. A later play or another tab may try the original source again.
   const take=personal&&params.get('take');
-  if(take&&!file&&kind!=='cover'&&/^[a-zA-Z0-9_-]{1,40}$/.test(take))
+  if(take&&!file&&kind!=='cover'&&validTake.test(take)){
     track={...track,originalId:track.id,id:track.id+'@'+take};
+    const prior=params.get('resumeOf');
+    if(kind==='audio'&&prior&&prior!==take&&validTake.test(prior)&&!params.has('retry')&&
+       (!req.headers.range||/^bytes=0+-/.test(req.headers.range))){
+      dl.resumeRecording(track,prior);
+    }
+  }
   if(kind==='quality'){
     if(file)return json(res,{source:track.source,tiers:[],state:'original'});
     const active=dl.active(track);

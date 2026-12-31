@@ -554,6 +554,31 @@ test('a rejected continuation must not reopen the provider or blame QQ for a sub
    assert.equal(event.actual,fallback?'kuwo':undefined);
  }
 });
+test('reopening a broken substitute keeps its recording but starts a fresh file',async t=>{
+ const opts={qqDown:true,midstream:75}, {req,login,calls,base}=await fixture(t,opts),sid=await login();
+ const first=await req('audio/s-test?take=first',sid);
+ await assert.rejects(first.arrayBuffer());
+ await delay(25);
+ const state=await (await req('active/s-test?take=first',sid)).json();
+ assert(state.restart);assert.equal(state.source,'kuwo');
+ opts.midstream=0;opts.qqDown=false;
+ const before=calls.length;
+ const second='s-test?take=next&resumeOf=first';
+ assert.equal(await (await req('audio/'+second,sid)).text(),'owner');
+ assert.deepEqual(calls.slice(before).map(c=>c.id),['alt']);
+ assert.equal((await (await req('active/'+second,sid)).json()).source,'kuwo');
+ assert.equal((await (await req('lyrics/'+second,sid)).json()).source,'kuwo');
+ for(const key of ['s-private?take=other&resumeOf=first','s-test?take=locked&resumeOf=first&fallback=0','s-test?take=unrelated']){
+   await (await req('audio/'+key,sid)).text();
+   assert.equal(calls.at(-1).id,'original');
+ }
+ opts.rejectRange=429;
+ const denied=await fetch(base+'/api/audio/'+second,{headers:{cookie:sid,range:'bytes=5-'}});
+ assert.equal(denied.status,502);
+ const count=calls.length;
+ assert.equal((await req('audio/s-test?take=third&resumeOf=next',sid)).status,409);
+ assert.equal(calls.length,count,'a refused recording cannot be reopened by a resume');
+});
 test('a player can immediately resume the same QQ bytes after a broken response without mixing files',async t=>{
  const opts={midstream:55,resume:true};
  const {req,base,login,calls,app}=await fixture(t,opts),sid=await login();

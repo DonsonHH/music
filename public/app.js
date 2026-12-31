@@ -599,7 +599,7 @@ function restartStream(lower,source=current.source){
   for(const key of ['retry','retryId','grant'])params.delete(key);
   if(lockedRecording===current.id)params.set('fallback','0');
   // The profile's substitution is keyed by take across encodings.
-  if(owner&&source===current.source){
+  if(owner&&(!lower||source===current.source)){
     if(params.has('take'))params.set('resumeOf',params.get('take'));
     params.set('take',newTake());
   }
@@ -646,7 +646,10 @@ audio.onwaiting=audio.onstalled=()=>{
       starvation=setTimeout(recover,Math.ceil(remaining));return;
     }
     cancelStarvation();
-    if(!confirmed)return;
+    if(!confirmed){
+      toast('缓冲暂时无法恢复，请重新点播');
+      return;
+    }
     const reopenQQ=qq&&(!status.failed||status.restart);
     if(!status.noRetry&&!lower&&!reopenQQ)return;
     resumePosition=playbackPosition()||lastPosition;

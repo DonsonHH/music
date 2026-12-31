@@ -127,6 +127,22 @@ const scenarios={
      assert(['standard','high'].includes(next.searchParams.get('quality')));
    }finally{qqFailure=false}
  },
+ async substituteRestart({page,click,search,audio}){
+   qqFailure='fixture-fallback';
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.5);
+     qqFailure=false;
+     const first=new URL(await audio.evaluate(a=>a.src));
+     await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',restart:true}}),{times:1});
+     await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+     await page.waitForFunction(take=>{
+       const a=document.querySelector('audio'),u=new URL(a.src);
+       return u.searchParams.get('resumeOf')===take&&u.searchParams.get('take')!==take&&
+         document.querySelector('.qualityBadge').title.includes('网易云')&&a.currentTime>.5&&!a.seeking&&!a.paused;
+     },first.searchParams.get('take'),{timeout:12000});
+   }finally{qqFailure=false}
+ },
  async adaptiveGuard({page,click,search,audio}){
    await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
@@ -153,6 +169,17 @@ const scenarios={
    assert.equal(await audio.evaluate(a=>a.src),first,'do not reopen the lowest tier early');
    await click('.mainPlay');await page.waitForTimeout(4100);
    assert(await audio.evaluate((a,src)=>a.paused&&a.src===src,first),'pause cancels the remaining deadline');
+ },
+ async adaptiveUnavailable({page,click,search,audio}){
+   await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const first=await audio.evaluate(a=>a.src);
+   let count=0;
+   await page.route('**/api/active/**',r=>{count++;return r.fulfill({status:503,json:{}})});
+   await audio.evaluate(freezePlayback);
+   await page.locator('#notice').filter({hasText:/缓冲.*重新点播/}).waitFor({timeout:11500});
+   assert.equal(await audio.evaluate(a=>a.src),first);
+   assert.equal(count,2,'a missing status cannot cause a retry loop');
  },
  async adaptiveStart({page,click,search,audio}){
    await autoStart(page,click,.25);await search('授权状态');

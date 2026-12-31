@@ -451,6 +451,17 @@ export class MusicDL {
     const hit=this.resolutions(t).get(t.id);
     return hit?.expires>Date.now()?hit.track:t;
   }
+  // Carry only the recording within this profile. Byte offsets, observations
+  // and failures belong to the previous decoder, even at the same quality.
+  resumeRecording(t,prior){
+    const id=t.originalId+'@'+prior,resolved=this.resolutions(t);
+    if(resolved.has(t.id)||this.observed.has(t.id)||this.pending.has(t.id))return;
+    const failure=this.failures.get(id);
+    if(failure?.noRetry&&failure.until>Date.now())throw Object.assign(Error('请稍后重试'),{status:409});
+    const hit=resolved.get(id);
+    if(!hit||hit.expires<=Date.now()||this.options.fallback===false)return;
+    this.rememberRecording(t,hit);
+  }
   failed(t){return (this.failures.get(t.id)?.until||0)>Date.now()}
   markFailure(t,ref,{continuation,interrupted,reason,noRetry,retryAfter}){
     if(this.failures.size>=500)this.failures.delete(this.failures.keys().next().value);
@@ -778,10 +789,13 @@ export class MusicDL {
     if(!choice)throw Error('unavailable');
     return this.chooseReplacement(t,choice);
   }
-  chooseReplacement(t,{track,response,tried}){
+  rememberRecording(t,hit){
     const resolved=this.resolutions(t);
     if(resolved.size>=500)resolved.delete(resolved.keys().next().value);
-    resolved.set(t.id,{track,expires:Date.now()+3600_000,tried});
+    resolved.set(t.id,hit);
+  }
+  chooseReplacement(t,{track,response,tried}){
+    this.rememberRecording(t,{track,expires:Date.now()+3600_000,tried});
     return response;
   }
   async findReplacement(t,current,attempt,signal,retry){
