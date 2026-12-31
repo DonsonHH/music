@@ -46,9 +46,22 @@ export function automaticQuality(source,tiers,network,speed,measured,ceiling=Inf
 // Measure the end of the contiguous range, not seconds remaining (which
 // shrink during playback). Fast and slow averages favour the safer rate.
 export function playbackBandwidth(){
-  let since,edge,fast,slow,expires=0;
+  let since,edge,fast,slow,measured=-Infinity,quickSong,quickUntil=0;
   const resetWindow=()=>{since=undefined};
-  const estimate=now=>now<expires?Math.min(fast,slow):0;
+  const estimate=now=>now-measured<300000?Math.min(fast,slow):0;
+  function record(now,current){
+    if(!estimate(now))fast=slow=current;
+    else{fast+=.75*(current-fast);slow+=.25*(current-slow)}
+    measured=now;
+  }
+  // Some browsers finish the whole transfer in one progress event.
+  // Require two distinct songs and charge at least a second for each.
+  function complete(now,start,id,kbits){
+    const elapsed=now-start;
+    if(measured>=start||elapsed<100||elapsed>2000||kbits<1024)return;
+    if(now<quickUntil&&id!==quickSong)record(now,kbits*1000/Math.max(1000,elapsed));
+    quickSong=id;quickUntil=now+90000;
+  }
   function sample(now,end,rate){
     if(!end||!rate)return resetWindow();
     const elapsed=now-since;
@@ -57,15 +70,13 @@ export function playbackBandwidth(){
       const kbits=(end-edge)*rate;
       if(kbits<128&&elapsed<4000)return;
       if(kbits>=128){
-        const current=kbits*1000/elapsed;
-        if(!estimate(now))fast=slow=current;
-        else{fast+=.75*(current-fast);slow+=.25*(current-slow)}
-        expires=now+300000;
+        quickUntil=0;
+        record(now,kbits*1000/elapsed);
       }
     }
     since=now;edge=end;
   }
-  return {sample,estimate,resetWindow};
+  return {sample,complete,estimate,resetWindow};
 }
 // The same nominal bitrate can identify a different tier on each platform.
 export function qualityFromRate(source,rate){

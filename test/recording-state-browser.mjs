@@ -347,8 +347,11 @@ const scenarios={
    }
  },
  async adaptiveWait({page,click,search,audio}){
+   // The fixture is MP3. Pin the delivered tier so decoder metadata timing
+   // cannot turn this lossless-to-high case into a standard-to-standard one.
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',observedQuality:'lossless'}}));
    await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
-   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('无损'));
    const first=await audio.evaluate(a=>a.src);
    // A later buffered range is useless if a gap surrounds the playhead.
    await audio.evaluate(async a=>{

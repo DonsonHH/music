@@ -58,6 +58,29 @@ test('continuous buffer growth wins over a stale link hint and ignores seeks and
   for(let i=0;i<=3;i++)supply.sample(400100+i*1000,1+i*.5,128);
   assert.equal(supply.estimate(403100),64,'accumulate small samples on very slow connections');
 });
+test('fast completed songs loosen a stale slow estimate without trusting an isolated burst',async()=>{
+  const {automaticQuality,playbackBandwidth}=await import('../src/music-rules.mjs');
+  const supply=playbackBandwidth();
+  const next=now=>automaticQuality('qq',undefined,{downlink:10},1,supply.estimate(now));
+  supply.sample(0,1,320);supply.sample(2000,2.5,320);
+  assert.equal(next(2500),'standard');
+  const song=(id,at,ms,kbits=10240)=>supply.complete(at+ms,at,id,kbits);
+  song('a',5000,40);song('b',7000,600,80);song('c',9000,60);
+  assert.equal(supply.estimate(10000),240,'ignore tiny elapsed intervals and files');
+  song('a',12000,700);song('a',13000,200);
+  assert.equal(next(14000),'standard','a single quick response may be cached');
+  song('b',105000,210);
+  assert.equal(next(106000),'standard','expire isolated completions');
+  song('c',108000,210);
+  assert.equal(next(109000),'high','use at least a second as the transfer cost');
+  song('d',115000,700);
+  assert.equal(next(117000),'lossless','complete responses should not leave the old estimate in force for five minutes');
+  assert.equal(automaticQuality('qq',undefined,{saveData:true},1,supply.estimate(117000)),'standard');
+  supply.resetWindow();supply.sample(118000,1,128);supply.sample(119100,2,128);
+  const updated=supply.estimate(119100);
+  song('e',117900,1510);song('f',118000,1650);
+  assert.equal(supply.estimate(119700),updated,'do not count an already measured transfer twice');
+});
 async function resolver(t,reply,options={}){
   const server=createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
