@@ -3,7 +3,7 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {matchQuery,sameCredits} from './variants.mjs';
-import {allowedTrack,sourceNames,previewSource,audioLevels,tierBitrate,compatibleQuality as qualityFor} from './music-rules.mjs';
+import {allowedTrack,sourceNames,previewSource,translatedSources,audioLevels,tierBitrate,compatibleQuality as qualityFor} from './music-rules.mjs';
 import {mp3FrameDuration} from './files.mjs';
 
 // Keep automatic retries small. Discovery explicitly requests the larger catalog.
@@ -472,7 +472,7 @@ export class MusicDL {
   }
   async lyrics(t,signal){
     const active=this.active(t);
-    const format=['qq','netease','kugou','kuwo'].includes(active.source)?'auto':'line';
+    const format=translatedSources.includes(active.source)?'auto':'line';
     const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
     const lrc=await smallText(r,512000);
     // The resolver's line format discards translations. Keep the first

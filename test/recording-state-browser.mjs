@@ -375,6 +375,8 @@ const scenarios={
    await autoStart(page,click,0);
    const release=Promise.withResolvers();
    await page.route('**/api/active/s-b?*',async r=>{
+     // Allow WebKit's failed first read to complete its normal delegation.
+     if(await audio.evaluate(a=>!!a.error))return r.continue();
      await release.promise;
      await r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
    });
@@ -1001,7 +1003,7 @@ const scenarios={
  },
  async translatedGroup({page,click,search,audio}){
    const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
-   const paired=original+'\n[00:00]纸船\n[00:11]夜晚的码头\n[00:22]三扇窗';
+   const paired=original+'\n[00:00]纸船\n[00:10.50]作词：示例\n[00:11]夜晚的码头\n[00:22]三扇窗';
    const full=original+'\n[00:34]The lighthouse\n[00:45]Summer rain\n[00:55]The last tram';
    const requests=[],hold=Promise.withResolvers();
    await page.route('**/api/lyrics/**',async r=>{

@@ -22,6 +22,7 @@ export const musicSupport=Object.freeze({
   recommend:['netease','qq','kugou','kuwo','spotify']
 });
 export const previewSource=source=>source==='apple'||source==='spotify';
+export const translatedSources=['netease','kugou','kuwo','qq'];
 export function compatibleQuality(source,requested){
   if(previewSource(source))return 'preview';
   if(['master','ultra','atmos','atmos_51'].includes(requested)&&source!=='qq')requested='lossless';

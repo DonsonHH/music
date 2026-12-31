@@ -396,7 +396,7 @@ async function checkTranslation(){
     navigator.onLine===false||saveBandwidth(navigator.connection))return;
   const group=groupFor(current.id);
   if(group.length<2||verses.some(c=>c.translation))return;
-  const sibling=['netease','kugou','kuwo','qq'].map(name=>group.find(t=>t.source===name&&t.source!==current.source&&
+  const sibling=translatedSources.map(name=>group.find(t=>t.source===name&&t.source!==current.source&&
     !t.preview&&t.duration&&current.duration&&Math.abs(t.duration-current.duration)<=3)).find(Boolean);
   if(!sibling)return;
   const key=text=>lookupText(text).replace(/[^\p{L}\p{N}]/gu,'');
@@ -410,16 +410,24 @@ async function checkTranslation(){
   if(lyricAbort!==controller)return;
   lyricAbort=null;
   if(controller.signal.aborted||!found?.lines||leaving)return;
-  const matches=new Set(),additions=[];
-  let i=0;
+  // Index by original text so a nearby credit or backing voice cannot
+  // mask the right cue. Consume repeated lines in chronological order.
+  const candidates=new Map(),matches=new Set(),additions=[];
+  for(let i=found.lines.length-1;i>=0;i--){
+    const cue=found.lines[i];
+    if(!foreignLine(cue.text))continue;
+    const line=key(cue.text);
+    if(!candidates.has(line))candidates.set(line,[]);
+    candidates.get(line).push(cue);
+  }
   for(const cue of originals){
-    while(i<found.lines.length&&found.lines[i].time<cue.time-1)i++;
-    const other=found.lines[i];
-    if(!other)break;
-    if(other.time<=cue.time+1&&key(cue.text)===key(other.text)){
-      matches.add(key(cue.text));i++;
-      if(other.translation)additions.push([cue,other.translation]);
-    }
+    const line=key(cue.text),rows=candidates.get(line);
+    if(!rows)continue;
+    while(rows.length&&rows.at(-1).time<cue.time-1)rows.pop();
+    if(!rows.length||rows.at(-1).time>cue.time+1)continue;
+    const other=rows.pop();
+    matches.add(line);
+    if(other.translation)additions.push([cue,other.translation]);
   }
   if(matches.size<3||!additions.length)return;
   if($('verses').contains(document.activeElement)||scrollUntil){translationChecked=undefined;return}
@@ -446,7 +454,7 @@ async function findLyrics(track,signal,selection){
       const {lrc,source:provider}=await request('lyrics/'+source.id+query,undefined,false,ctl.signal);
       if(signal.aborted)return;
       if(typeof lrc!=='string'||!lrc.trim())continue;
-      const lines=parseLrc(lrc);
+      const lines=parseLrc(lrc,source.id.startsWith('s-')&&translatedSources.includes(provider||source.source));
       const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
       if(lines.length)return {lines,...origin};
       const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();

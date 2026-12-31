@@ -1104,7 +1104,7 @@ const creditLine=/^(?:作词|作曲|作词作曲|词曲|词|曲|填词|编曲|�
 const kanaOrHangul=/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const han=/\p{Script=Han}/u;
 const foreignLine=text=>!creditLine.test(text)&&(kanaOrHangul.test(text)||!han.test(text)&&/\p{L}/u.test(text));
-function parseLrc(lrc){
+function parseLrc(lrc,orderedReadings){
   const groups=new Map(),offset=Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
   for(const row of lrc.split(/\r?\n/)){
     const text=row.replace(/\[\d+:\d+(?:[.:]\d+)?\]/g,'').replace(/<\d+:\d+(\.\d+)?>/g,'').trim();
@@ -1129,7 +1129,7 @@ function parseLrc(lrc){
       const [reading,after]=group;
       translation=[...group].find(s=>!creditLine.test(s)&&han.test(s)&&!kanaOrHangul.test(s));
       if(translation){
-        if(after===translation&&kanaOrHangul.test(text)&&!creditLine.test(reading)&&
+        if(orderedReadings&&after===translation&&kanaOrHangul.test(text)&&!creditLine.test(reading)&&
           /\p{Script=Latin}/u.test(reading)&&!han.test(reading)&&!kanaOrHangul.test(reading))group.delete(reading);
         group.delete(translation);
       }
@@ -1141,7 +1141,8 @@ function parseLrc(lrc){
 const lyricLead=cue=>prefs.lyricMode==='translation'&&cue.translation||cue.text;
 function lyricRow(cue,i){
   const {text,secondary,translation}=cue;
-  const extras=translation&&prefs.lyricMode==='both'?[translation,...secondary]:secondary;
+  const extras=translation&&prefs.lyricMode==='translation'?[]:
+    translation&&prefs.lyricMode==='both'?[translation,...secondary]:secondary;
   const detail=extras.map(value=>'<small dir="auto">'+esc(value)+'</small>').join('');
   const role=creditLine.test(text)?' class="credit"':'';
   return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+esc(lyricLead(cue))+detail+'</button>';

@@ -179,7 +179,7 @@ try{
     '[00:08]바다','[00:08]Bada','[00:11]左声道','[00:11]右声道',
     '[00:16][00:21]Another example','[00:16]另一条示例','[00:21]再次出现',
     '[00:23]Keep this line','[00:23]作词：示例','[00:26]A <small> test','[00:26]文本 <b> 不是标签',
-    '[00:30]春の空','[00:30]An independent voice'
+    '[00:30]春の空','[00:30]An independent voice','[00:30]春天的天空'
   ].join('\n')});
   const cueRows=translated.locator('#verses button'),dock=translated.locator('#now .dockLine');
   const contents=i=>cueRows.nth(i).evaluate(b=>[...b.childNodes].map(n=>n.textContent));
@@ -199,9 +199,9 @@ try{
   };
   assert.equal(await cueRows.count(),10);
   assert.deepEqual(await contents(0),['A paper boat','一艘纸船']);
-  assert.deepEqual(await contents(2),['春の駅','春日车站']);
+  assert.deepEqual(await contents(2),['春の駅','春日车站','Haru no eki']);
   assert.deepEqual(await contents(3),['바다','Bada'],'unlabelled second voices stay secondary');
-  assert.deepEqual(await contents(9),['春の空','An independent voice']);
+  assert.deepEqual(await contents(9),['春の空','春天的天空','An independent voice'],'unlabelled local voices must survive');
   assert.deepEqual(await contents(4),['左声道','右声道'],'keep simultaneous original voices');
   assert.equal(await dock.textContent(),'A paper boat');
   const fetches=[];
@@ -215,10 +215,13 @@ try{
   assert.deepEqual(await contents(7),['Keep this line','作词：示例']);
   assert.deepEqual(await contents(8),['文本 <b> 不是标签']);assert(!await translated.locator('#verses b').count());
   await select('仅原文');assert.deepEqual(await contents(0),['A paper boat']);
-  assert.deepEqual(await contents(2),['春の駅']);assert.equal(await dock.textContent(),'A paper boat');
+  assert.deepEqual(await contents(2),['春の駅','Haru no eki']);assert.equal(await dock.textContent(),'A paper boat');
   await select('恢复默认');assert.deepEqual(await contents(0),['A paper boat','一艘纸船']);
   assert.deepEqual(fetches,[],'display changes do not fetch lyrics or audio');
   await translated.close();
+  const ordered=await open(1119,717,{bright:true,reduce:true,lrc:'[00:00]春の駅\n[00:00]Haru no eki\n[00:00]春日车站'});
+  assert.deepEqual(await ordered.locator('#verses button').evaluate(b=>[...b.childNodes].map(n=>n.textContent)),['春の駅','春日车站']);
+  await ordered.close();
   console.log(engine,'translation modes, fallback, romanization and dock passed');
   const plain=await open(390,844,{reduce:true,font:125,lrc:Array.from({length:470},(_,i)=>'无时间轴的示例文本 '+i).join('\n')});
   assert.match(await plain.locator('#verses p').textContent(),/示例文本 469$/,'long text keeps its last line');
