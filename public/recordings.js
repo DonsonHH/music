@@ -349,7 +349,7 @@ function adoptRendition(next){
   for(const key of audioHooks){
     next[key]=last[key];last[key]=null;
   }
-  streamStarted=false;bandwidth.resetWindow();cancelStarvation();clearWaiting();clearInterval(fadeTimer);last.pause();
+  streamStarted=false;bandwidth.resetWindow();clearWaiting();clearInterval(fadeTimer);last.pause();
   next.id='audio';gain=1;next.volume=volumeLevel;next.muted=last.muted;applySpeed(next);
   last.replaceWith(next);audio=next;
   last.removeAttribute('src');last.load();

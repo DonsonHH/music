@@ -467,8 +467,8 @@ function progress(){
   else if(prefs.dockLyrics)syncLyrics();
 }
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
-let seekRepair,seekRetries=0,previousQuality,rangeRestarted=false,streamStarted=false,starvation,underrun;
-function cancelStarvation(){clearTimeout(starvation);starvation=null;underrun=null}
+let seekRepair,seekRetries=0,previousQuality,rangeRestarted=false,streamStarted=false,starvation,underrun,recheckBuffer;
+function cancelStarvation(){clearTimeout(starvation);starvation=null;underrun=null;recheckBuffer=null}
 let waitingSince,waitingSeek,loadingTimer;
 function waitingForAudio(){
   if(waitingSince!==undefined||!wantPlayback||audio.ended||audio.error)return;
@@ -481,6 +481,7 @@ function waitingForAudio(){
   },180);
 }
 function clearWaiting(){
+  cancelStarvation();
   clearTimeout(loadingTimer);waitingSince=undefined;waitingSeek=false;
   if($('player').classList.contains('loadingAudio')){
     $('player').classList.remove('loadingAudio');controlButtons();
@@ -489,6 +490,8 @@ function clearWaiting(){
 function finishWaiting(){
   // timeupdate can precede playing, and seeked can precede both.
   if(waitingSince===undefined)return;
+  if(underrun!=null&&performance.now()-underrun>=1000&&!audio.seeking&&!waitingSeek&&wantPlayback&&!handover&&
+    !playingDetails?.preview&&navigator.onLine!==false)rememberUnderrun(playingDetails?.source||current.source);
   if(streamStarted&&wantPlayback&&!audio.paused&&performance.now()-waitingSince>1000)reportQQ('playing');
   clearWaiting();
 }
@@ -551,13 +554,13 @@ function fadeTo(target){
 }
 function pauseAudio(){
   cancelPreload();
-  cancelStarvation();clearInterval(fadeTimer);
+  clearInterval(fadeTimer);
   wantPlayback=false;clearWaiting();audio.pause();
 }
 function fadePause(){
   if(!wantPlayback)return;
   if(audio.paused||audio.muted||!volumeLevel||!gain||audio.readyState<2)return pauseAudio();
-  cancelPreload();cancelStarvation();wantPlayback=false;clearWaiting();controlButtons();fadeTo(0);
+  cancelPreload();wantPlayback=false;clearWaiting();controlButtons();fadeTo(0);
 }
 let renditionStart=0;
 function bufferEnd(){
@@ -575,6 +578,7 @@ audio.onprogress=()=>{
     audio.error||playingDetails?.preview||resumePosition!==null)return bandwidth.resetWindow();
   const end=bufferEnd();
   bandwidth.sample(performance.now(),end>audio.currentTime?end:0,bitrate());
+  recheckBuffer?.();
 };
 function reportQQ(kind){
   if(!owner||leaving||current?.source!=='qq')return;
@@ -592,7 +596,7 @@ function loadRendition(src){
   cancelPreload();
   bandwidth.resetWindow();
   renditionStart=performance.now();
-  streamStarted=false;cancelStarvation();clearWaiting();clearInterval(fadeTimer);
+  streamStarted=false;clearWaiting();clearInterval(fadeTimer);
   if(src.includes('/api/audio/s-'))coverQueue.pause();
   applySpeed(audio);audio.src=src;applyVolume(1);
   if(wantPlayback)startAudio();
@@ -630,24 +634,25 @@ function rememberUnderrun(source){
 audio.onwaiting=audio.onstalled=()=>{
   if(!audio.paused&&audio.readyState<3)waitingForAudio();
   if(!current?.id.startsWith('s-')||
-    starvation||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
+    starvation||recheckBuffer||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
   const source=playingDetails?.source||current.source,qq=owner&&source==='qq';
   const starving=()=>{
-    if(audio.seeking||resumePosition!==null||handover||navigator.onLine===false)return false;
+    if(audio.seeking||waitingSeek||resumePosition!==null||handover||navigator.onLine===false)return false;
     // A decoder can still be waiting with a few seconds of slowly refilling data.
     const ahead=bufferEnd()-audio.currentTime,rate=bandwidth.estimate(performance.now());
     return audio.duration-audio.currentTime>3&&
       (ahead<.5||ahead<4*prefs.speed&&rate>0&&rate<bitrate()*prefs.speed);
   };
-  const adaptive=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(source)&&starving();
-  if(!qq&&!adaptive)return;
+  const auto=qualityFor()==='auto'&&!playingDetails?.preview&&!current.preview&&!previewSource(source);
+  if(!qq&&!auto)return;
   const start=performance.now();
-  if(adaptive)underrun=start;
   const key=playKey,position=audio.currentTime;
   const stalled=()=>key===playKey&&!leaving&&wantPlayback&&!handover&&!rangeRestarted&&!audio.paused&&!audio.error&&
     !audio.ended&&audio.readyState<3&&Math.abs(audio.currentTime-position)<=.1;
   async function recover(){
     const timer=starvation;
+    const adaptive=underrun!=null;
+    recheckBuffer=null;
     if(!stalled())return cancelStarvation();
     // A browser may report only waiting after a refused Range request.
     const status=await request('active/'+current.id+playParams,undefined,false,AbortSignal.timeout?.(1500)).catch(()=>null);
@@ -674,7 +679,19 @@ audio.onwaiting=audio.onstalled=()=>{
     if(status.noRetry)return refuseReopen(status);
     restartStream(lower,source);
   }
-  starvation=setTimeout(recover,adaptive?(start<backoffUntil?1000:2500):7000);
+  if(qq)starvation=setTimeout(recover,7000);
+  if(auto){
+    // A decoder may fire waiting just once, before its first useful rate sample.
+    recheckBuffer=()=>{
+      if(!stalled())return cancelStarvation();
+      if(!starving())return;
+      recheckBuffer=null;underrun=start;
+      clearTimeout(starvation);
+      const delay=start<backoffUntil?1000:2500;
+      starvation=setTimeout(recover,Math.max(0,delay-(performance.now()-start)));
+    };
+    recheckBuffer();
+  }
 };
 // Only an in-flight quality change may use this one-shot recovery. Resolve
 // afresh in the current profile, without replaying a grant or manual retry.
@@ -905,9 +922,6 @@ audio.onplay=audio.onpause=()=>{
 };
 let guestHistoryWarning=false;
 audio.onplaying=()=>{
-  if(underrun!=null&&performance.now()-underrun>=1000&&!audio.seeking&&wantPlayback&&!handover&&
-    !playingDetails?.preview&&navigator.onLine!==false)rememberUnderrun(playingDetails?.source||current.source);
-  cancelStarvation();
   const t=current;
   if(!t||leaving||owner&&prefs.short&&shortMedia())return;
   if(!streamStarted)reportQQ('playing');
@@ -1006,7 +1020,7 @@ audio.onerror=async()=>{
   if(audio.src.includes('preload='))return reopenFile();
   if(audio.error?.code!==1)reportQQ(navigator.onLine===false?'offline':
     audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
-  cancelStarvation();clearWaiting();
+  clearWaiting();
   cancelHandover();
   resumePosition=playbackPosition();
   const attempt=++playKey;

@@ -285,6 +285,43 @@ const scenarios={
      return a.src!==src&&new URL(a.src).searchParams.get('quality')==='standard'&&!a.paused&&!a.seeking&&a.currentTime>.5;
    },first,{timeout:6000});
  },
+ async adaptiveLateSample({page,click,audio}){
+   await page.route('**/api/active/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     return r.fulfill({json:{source:id==='s-b'?'qq':'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
+   });
+   for(const id of ['s-b','s-c']){
+     if(id==='s-b')await autoStart(page,click,0);
+     else{
+       // Preserve the user's automatic mode, discard the first trial's backoff.
+       await page.reload({waitUntil:'domcontentloaded'});
+       await page.waitForSelector('#browseHome');
+       await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:undefined}));
+     }
+     await click('#nav [data-view=library]');
+     await click(`main [data-track=${id}] .rowPlay`);
+     await page.waitForFunction(id=>{
+       const a=document.querySelector('#audio');
+       return a.src.includes('/'+id+'?')&&a.currentTime>.5&&document.querySelector('.qualityBadge').title.includes('高品质');
+     },id);
+     const src=await audio.evaluate(a=>a.src);
+     assert.equal(new URL(src).searchParams.get('quality'),'high');
+     await audio.evaluate(async a=>{
+       let ahead=1;
+       const at=a.currentTime;
+       Object.defineProperties(a,{currentTime:{configurable:true,value:at},readyState:{configurable:true,value:2},
+         buffered:{configurable:true,value:{length:1,start:()=>0,end:()=>at+ahead}}});
+       a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
+       a.dispatchEvent(new Event('suspend'));a.dispatchEvent(new Event('waiting'));a.dispatchEvent(new Event('progress'));
+       await new Promise(done=>setTimeout(done,1450));
+       ahead=1.65;a.dispatchEvent(new Event('progress'));
+     });
+     await page.waitForFunction(src=>{
+       const a=document.querySelector('#audio');
+       return a.src!==src&&new URL(a.src).searchParams.get('quality')==='standard'&&!a.seeking&&!a.paused&&a.currentTime>.4;
+     },src,{timeout:4700});
+   }
+ },
  async adaptiveWait({page,click,search,audio}){
    await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
