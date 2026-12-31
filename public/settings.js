@@ -717,8 +717,9 @@ function changeStream(before){
   if(!current||!current.id.startsWith('s-')||!audio.getAttribute('src')){updateStream();return}
   const position=playbackPosition(),paused=!wantPlayback||audio.ended;
   const prior=audio.readyState>=2&&!audio.error?{mode:before,target:new URLSearchParams(playParams).get('quality')}:previousQuality;
+  const autoTarget=qualityFor()==='auto'&&automaticTarget(current,playingDetails?.source);
   play(current.id,null,{position,paused,qualityChange:true,keepQuality:true,manualSource:lockedRecording===current.id,
-    rollback:sourceReturn,previousQuality:prior?.mode!==qualityFor()?prior:null});
+    autoTarget,rollback:sourceReturn,previousQuality:prior?.mode!==qualityFor()?prior:null});
 }
 function prefPreview(){
   return `<div class="lyricSample"><span>海风先坐了进来</span><strong>沿着蓝色的弯道</strong><span>把城市留在身后</span></div>`;

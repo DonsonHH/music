@@ -232,6 +232,17 @@ const scenarios={
    await page.locator('#notice').filter({hasText:/限流.*acbd01234567/}).waitFor({timeout:7000});
    assert.deepEqual(attempts,[],'a rate limit cannot be bypassed with a lower rendition');
  },
+ async adaptiveLocked({page,click,audio}){
+   await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
+   await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5);
+   const attempts=[];
+   page.on('request',r=>{if(/\/api\/(audio\/|delegate)/.test(r.url()))attempts.push(r.method())});
+   await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}}));
+   await audio.evaluate(freezePlayback);
+   await page.locator('#notice').filter({hasText:/所选音源.*acbd01234567/}).waitFor({timeout:7000});
+   assert.deepEqual(attempts,[]);assert(!await page.locator('.mainPlay .loadingDots').count());
+ },
  async bufferingControls({page,search,click,audio}){
    await page.emulateMedia({reducedMotion:'no-preference'});
    await search('授权状态');
@@ -485,6 +496,7 @@ const scenarios={
  async qqRestoredTier({page,search,click,audio}){
    qqFailure='quality-change';probeCalls=0;
    try{
+     await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:{downlink:10}}));
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
      await click('.qualityBadge');await page.waitForSelector('#qualityMenu .qqHelp');
@@ -492,6 +504,11 @@ const scenarios={
      await chooseLevel(page,'标准');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').src.includes('quality=standard')&&document.querySelector('audio').currentTime>.1);
      assert.equal(await page.locator('#qualityMenu .levelStops i').count(),2,'only the verified substitute tiers');
+     const take=await audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
+     await click('#qualityMenu [data-do=autoTier]');
+     assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality')),'high','auto uses verified tiers of the active replacement');
+     assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('take')),take);
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
      await click('#qualityMenu [data-source-mode=audio]');
      await click('#sourcePicker [data-audio-source=qq]');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').src.includes('fallback=0')&&document.querySelector('audio').currentTime>.1);

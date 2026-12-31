@@ -646,8 +646,9 @@ audio.onwaiting=audio.onstalled=()=>{
       starvation=setTimeout(recover,Math.ceil(remaining));return;
     }
     cancelStarvation();
-    if(!confirmed||!qq&&!lower)return;
-    if(status.failed&&!status.restart&&!status.noRetry)return;
+    if(!confirmed)return;
+    const reopenQQ=qq&&(!status.failed||status.restart);
+    if(!status.noRetry&&!lower&&!reopenQQ)return;
     resumePosition=playbackPosition()||lastPosition;
     reportQQ('interrupted');
     cancelHandover();playKey++;playingDetails=null;switched=false;
@@ -671,12 +672,12 @@ function restoreQuality(){
   return true;
 }
 const newTake=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
-function playbackQuery(track,take,exact,restore){
+function playbackQuery(track,take,exact,target){
   const query=mediaQuery(track,exact);
   if(!track.id.startsWith('s-'))return query;
   const params=new URLSearchParams(query);
   if(qualityFor()==='auto'&&!track.preview&&!previewSource(track.source))
-    params.set('quality',restore||automaticTarget(track)||'auto');
+    params.set('quality',target||automaticTarget(track)||'auto');
   if(owner)params.set('take',take||newTake());
   return '?'+params;
 }
@@ -774,7 +775,7 @@ function play(id,group,opts={}){
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality;
   if(!opts.keepQuality)temporaryQuality='';
   const take=opts.take||(opts.qualityChange?new URLSearchParams(playParams).get('take'):null);
-  playParams=playbackQuery(current,take);resumePosition=opts.position??null;lastPosition=resumePosition||0;
+  playParams=playbackQuery(current,take,undefined,opts.autoTarget);resumePosition=opts.position??null;lastPosition=resumePosition||0;
   if(opts.prepared)playParams=opts.prepared.query;
   else if(retry||owner&&id.startsWith('s-')&&opts.manualSource&&opts.fresh)setRetry('manual');
   wantPlayback=!opts.paused;
@@ -951,7 +952,7 @@ async function delegateRendition(attempt){
   }catch{return attempt!==playKey}
 }
 async function refuseReopen(status){
-  if(streamStarted&&canReplaceAudio()){
+  if(owner&&streamStarted&&canReplaceAudio()){
     // A delegated player needs a new grant for the switch itself. Its
     // first cookie-less request would otherwise see the old refusal again.
     failedOnce=true;
@@ -987,30 +988,30 @@ audio.onerror=async()=>{
   if(audio.error?.code!==1)reportQQ(navigator.onLine===false?'offline':
     audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
   cancelStarvation();clearWaiting();
-  forgetInspection(current.id);staleLevels=current.id;
   cancelHandover();
   resumePosition=playbackPosition();
   const attempt=++playKey;
   playingDetails=null;switched=false;clearLyrics();updateStream();
-  let failedSource;
+  let status;
   if(owner&&current.id.startsWith('s-')){
-    try{
-      const status=await request('active/'+current.id+playParams);
-      if(attempt!==playKey)return;
-      if(status.noRetry)return refuseReopen(status);
-      if(status.restart&&!rangeRestarted)return restartStream();
-      if((status.failed||status.ref)&&!(mayDelegate()&&!delegated&&playParams.includes('retry=manual'))){
-        if(restoreQuality()||restoreRecording())return;
-        return playbackFailure(status.ref,status.reason,status.source);
-      }
-      failedSource=status.source;
-    }catch{if(attempt!==playKey)return}
+    status=await request('active/'+current.id+playParams).catch(()=>null);
+    if(attempt!==playKey)return;
   }
-  // Some Windows WebKit builds delegate audio to Windows Media Foundation.
-  if(mayDelegate()&&playParams.includes('scope=owner')&&!delegated&&await delegateRendition(attempt))return;
+  // WebKit's first cookie-less read says nothing about a recording's tiers.
+  const restart=status?.restart&&!rangeRestarted;
+  const rejected=status?.failed||status?.ref;
+  if(!status?.noRetry&&!restart&&(!rejected||playParams.includes('retry=manual'))&&
+     mayDelegate()&&!delegated&&playParams.includes('scope=owner')&&await delegateRendition(attempt))return;
+  forgetInspection(current.id);staleLevels=current.id;
+  if(status?.noRetry)return refuseReopen(status);
+  if(restart)return restartStream();
+  if(rejected){
+    if(restoreQuality()||restoreRecording())return;
+    return playbackFailure(status.ref,status.reason,status.source);
+  }
   if(owner&&current.id.startsWith('s-')&&canReplaceAudio()){
     failedOnce=true;delegated=false;
-    setRetry(failedSource||current.source);
+    setRetry(status?.source||current.source);
     retryRendition('/api/audio/'+current.id+playParams);return;
   }
   if(restoreQuality()||restoreRecording())return;
