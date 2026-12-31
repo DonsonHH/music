@@ -13,7 +13,7 @@ const error=(status,message)=>{throw Object.assign(Error(message),{status})};
 // This decision sticks to the binding. Accept only an affirmative status,
 // never an expiry mentioned in a retry suggestion or list of possible causes.
 function qqExpired(warning){
-  if(/[?？]|可能|是否|不确定|(?:未能|无法)(?:确认|确定)|(?:cannot|unable to|could not) confirm|[，,。.!！;；]\s*(?:或|or\b)/i.test(warning))return false;
+  if(/[?？]|可能|是否|不确定|未过期|未失效|(?:未能|无法)(?:判断|确认|确定)|\b(?:may|might|possibly|not|unknown|unconfirmed|uncertain)\b|(?:cannot|unable to) confirm|[，,。.!！;；]\s*(?:或|or\b)/i.test(warning))return false;
   const status=warning.trim().split(/[，,。.!！;；]/,1)[0].trim()
     .replace(/^QQ\s*(?:音乐)?\s*[:：]?\s*/i,'').replace(/^(?:您的?|你的?|当前|该)?(?:账号|账户)?\s*/,'');
   return status.split('或').every(part=>/^(?:尚?未登录|(?:授权|登录(?:状态|态|凭证)?|凭证|cookie|token|session)\s*(?:已(?:经)?)?(?:失效|过期))$/i.test(part.trim()))||
