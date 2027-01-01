@@ -184,6 +184,36 @@ const scenarios={
      assert.deepEqual(reads,['s-b','s-c'],'a failed primary already queried after playing must not restart the whole chain');
    }finally{status.resolve()}
  },
+ async lyricsDuringRecovery({page,click,search,audio}){
+   await disableDockLyrics(page,click);
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('QQ'));
+   const take=new URL(await audio.getAttribute('src'),base).searchParams.get('take');
+   const status=Promise.withResolvers(),reads=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const u=new URL(r.request().url());
+     if(u.pathname.endsWith('/s-c')){
+       reads.push('alternate');return r.fulfill({json:{source:'netease',lrc:'[00:00]原来的候选'}});
+     }
+     if(u.searchParams.get('take')===take){reads.push('old');return r.fulfill({status:502,json:{}})}
+     reads.push('new');return r.fulfill({json:{source:'netease',lrc:'[00:00]恢复后的录音'}});
+   });
+   await page.route('**/api/active/s-b?*',async r=>{
+     if(new URL(r.request().url()).searchParams.get('take')===take){
+       await status.promise;return r.fulfill({json:{source:'qq',failed:true,restart:true}});
+     }
+     return r.fulfill({json:{source:'netease',failed:false}});
+   });
+   try{
+     const pending=page.waitForRequest('**/api/active/s-b?*');
+     await audio.evaluate(a=>a.dispatchEvent(new Event('error')));await pending;
+     await click('#now .open');await page.getByText('原来的候选',{exact:true}).waitFor();
+     status.resolve();
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云'));
+     await page.getByText('恢复后的录音',{exact:true}).waitFor();
+     assert.deepEqual(reads,['old','alternate','new']);
+   }finally{status.resolve()}
+ },
  async repeatSelection({page,click,search,pick,audio}){
    // Do not populate the shared resolver's tier cache for later cold-start cases.
    await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));

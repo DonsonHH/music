@@ -1311,7 +1311,8 @@ async function loadLyrics(force=false){
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
   else cancelLyrics();
-  const stream={source:playingDetails?.source,play:streamStarted?playKey:null};
+  // Recovery advances playKey before replacing the old stream.
+  const stream={source:playingDetails?.source,play:streamStarted&&recoveryKey!==playKey?playKey:null};
   lyricSource=current.id;
   lyricAbort=new AbortController();lyricRetryAt=0;
   const seq=lyricKey,id=current.id;
