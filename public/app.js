@@ -1042,7 +1042,7 @@ async function loadDetails(){
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
     if(key===playKey){
-      if(info.source!==t.source&&(!rangeRestarted||info.source!==lyricStream))toast('已自动切换到'+sources[info.source]+'的同名版本');
+      if(info.source!==t.source&&(!rangeRestarted||info.source!==lyricStream?.source))toast('已自动切换到'+sources[info.source]+'的同名版本');
       followLyricStream();
     }
   }catch(err){
@@ -1239,13 +1239,13 @@ function renderLyrics(){
   syncLyrics(true);
   checkTranslation();
 }
-let lyricSource='',lyricStream='',lyricAbort,lyricRetryAt=0;
+let lyricSource='',lyricStream,lyricAbort,lyricRetryAt=0;
 function cancelLyrics(){
   lyricAbort?.abort();lyricAbort=null;lyricKey++;
   translationCheck?.controller?.abort();translationCheck=null;
 }
 function clearLyrics(){
-  cancelLyrics();lyricSource=lyricStream=displayedLyric=lyricProvider='';supplement=null;lyricRetryAt=0;
+  cancelLyrics();lyricSource=displayedLyric=lyricProvider='';lyricStream=supplement=null;lyricRetryAt=0;
   lyricFollow.translation();
   lyricFollow.reset();
   verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();$('verses').tabIndex=0;
@@ -1295,8 +1295,11 @@ function updateDockLyrics(){
 }
 function followLyricStream(){
   // An in-flight lookup can already belong to the replacement, or be a manual choice.
-  if(!playingDetails?.source||playingDetails.source===(lyricStream||current.source)||
-    lyricAbort||lyricChoices.has(current.id)||lyricRetryAt>Date.now())return false;
+  const active=playingDetails?.source;
+  if(!active||lyricAbort||lyricChoices.has(current.id)||lyricRetryAt>Date.now())return false;
+  // A failed primary returns no provider. A lookup after playing used this take.
+  if(lyricStream?.play===playKey)lyricStream.source||=active;
+  if(active===(lyricStream?.source||current.source))return false;
   if(!stageUI.hidden||prefs.dockLyrics)loadLyrics(true);
   else clearLyrics();
   return true;
@@ -1308,7 +1311,7 @@ async function loadLyrics(force=false){
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
   else cancelLyrics();
-  const stream=playingDetails?.source;
+  const stream={source:playingDetails?.source,play:streamStarted?playKey:null};
   lyricSource=current.id;
   lyricAbort=new AbortController();lyricRetryAt=0;
   const seq=lyricKey,id=current.id;
@@ -1327,7 +1330,8 @@ async function loadLyrics(force=false){
   }
   if(found?.id&&selection)setLyricChoice(id,selection.id);
   if(!lyricChoices.has(id)){
-    lyricStream=stream||found?.stream||current.source;
+    stream.source||=found?.stream;
+    lyricStream=stream;
     if(followLyricStream())return;
   }
   displayedLyric=found?.id||'';

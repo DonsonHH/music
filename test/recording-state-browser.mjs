@@ -163,6 +163,27 @@ const scenarios={
  async pendingLyricSelection({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'pinned')},
  async pendingOriginalLyrics({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'original')},
  async alternateFallbackLyrics({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'alternate')},
+ async failedFallbackLookup({page,click,search,audio}){
+   const status=Promise.withResolvers(),reads=[];
+   await page.route('**/api/active/s-b?*',async r=>{
+     if(await audio.evaluate(a=>!!a.error))return r.continue();
+     await status.promise;
+     await r.fulfill({json:{source:'netease',failed:false}});
+   });
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     reads.push(id);
+     return id==='s-b'?r.fulfill({status:502,json:{}}):r.fulfill({json:{source:'netease',lrc:'[00:00]备用歌词'}});
+   });
+   try{
+     await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.locator('#now .dockLine').filter({hasText:'备用歌词'}).waitFor();
+     status.resolve();
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云'));
+     await click('#now .open');await page.locator('#verses .active').filter({hasText:'备用歌词'}).waitFor();
+     assert.deepEqual(reads,['s-b','s-c'],'a failed primary already queried after playing must not restart the whole chain');
+   }finally{status.resolve()}
+ },
  async repeatSelection({page,click,search,pick,audio}){
    // Do not populate the shared resolver's tier cache for later cold-start cases.
    await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
