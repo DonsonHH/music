@@ -1216,6 +1216,28 @@ const scenarios={
    await click('#now .open');await page.getByText('蓝色玻璃',{exact:true}).first().waitFor({timeout:4000});
    assert.deepEqual(requests,['s-b','s-c','s-c'],'reopening after Retry-After retries only the missing translation');
  },
+ async translatedManualRetry({page,click,search}){
+   const first='[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id==='s-c'&&requests.length===2)return r.fulfill({status:503,headers:{'Retry-After':'60'},json:{}});
+     return r.fulfill({json:{lrc:id==='s-c'?first+'\n[00:00]蓝色玻璃':first}});
+   });
+   await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:Object.assign(new EventTarget(),{saveData:true})}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.locator('#verses .active').waitFor();
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=netease]');
+   await page.locator('#notice').filter({hasText:'歌词服务繁忙'}).waitFor();
+   await click('[data-do=collapse]');await page.evaluate(()=>{navigator.connection.saveData=false});
+   await click('#now .open');await click('[data-do=collapse]');
+   assert.deepEqual(requests,['s-b','s-c'],'a manual retry window must also hold automatic translations');
+   assert.equal(await page.locator('#verses button').first().textContent(),'Blue glass');
+   await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});
+   await click('#now .open');await page.locator('#verses small').waitFor({timeout:4000});
+   assert.deepEqual(requests,['s-b','s-c','s-b','s-c']);
+ },
  async translatedSecondRetry({page,click,search}){
    const first='[00:00]Blue house\n[00:10]Bright sun\n[00:20]Small garden';
    const requests=[];

@@ -451,6 +451,7 @@ async function checkTranslation(){
     }
     return;
   }
+  if(lyricRetryAt>Date.now())return;
   if(translationCheck?.retryAt){
     if(translationCheck.retryAt>Date.now())return;
     if(!translationCheck.resume)translationCheck=null;
