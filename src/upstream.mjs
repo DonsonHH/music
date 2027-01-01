@@ -148,6 +148,10 @@ function retryDelay(after){
   const ms=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
   return Math.min(3600000,Math.max(2000,Number.isFinite(ms)?ms:30000));
 }
+// A broken or stalled error body must not change a decision made from headers.
+function discardBody(response){
+  response?.body?.cancel().catch(()=>{});
+}
 export async function smallText(response,limit){
   if(!response.ok){await response.body?.cancel();throw Error('upstream');}
   let size=0;const parts=[];
@@ -521,7 +525,7 @@ export class MusicDL {
       const until=Date.now()+retryAfter;
       if(until>(this.lyricHolds.get(active.source)?.until||0))this.lyricHolds.set(active.source,{status,until});
       // A reset while discarding the body must not replace the retry headers.
-      r.body?.cancel().catch(()=>{});
+      discardBody(r);
       throw busy(status,retryAfter);
     }
     // A Unix socket closed mid-body can report ECONNRESET after our deadline.
@@ -729,14 +733,14 @@ export class MusicDL {
           const response=await this.request('download',{...metadata(candidate),quality:selected,stream:'1'},
             readSignal,range?{range}:{},limit);
           if(primaryTrace)primaryTrace.headersMs=performance.now()-start;
-          if(readSignal.aborted){await response.body?.cancel();readSignal.throwIfAborted()}
+          if(readSignal.aborted){discardBody(response);readSignal.throwIfAborted()}
           if(![200,206].includes(response.status))return response;
           phase='body';
           if((continuation||canRace)&&!matchesRange(range,response,continuation?prior:null)||
             !/^(audio\/|application\/octet-stream|video\/mp4)/i.test(response.headers.get('content-type')||'')||
             response.headers.get('content-length')==='0'){
             if(primaryTrace){primaryTrace.phase=phase;primaryTrace.reason='invalid'}
-            await response.body?.cancel();return;
+            discardBody(response);return;
           }
           return startedAudio(response,candidate);
         };
@@ -758,14 +762,14 @@ export class MusicDL {
               primaryTrace.reason=read.signal.aborted?'timeout':response?'upstream':'network';
               primaryTrace.phase=phase;primaryTrace.firstMs=performance.now()-start;
             }
-            await response?.body?.cancel();
+            discardBody(response);
             await delay(240,undefined,{signal:budget});
             if(primaryTrace)primaryTrace.retried=true;
             response=await open();
           }
         }else response=await open();
         if(!response)return;
-        if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
+        if(budget.aborted){discardBody(response);budget.throwIfAborted()}
         if(!response.ok&&(response.status===429||response.headers.has('retry-after')))busy?.add(candidate.source);
         if(primaryTrace&&!response.ok){
           primaryTrace.upstream=response.status;primaryTrace.phase='headers';
@@ -778,7 +782,7 @@ export class MusicDL {
           // fixed 404. Do not record its body or infer credential expiry.
           if(candidate.source==='qq'&&response.status===404&&response.headers.get('content-length')==='17'&&
             /^text\/plain\b/i.test(response.headers.get('content-type')||'')){
-            if(await response.text()==='Failed to get URL'){
+            if(await response.text().catch(()=>budget.throwIfAborted())==='Failed to get URL'){
               // The resolver collapses its 10 s lookup deadline and immediate
               // misses into one 404. Don't add another probe after a slow miss.
               primaryTrace.reason=primaryTrace.headersMs>=9500?'slow':'resolve';
@@ -790,15 +794,15 @@ export class MusicDL {
           const total=response.headers.get('content-range')?.match(/^bytes \*\/(\d+)$/i);
           // A byte-zero request in a race cannot be satisfied by a 416.
           // A real out-of-bounds seek or a locked source still returns it.
-          if(canRace){await response.body?.cancel();return}
+          if(canRace){discardBody(response);return}
           if(continuation&&total&&prior.data.bytes&&Number(total[1])!==prior.data.bytes){
-            await response.body?.cancel();return;
+            discardBody(response);return;
           }
           return response;
         }
         if(mediaFacts.has(response)&&(this.options.short===false||!mediaFacts.get(response).preview))return response;
         if(primaryTrace&&mediaFacts.get(response)?.preview)primaryTrace.reason='preview';
-        response.body?.cancel().catch(()=>{});
+        discardBody(response);
       }catch(e){
         attemptSignal.throwIfAborted();
         if(primaryTrace){
@@ -877,7 +881,7 @@ export class MusicDL {
         tried.add(alt.id);
         const response=await attempt(alt,signal,busy);
         if(!response)continue;
-        if(response.status===416){await response.body?.cancel();continue}
+        if(response.status===416){discardBody(response);continue}
         return {track:alt,response,tried:[...tried]};
       }
       if(tried.size>=3)break;

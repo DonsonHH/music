@@ -164,10 +164,13 @@ test('a socket reset is a lyric timeout only when its deadline has elapsed',asyn
   await assert.rejects(read('stalled'),{name:'TimeoutError'});
 });
 
+function resetResponse(status,headers){
+  return new Response(new ReadableStream({start(c){c.error(Object.assign(Error('aborted'),{code:'ECONNRESET'}))}}),
+    {status,headers});
+}
 for(const kind of ['lyrics','audio'])test(`${kind} keeps a rate limit when the refused body has already reset`,async()=>{
   const client=new MusicDL('http://localhost/music','',{socket:'fixture',fallback:false,retryTransient:true,
-    transport:async()=>new Response(new ReadableStream({start(c){c.error(Object.assign(Error('aborted'),{code:'ECONNRESET'}))}}),
-      {status:429,headers:{'retry-after':'60'}})});
+    transport:async()=>resetResponse(429,{'retry-after':'60'})});
   if(kind==='lyrics')await assert.rejects(client.lyrics(track,signal),{status:429,retryAfter:60000});
   else{
     const trace={info:{},ref:'abc123abc123'};
@@ -176,6 +179,23 @@ for(const kind of ['lyrics','audio'])test(`${kind} keeps a rate limit when the r
     assert.equal(trace.info.retryAfter,60000);
     assert.equal(trace.info.noRetry,true);
   }
+});
+
+test('a reset gateway error body still permits exactly one private QQ retry',async()=>{
+  let calls=0;
+  const client=new MusicDL('http://localhost/music','',{socket:'fixture',fallback:false,retryTransient:true,
+    transport:async()=>++calls===1?resetResponse(502):new Response('ready',{headers:{'content-type':'audio/mpeg'}})});
+  assert.equal(await (await client.stream(track,null,signal)).text(),'ready');
+  assert.equal(calls,2);
+});
+for(const [status,reason] of [[200,'invalid'],[404,'missing']])test(`a reset ${status} text body cannot override the QQ response headers`,async()=>{
+  let calls=0;
+  const trace={info:{},ref:'abc123abc123'};
+  const client=new MusicDL('http://localhost/music','',{socket:'fixture',fallback:false,retryTransient:true,
+    transport:async()=>{calls++;return resetResponse(status,{'content-type':'text/plain','content-length':'17'})}});
+  await assert.rejects(client.stream(track,null,signal,false,null,trace));
+  assert.equal(calls,1);
+  assert.equal(trace.info.reason,reason);
 });
 
 test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
