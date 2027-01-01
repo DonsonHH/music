@@ -520,7 +520,8 @@ export class MusicDL {
       const status=r.status===429?429:503,retryAfter=retryDelay(r.headers.get('retry-after'));
       const until=Date.now()+retryAfter;
       if(until>(this.lyricHolds.get(active.source)?.until||0))this.lyricHolds.set(active.source,{status,until});
-      await r.body?.cancel();
+      // A reset while discarding the body must not replace the retry headers.
+      r.body?.cancel().catch(()=>{});
       throw busy(status,retryAfter);
     }
     // A Unix socket closed mid-body can report ECONNRESET after our deadline.
@@ -797,7 +798,7 @@ export class MusicDL {
         }
         if(mediaFacts.has(response)&&(this.options.short===false||!mediaFacts.get(response).preview))return response;
         if(primaryTrace&&mediaFacts.get(response)?.preview)primaryTrace.reason='preview';
-        await response.body?.cancel();
+        response.body?.cancel().catch(()=>{});
       }catch(e){
         attemptSignal.throwIfAborted();
         if(primaryTrace){

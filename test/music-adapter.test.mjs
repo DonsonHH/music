@@ -164,6 +164,20 @@ test('a socket reset is a lyric timeout only when its deadline has elapsed',asyn
   await assert.rejects(read('stalled'),{name:'TimeoutError'});
 });
 
+for(const kind of ['lyrics','audio'])test(`${kind} keeps a rate limit when the refused body has already reset`,async()=>{
+  const client=new MusicDL('http://localhost/music','',{socket:'fixture',fallback:false,retryTransient:true,
+    transport:async()=>new Response(new ReadableStream({start(c){c.error(Object.assign(Error('aborted'),{code:'ECONNRESET'}))}}),
+      {status:429,headers:{'retry-after':'60'}})});
+  if(kind==='lyrics')await assert.rejects(client.lyrics(track,signal),{status:429,retryAfter:60000});
+  else{
+    const trace={info:{},ref:'abc123abc123'};
+    await assert.rejects(client.stream(track,null,signal,false,null,trace));
+    assert.equal(client.details(track).reason,'limited');
+    assert.equal(trace.info.retryAfter,60000);
+    assert.equal(trace.info.noRetry,true);
+  }
+});
+
 test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
   let calls=0;
   const client=await resolver(t,(_,res)=>{
