@@ -95,6 +95,10 @@ async function disableDockLyrics(page,click){
   await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
   await page.uncheck('[data-pref=dockLyrics]');
 }
+// Opening the source picker must not warm the shared resolver for later cold starts.
+function mockQQTiers(page){
+  return page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+}
 async function fallbackLyricOrder({page,click,search,audio},order){
  const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
  const status=Promise.withResolvers(),selection=Promise.withResolvers();
@@ -115,6 +119,7 @@ async function fallbackLyricOrder({page,click,search,audio},order){
  });
  const shown=text=>page.locator('#verses button').filter({hasText:text}).first().waitFor();
  const choose=async()=>{
+   await mockQQTiers(page);
    await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');
    const pending=page.waitForRequest('**/api/lyrics/s-a?*');
    await click('[data-lyric-source=soda]');await pending;
@@ -215,8 +220,7 @@ const scenarios={
    }finally{status.resolve()}
  },
  async repeatSelection({page,click,search,pick,audio}){
-   // Do not populate the shared resolver's tier cache for later cold-start cases.
-   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+   await mockQQTiers(page);
    await autoStart(page,click);await search('指定音源');await pick('qq');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.35);
    await click('.qualityBadge');await chooseLevel(page,'标准');await page.keyboard.press('Escape');
@@ -720,7 +724,7 @@ const scenarios={
    }
  },
  async shortQualityBackoff({page,search,click,audio}){
-   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+   await mockQQTiers(page);
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4&&document.querySelector('.qualityBadge').title.includes('QQ'));
    const attempts=[];
@@ -742,7 +746,7 @@ const scenarios={
  },
  async shortQualityRestored({page,search,pick,click,audio},late=false){
    const first='[00:00]Amber room\n[00:12]Garden wall\n[00:24]White lilies';
-   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+   await mockQQTiers(page);
    await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]琥珀色的房间':'')}}));
    await search('授权状态');await pick('qq');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4);
