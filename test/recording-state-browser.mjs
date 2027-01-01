@@ -1241,6 +1241,31 @@ const scenarios={
    assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall','White lilies']);
    assert.deepEqual(requests,['s-b','s-c']);
  },
+ async translatedBusyBody({page,click,search}){
+   await page.evaluate(()=>{
+     const send=window.fetch;
+     window.lyricRequests=[];
+     window.fetch=(url,opts)=>{
+       if(!String(url).startsWith('/api/lyrics/'))return send(url,opts);
+       const id=url.split('?')[0].split('/').pop();
+       window.lyricRequests.push(id);
+       if(id!=='s-c')return Promise.resolve(Response.json({lrc:'[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key'}));
+       const body=new ReadableStream({
+         start(stream){
+           stream.enqueue(new TextEncoder().encode('{'));
+           opts.signal.addEventListener('abort',()=>{stream.error(opts.signal.reason);window.busyDone=true},{once:true});
+         },
+         cancel(){window.busyDone=true}
+       });
+       return Promise.resolve(new Response(body,{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}}));
+     };
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForFunction(()=>window.busyDone);
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.deepEqual(await page.evaluate(()=>window.lyricRequests),['s-b','s-c'],'honor Retry-After even when the JSON body stalls');
+   assert.equal(await page.locator('#verses button').first().textContent(),'Blue glass');
+ },
  async translatedRateLimit({page,click,search,audio}){
    await disableDockLyrics(page,click);
    const first='[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key';
@@ -1254,7 +1279,7 @@ const scenarios={
    });
    await search('补齐译文');await click('main [data-track=s-b] .rowPlay');
    const limited=page.waitForResponse(r=>r.status()===429&&r.url().includes('/api/lyrics/s-c?'));
-   await click('#now .open');await (await limited).finished();
+   await click('#now .open');assert.equal(await (await limited).headerValue('retry-after'),'60');
    await click('[data-do=collapse]');await click('#now .open');await page.locator('#verses .active').waitFor();
    const firstLine=await page.locator('#verses button').first().elementHandle();
    const take=await audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
@@ -1306,7 +1331,7 @@ const scenarios={
    await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'preview',tiers:[]}}));
    await search('补齐译文');
    const limited=page.waitForResponse(r=>r.status()===503&&r.url().includes('/api/lyrics/s-alt?'));
-   await click('#now .open');await (await limited).finished();
+   await click('#now .open');assert.equal(await (await limited).headerValue('retry-after'),'60');
    await click('.qualityBadge');await page.locator('#qualityMenu').filter({hasText:'试听'}).waitFor();
    assert.equal(await audio.getAttribute('src'),null);
    await page.keyboard.press('Escape');await click('.mainPlay');
@@ -1618,7 +1643,7 @@ const scenarios={
      const response=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
      await click('main [data-track=s-b] .rowPlay');await click('#now .open');
      const reply=await response;
-     await reply.finished();await click('[data-do=collapse]');await click('#now .open');
+     await click('[data-do=collapse]');await click('#now .open');
      assert.equal(reply.status(),429);
      assert.equal(await reply.headerValue('retry-after'),'47');
      assert.deepEqual(lyricBusy.calls,['qq','netease']);
@@ -1628,6 +1653,13 @@ const scenarios={
  async primaryLyricBusy({page,click,search}){
    lyricBusy={calls:[],source:'qq',status:503};
    try{
+     // Inspect the server body before the player discards it on receipt of the headers.
+     let body;
+     await page.route('**/api/lyrics/s-b?*',async route=>{
+       const response=await route.fetch();
+       body=await response.text();
+       await route.fulfill({response});
+     });
      await search('授权状态');
      const response=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-b?'));
      await click('main [data-track=s-b] .rowPlay');await click('#now .open');
@@ -1636,7 +1668,7 @@ const scenarios={
      assert.deepEqual(lyricBusy.calls,['qq']);
      assert.equal(reply.status(),503);
      assert.equal(await reply.headerValue('retry-after'),'47');
-     assert.doesNotMatch(await reply.text(),/private detail/);
+     assert.doesNotMatch(body,/private detail/);
      assert.match(await page.locator('#verses').textContent(),/稍后重试/);
    }finally{lyricBusy=null}
  },

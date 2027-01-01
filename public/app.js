@@ -155,6 +155,11 @@ async function request(path,data,raw,signal){
     if(r.status>=500)throw problem('gateway','网站网关暂不可用（'+r.status+'），请重试');
     throw problem('invalid','网站响应格式异常（'+r.status+'），请重试');
   }
+  // A stalled error body must not turn a lyric backoff into a provider timeout.
+  if(path.startsWith('lyrics/')&&!r.ok&&r.status!==401&&(r.status===429||r.headers.has('retry-after'))){
+    r.body?.cancel().catch(()=>{});
+    throw problem('busy','歌词服务繁忙，请稍后重试');
+  }
   let json;
   try{json=await r.json()}catch(err){
     if(signal?.aborted||err.name==='AbortError')throw err;
