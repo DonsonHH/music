@@ -465,6 +465,95 @@ const scenarios={
    await page.locator('#notice').filter({hasText:/所选音源.*acbd01234567/}).waitFor({timeout:7000});
    assert.deepEqual(attempts,[]);assert(!await page.locator('.mainPlay .loadingDots').count());
  },
+ async pauseRecovery({page,search,click,audio,pick}){
+   await search('授权状态');
+   for(const mode of ['restart','short','refused']){
+     await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4&&!document.querySelector('#audio').paused&&document.querySelector('.qualityBadge').title.includes('QQ'));
+     if(mode==='refused')await pick('qq');
+     const first=await audio.evaluate(a=>a.src),hold=Promise.withResolvers();
+     const status=page.waitForRequest('**/api/active/s-b?*');
+     await page.route('**/api/active/s-b?*',async route=>{
+       await hold.promise;
+       await route.fulfill({json:{source:'qq',...(mode==='refused'?{failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}:{restart:true})}});
+     },{times:1});
+     try{
+       await audio.evaluate((a,mode)=>{
+         const src=a.src,short=mode==='short',key=short?'duration':'error';
+         const read=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,key).get;
+         Object.defineProperty(a,key,{configurable:true,get:()=>a.src===src?(short?20:{code:4}):read.call(a)});
+         a.dispatchEvent(new Event(short?'loadedmetadata':'error'));
+       },mode);
+       await status;
+       assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'暂停');
+       await click('.mainPlay');
+       assert(await audio.evaluate((a,src)=>a.paused&&a.src===src,first),'pause must not start a manual retry');
+       assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+       if(mode==='refused'){
+         await click('.mainPlay');
+         assert.equal(await audio.evaluate(a=>a.src),first,'resume waits for the outstanding decision');
+       }
+       if(mode==='short')qqFailure='fixture-fallback';
+     }finally{hold.resolve()}
+     if(mode==='refused'){
+       await page.locator('#notice').filter({hasText:/限流.*acbd01234567/}).waitFor();
+       assert.equal(await audio.evaluate(a=>a.src),first);
+       assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+       await click('.mainPlay');
+       assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('retry')),'manual');
+     }else{
+       try{
+         await page.waitForFunction(src=>document.querySelector('#audio').src!==src&&document.querySelector('#audio').readyState>=1,first);
+       }finally{qqFailure=false}
+       assert(await audio.evaluate(a=>a.paused),'a late response must preserve pause');
+       await click('.mainPlay');
+     }
+     await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4&&!document.querySelector('#audio').paused);
+     await audio.evaluate(a=>{delete a.error;delete a.duration});
+   }
+ },
+ async recoveryTimeout({page,search,click,audio,pick}){
+   for(const manual of [false,true]){
+     await search(manual?'指定音源':'授权状态');
+     if(manual)await pick('qq');else await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4&&document.querySelector('.qualityBadge').title.includes('QQ'));
+     if(manual)assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('retry')),'manual');
+     const hold=Promise.withResolvers(),attempts=[];
+     await page.route('**/api/active/s-b?*',async route=>{
+       if(!manual)return route.fulfill({status:503,headers:{'Retry-After':'60'},json:{error:'稍后重试'}});
+       await hold.promise;await route.abort().catch(()=>{});
+     },{times:1});
+     const watch=r=>{if(/\/api\/(audio\/|delegate|platform)/.test(r.url()))attempts.push(r.method())};
+     page.on('request',watch);
+     try{
+       await audio.evaluate((a,manual)=>{
+         if(manual)Object.defineProperty(navigator,'userAgent',{value:'AppleWebKit'});
+         a.dispatchEvent(new Event('error'));
+       },manual);
+       await page.locator('#notice').filter({hasText:manual?/连接超时/:/服务暂不可用/}).waitFor({timeout:8000});
+       assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+       assert(await audio.evaluate(a=>a.paused));
+       assert.deepEqual(attempts,[],'an unknown source cannot be retried or treated as an expired account');
+     }finally{hold.resolve();page.off('request',watch)}
+     if(!manual){await page.reload();await page.waitForSelector('#browseHome')}
+   }
+ },
+ async grantBackoff({page,search,click,audio}){
+   await search('授权状态');
+   await page.evaluate(()=>Object.defineProperty(navigator,'userAgent',{value:'AppleWebKit'}));
+   let grants=0;
+   await page.route('**/api/audio/s-b?*',r=>r.fulfill({status:404}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false}}));
+   await page.route('**/api/delegate?*',r=>{
+     grants++;
+     return r.fulfill({status:429,headers:{'Retry-After':'60'},json:{error:'播放请求较多，请稍后再试'}});
+   });
+   await click('main [data-track=s-b] .rowPlay');
+   await page.locator('#notice').filter({hasText:/播放请求较多/}).waitFor();
+   assert.equal(grants,1);
+   assert(await audio.evaluate(a=>a.paused&&!new URL(a.src).searchParams.has('retry')));
+   assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+ },
  async bufferingControls({page,search,click,audio}){
    await page.emulateMedia({reducedMotion:'no-preference'});
    await search('授权状态');

@@ -438,6 +438,9 @@ function player(){
   if(refocus)sleeve.querySelector('[data-do^="more:"]')?.focus({preventScroll:true});
   if(!audio.getAttribute('src'))preloadAudio();
 }
+function playbackPaused(){
+  return !wantPlayback||audio.paused&&recoveryKey!==playKey;
+}
 function controlButtons(){
   const bar=$('controls');
   if(!bar.firstElementChild)bar.innerHTML=btn('shuffle','随机播放','shuffle',18)+btn('prev','上一首','prev',21)+
@@ -446,7 +449,7 @@ function controlButtons(){
   const [shuffle,,toggle,,repeat]=buttons;
   for(const button of buttons)button.disabled=!current;
   shuffle.classList.toggle('accent',random);shuffle.setAttribute('aria-pressed',String(random));
-  const paused=audio.paused||!wantPlayback;
+  const paused=playbackPaused();
   const busy=wantPlayback&&$('player').classList.contains('loadingAudio');
   const label=busy?'加载中，暂停':paused?'播放':'暂停';
   if(toggle.title!==label){
@@ -471,7 +474,7 @@ function progress(){
   if(!$('stage').hidden){paintEdge(position,duration);syncLyrics()}
   else if(prefs.dockLyrics)syncLyrics();
 }
-let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0;
+let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0,recoveryKey;
 let seekRepair,seekRetries=0,previousQuality,rangeRestarted=false,streamStarted=false,starvation,underrun,recheckBuffer;
 function cancelStarvation(){clearTimeout(starvation);starvation=null;underrun=null;recheckBuffer=null}
 let waitingSince,waitingSeek,loadingTimer;
@@ -560,11 +563,11 @@ function fadeTo(target){
 function pauseAudio(){
   cancelPreload();
   clearInterval(fadeTimer);
-  wantPlayback=false;clearWaiting();audio.pause();
+  wantPlayback=false;clearWaiting();audio.pause();controlButtons();
 }
 function fadePause(){
   if(!wantPlayback)return;
-  if(audio.paused||audio.muted||!volumeLevel||!gain||audio.readyState<2)return pauseAudio();
+  if(recoveryKey===playKey||audio.paused||audio.muted||!volumeLevel||!gain||audio.readyState<2)return pauseAudio();
   cancelPreload();wantPlayback=false;clearWaiting();controlButtons();fadeTo(0);
 }
 let renditionStart=0,freshTransfer=false;
@@ -605,6 +608,7 @@ function reportQQ(kind){
     false,AbortSignal.timeout?.(3500)).catch(()=>{});
 }
 function loadRendition(src){
+  recoveryKey=null;
   cancelPreload();
   bandwidth.resetWindow();
   renditionStart=performance.now();
@@ -863,6 +867,8 @@ function play(id,group,opts={}){
 }
 async function startAudio(smooth=false){
   wantPlayback=true;
+  // A pending status or grant owns the next load. Only change its play intent.
+  if(recoveryKey===playKey)return controlButtons();
   const key=playKey;
   if(audio.readyState<3)waitingForAudio();
   if(smooth){
@@ -880,9 +886,10 @@ function playFromHere(position){
 }
 function toggle(){
   if(!current)return;
-  if(audio.error)return playFromHere(playbackPosition());
+  if(!playbackPaused())return fadePause();
+  if(audio.error&&recoveryKey!==playKey)return playFromHere(playbackPosition());
   if(!audio.getAttribute('src'))return playFromHere(resumePosition);
-  if(audio.paused||!wantPlayback)startAudio(true);else fadePause();
+  startAudio(true);
 }
 function canReplaceAudio(){
   return !failedOnce&&lockedRecording!==current.id&&playParams.includes('fallback=1');
@@ -909,15 +916,14 @@ function step(dir,ended=false){
 }
 async function skipSample(){
   const key=++playKey,track=current,position=playbackPosition();
-  const resume=wantPlayback;
+  recoveryKey=key;
   clearInterval(fadeTimer);audio.pause();playingDetails=null;clearLyrics();resumePosition=position;
   if(canReplaceAudio()){
     failedOnce=true;delegated=false;
     try{
-      const info=await request('active/'+track.id+playParams);
+      const info=await request('active/'+track.id+playParams,undefined,false,AbortSignal.timeout?.(3500));
       if(key!==playKey)return;
       setRetry(info.source||track.source);
-      wantPlayback=resume;
       toast('当前来源只返回短试听，正在换源');
       retryRendition('/api/audio/'+track.id+playParams);return;
     }catch{if(key!==playKey)return}
@@ -1010,35 +1016,45 @@ function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
 async function delegateRendition(attempt){
-  delegated=true;
+  recoveryKey=attempt;delegated=true;
+  const signal=AbortSignal.timeout?.(3500);
   try{
-    const {grant}=await request('delegate'+playParams,{id:current.id});
+    const {grant}=await request('delegate'+playParams,{id:current.id},false,signal);
     if(attempt===playKey){
       const src='/api/audio/'+current.id+playParams+'&grant='+grant;
       // A first WebKit grant changes only the transport, not the song.
       if(streamStarted)retryRendition(src);else loadRendition(src);
     }
-    return true;
-  }catch{return attempt!==playKey}
+  }catch(err){if(attempt===playKey)recoveryFailed(err,signal)}
 }
-async function refuseReopen(status){
+function refuseReopen(status){
   if(owner&&streamStarted&&canReplaceAudio()){
     // A delegated player needs a new grant for the switch itself. Its
     // first cookie-less request would otherwise see the old refusal again.
     failedOnce=true;
     setRetry(status.source||current.source);
-    if(delegated&&mayDelegate()&&await delegateRendition(playKey))return;
+    if(delegated&&mayDelegate())return delegateRendition(playKey);
     delegated=false;
     return retryRendition('/api/audio/'+current.id+playParams);
   }
   if(restoreRecording())return;
   if(['missing','resolve','slow'].includes(status.reason)&&restoreQuality())return;
-  if(!audio.error){pauseAudio();audio.removeAttribute('src');audio.load()}
   playbackFailure(status.ref,status.reason,status.source);
 }
-function playbackFailure(ref,reason,source=current.source){
+function stopFailedPlayback(){
+  recoveryKey=null;pauseAudio();
+  if(!audio.error){audio.removeAttribute('src');audio.load()}
   discovery.endPlay();
-  controlButtons();updateStream();
+  updateStream();
+}
+function recoveryFailed(err,signal){
+  // A failed site request says nothing about a provider's authorization.
+  stopFailedPlayback();
+  toast(signal?.aborted?'恢复播放连接超时，请稍后重试':err.status===429?'播放请求较多，请稍后再试':
+    err.status?'播放服务暂不可用，请稍后重试':'连接中断，请稍后重试');
+}
+function playbackFailure(ref,reason,source=current.source){
+  stopFailedPlayback();
   if(!current.id.startsWith('s-'))return toast('无法播放这份音频，请检查文件或格式');
   const fixed=lockedRecording===current.id||playParams.includes('fallback=0');
   const suffix=owner&&/^[a-f0-9]{12}$/.test(ref)?' · '+ref:'';
@@ -1061,10 +1077,17 @@ audio.onerror=async()=>{
   cancelHandover();
   resumePosition=playbackPosition()||null;
   const attempt=++playKey;
+  recoveryKey=attempt;controlButtons();
   playingDetails=null;updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
-    status=await request('active/'+current.id+playParams).catch(()=>null);
+    const signal=AbortSignal.timeout?.(3500);
+    try{
+      status=await request('active/'+current.id+playParams,undefined,false,signal);
+    }catch(err){
+      if(attempt!==playKey)return;
+      return recoveryFailed(err,signal);
+    }
     if(attempt!==playKey)return;
     if(status?.preview)notePreview(attempt);
   }
@@ -1072,7 +1095,7 @@ audio.onerror=async()=>{
   const restart=status?.restart&&!rangeRestarted;
   const rejected=status?.failed||status?.ref;
   if(!status?.noRetry&&!restart&&(!rejected||playParams.includes('retry=manual'))&&
-     mayDelegate()&&!delegated&&playParams.includes('scope=owner')&&await delegateRendition(attempt))return;
+     mayDelegate()&&!delegated&&playParams.includes('scope=owner'))return delegateRendition(attempt);
   forgetInspection(current.id);staleLevels=current.id;
   if(restart&&!status.noRetry)return restartStream();
   clearLyrics();
@@ -1575,7 +1598,7 @@ async function action(code,trigger){
     const line=verses[Number(id)];if(!line||!current)break;
     const time=Math.max(0,line.time-prefs.offset);scrollUntil=0;
     if(!audio.getAttribute('src'))playFromHere(time);
-    else{requestSeek(time);if(audio.paused||!wantPlayback)startAudio(true)}
+    else{requestSeek(time);if(playbackPaused())startAudio(true)}
     syncLyrics(true);break}
   case 'like':await like(id);break;
   case 'more':more(id,trigger);break;
@@ -1663,7 +1686,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 hydratePreferences();
 applyVolume(1);
 if('mediaSession' in navigator){
-  for(const [action,fn] of Object.entries({play:()=>(audio.paused||!wantPlayback)&&toggle(),pause:fadePause,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>requestSeek(e.seekTime)})){
+  for(const [action,fn] of Object.entries({play:()=>playbackPaused()&&toggle(),pause:fadePause,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekto:e=>requestSeek(e.seekTime)})){
     try{navigator.mediaSession.setActionHandler(action,fn)}catch{}
   }
 }
