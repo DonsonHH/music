@@ -1578,10 +1578,14 @@ async function run(name,test){
  };
  const pick=async source=>{await click('main .sourceChip');await click('[data-audio-source='+source+']')};
  try{
-   if(name==='translatedStandbyPreview')await page.route('**/api/library',async route=>{
-     const response=await route.fetch();
-     await route.fulfill({response,json:{...await response.json(),recent:[a]}});
-   });
+   if(name==='translatedStandbyPreview'){
+     // An earlier case may have warmed the server's ladder for this recording.
+     await page.route('**/api/quality/s-a?*cached=1',r=>r.fulfill({json:{state:'uncached'}}));
+     await page.route('**/api/library',async route=>{
+       const response=await route.fetch();
+       await route.fulfill({response,json:{...await response.json(),recent:[a]}});
+     });
+   }
    await page.route('**/api/explore?*',async route=>{
      const p=new URL(route.request().url()).searchParams;
      const reply={items:[],tracks:[],warnings:[]};
