@@ -148,6 +148,22 @@ test('supplemental lyrics release their slot even when the browser cannot cancel
   assert.equal(calls,2);
 });
 
+test('a socket reset is a lyric timeout only when its deadline has elapsed',async t=>{
+  const reset=Object.assign(Error('aborted'),{code:'ECONNRESET'});
+  const client=new MusicDL('http://localhost/music','',{socket:'fixture',transport:async(_,url,{signal})=>
+    new Response(new ReadableStream({start(controller){
+      controller.enqueue(Buffer.from('partial'));
+      if(url.searchParams.get('id')==='reset')controller.error(reset);
+      else signal.addEventListener('abort',()=>controller.error(reset),{once:true});
+    }}))
+  });
+  const keepAlive=setTimeout(()=>{},2000);
+  t.after(()=>clearTimeout(keepAlive));
+  const read=remoteId=>client.lyrics({id:remoteId,source:'qq',remoteId},signal,50);
+  await assert.rejects(read('reset'),e=>e===reset);
+  await assert.rejects(read('stalled'),{name:'TimeoutError'});
+});
+
 test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
   let calls=0;
   const client=await resolver(t,(_,res)=>{

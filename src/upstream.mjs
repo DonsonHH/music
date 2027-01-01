@@ -514,7 +514,8 @@ export class MusicDL {
     const now=Date.now();
     if(hold?.until>now)throw busy(hold.status,hold.until-now);
     const format=translatedSources.includes(active.source)?'auto':'line';
-    const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(timeout)]));
+    const limited=AbortSignal.any([signal,AbortSignal.timeout(timeout)]);
+    const r=await this.request('lyric',{...metadata(active),format},limited);
     if(!r.ok&&(r.status===429||r.headers.has('retry-after'))){
       const status=r.status===429?429:503,retryAfter=retryDelay(r.headers.get('retry-after'));
       const until=Date.now()+retryAfter;
@@ -522,7 +523,8 @@ export class MusicDL {
       await r.body?.cancel();
       throw busy(status,retryAfter);
     }
-    const lrc=await smallText(r,512000);
+    // A Unix socket closed mid-body can report ECONNRESET after our deadline.
+    const lrc=await smallText(r,512000).catch(e=>{limited.throwIfAborted();throw e});
     // The resolver's line format discards translations. Keep the first
     // clock on each raw row so older players never seek to individual words.
     return lrc.split(/\r?\n/).map(row=>{
