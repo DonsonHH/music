@@ -198,6 +198,8 @@ const scenarios={
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.5);
      qqFailure=false;
+     await click('#now .open');
+     const line=await page.locator('#verses button').filter({hasText:'netease 起点'}).elementHandle();
      const first=new URL(await audio.evaluate(a=>a.src));
      await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',restart:true}}),{times:1});
      await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
@@ -206,7 +208,22 @@ const scenarios={
        return u.searchParams.get('resumeOf')===take&&u.searchParams.get('take')!==take&&
          document.querySelector('.qualityBadge').title.includes('网易云')&&a.currentTime>.5&&!a.seeking&&!a.paused;
      },first.searchParams.get('take'),{timeout:12000});
+     assert(await line.evaluate(el=>el.isConnected),'a resumed substitute keeps its own lyrics');
    }finally{qqFailure=false}
+ },
+ async restartSourceChange({page,click,search,audio}){
+   await disableDockLyrics(page,click);
+   let source='netease';
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source}}));
+   await page.route('**/api/lyrics/s-b?*',r=>r.fulfill({json:{source,lrc:'[00:00]'+source+' 起点'}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
+   await click('#now .open');await page.locator('#verses button').filter({hasText:'netease 起点'}).waitFor();
+   source='qq';
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'netease',restart:true}}),{times:1});
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await page.locator('#verses button').filter({hasText:'qq 起点'}).waitFor();
+   assert.equal(await page.locator('#verses button').count(),1);
  },
  async adaptiveGuard({page,click,search,audio}){
    await autoStart(page,click);await page.locator('[data-pref=fallback]').uncheck();
@@ -1195,7 +1212,7 @@ const scenarios={
      assert.equal(await audio.getAttribute('src'),url);
    }finally{hold.resolve()}
  },
- async translatedRateLimit({page,click,search}){
+ async translatedRateLimit({page,click,search,audio}){
    await disableDockLyrics(page,click);
    const first='[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key';
    const requests=[];
@@ -1210,6 +1227,15 @@ const scenarios={
    const limited=page.waitForResponse(r=>r.status()===429&&r.url().includes('/api/lyrics/s-c?'));
    await click('#now .open');await (await limited).finished();
    await click('[data-do=collapse]');await click('#now .open');await page.locator('#verses .active').waitFor();
+   const firstLine=await page.locator('#verses button').first().elementHandle();
+   const take=await audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
+   await page.route('**/api/active/**',r=>r.fulfill({json:{source:'qq',restart:true}}),{times:1});
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await page.waitForFunction(take=>{
+     const a=document.querySelector('audio');
+     return new URL(a.src).searchParams.get('resumeOf')===take&&!a.paused&&a.currentTime>.1;
+   },take);
+   assert(await firstLine.evaluate(el=>el.isConnected),'restarting the same recording must keep its original lines');
    assert.deepEqual(requests,['s-b','s-c'],'a busy lyric endpoint must not trigger another automatic lookup');
    await click('[data-do=collapse]');
    await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});

@@ -52,7 +52,7 @@ const mixes=[
 const palette={coast:['#d36c44','#255fa5','#12877f'],evening:['#4f4698','#154384','#af6650'],morning:['#138190','#ed925e','#244564'],summit:['#de7d83','#937ab4','#3f7358'],tide:['#343892','#2a74aa','#844cb2'],radio:['#a74e18','#df9844','#6d712b']};
 let viewer=null,isAdmin=false,policy={registrationOpen:false,downloadsEnabled:false};
 let library=[],owner=false,likes=[],historyIds=[],lists=[],current,queue=[],visible=[],slide=0,view='home',query='',searchId=0,loading=false,results=[],searchError='';
-let loop=0,random=false,verses=[],activeLine=-1,scrollUntil=0,noticeTimer,playKey=0,switched=false,failedOnce=false,lyricKey=0;
+let loop=0,random=false,verses=[],activeLine=-1,scrollUntil=0,noticeTimer,playKey=0,failedOnce=false,lyricKey=0;
 let playNext=[];
 let trail=[{view:'home',top:0}],at=0;
 function read(key,def){try{return JSON.parse(localStorage.getItem('dm.'+key))??def}catch{return def}}
@@ -627,7 +627,8 @@ function restartStream(lower,source=current.source){
     params.set('take',newTake());
   }
   rangeRestarted=true;delegated=false;playParams='?'+params;
-  retryRendition('/api/audio/'+current.id+playParams);
+  // A new encoding or range keeps the lyrics and their retry windows.
+  loadRendition('/api/audio/'+current.id+playParams);
 }
 function rememberUnderrun(source){
   const requested=new URLSearchParams(playParams).get('quality');
@@ -703,7 +704,7 @@ audio.onwaiting=audio.onstalled=()=>{
     if(!status.noRetry&&!lower&&!reopenQQ)return;
     resumePosition=playbackPosition()||lastPosition;
     reportQQ('interrupted');
-    cancelHandover();playKey++;playingDetails=null;switched=false;
+    cancelHandover();playKey++;playingDetails=null;
     if(status.noRetry)return refuseReopen(status);
     restartStream(lower,source);
   }
@@ -824,7 +825,7 @@ function play(id,group,opts={}){
   }
   syncNext(id);
   if(!queue.includes(id))queue.push(id);
-  current=get(id);switched=false;failedOnce=false;playKey++;
+  current=get(id);failedOnce=false;playKey++;
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality;
   if(!opts.keepQuality)temporaryQuality='';
   const take=opts.take||(opts.qualityChange?new URLSearchParams(playParams).get('take'):null);
@@ -969,7 +970,7 @@ function reopenFile(){
 }
 async function loadDetails(){
   const t=current,key=playKey;
-  if(!t||playingDetails||switched||leaving||key===detailsKey)return;
+  if(!t||playingDetails||leaving||key===detailsKey)return;
   detailsKey=key;
   const warm=audio.src.includes('preload=')&&audio.src;
   try{
@@ -987,8 +988,8 @@ async function loadDetails(){
       checkQQPlayback(t.id,info.reason);
     if(current?.id.startsWith('s-')&&['lossless','hires'].includes(qualityFor())&&['MP3','AAC','Ogg'].includes(info.format))
       toast('已选'+qualityLabels[qualityFor()]+'，平台实际返回 '+info.format+(bitrate()?' · 约 '+bitrate()+' kbps':''));
-    if(key===playKey&&info.source!==t.source){
-      switched=true;toast('已自动切换到'+sources[info.source]+'的同名版本');
+    if(key===playKey&&info.source!==(lyricStream||t.source)){
+      if(info.source!==t.source)toast('已自动切换到'+sources[info.source]+'的同名版本');
       if(!lyricChoices.has(t.id)){
         if(!stageUI.hidden||prefs.dockLyrics)loadLyrics(true);
         else clearLyrics();
@@ -1053,7 +1054,7 @@ audio.onerror=async()=>{
   cancelHandover();
   resumePosition=playbackPosition()||null;
   const attempt=++playKey;
-  playingDetails=null;switched=false;updateStream();
+  playingDetails=null;updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
     status=await request('active/'+current.id+playParams).catch(()=>null);
@@ -1065,10 +1066,10 @@ audio.onerror=async()=>{
   const rejected=status?.failed||status?.ref;
   if(!status?.noRetry&&!restart&&(!rejected||playParams.includes('retry=manual'))&&
      mayDelegate()&&!delegated&&playParams.includes('scope=owner')&&await delegateRendition(attempt))return;
-  clearLyrics();
   forgetInspection(current.id);staleLevels=current.id;
+  if(restart&&!status.noRetry)return restartStream();
+  clearLyrics();
   if(status?.noRetry)return refuseReopen(status);
-  if(restart)return restartStream();
   if(rejected){
     if(restoreQuality()||restoreRecording())return;
     return playbackFailure(status.ref,status.reason,status.source);
@@ -1172,13 +1173,13 @@ function renderLyrics(){
   syncLyrics(true);
   checkTranslation();
 }
-let lyricSource='',lyricAbort,lyricRetryAt=0;
+let lyricSource='',lyricStream='',lyricAbort,lyricRetryAt=0;
 function cancelLyrics(){
   lyricAbort?.abort();lyricAbort=null;lyricKey++;
   translationCheck?.controller?.abort();translationCheck=null;
 }
 function clearLyrics(){
-  cancelLyrics();lyricSource=displayedLyric=lyricProvider='';supplement=null;lyricRetryAt=0;
+  cancelLyrics();lyricSource=lyricStream=displayedLyric=lyricProvider='';supplement=null;lyricRetryAt=0;
   lyricFollow.translation();
   lyricFollow.reset();
   verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();$('verses').tabIndex=0;
@@ -1233,7 +1234,8 @@ async function loadLyrics(force=false){
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
   else cancelLyrics();
-  lyricSource=current.id;lyricAbort=new AbortController();lyricRetryAt=0;
+  lyricSource=current.id;lyricStream=playingDetails?.source||current.source;
+  lyricAbort=new AbortController();lyricRetryAt=0;
   const seq=lyricKey,id=current.id;
   if(!retained)$('verses').textContent='…';
   const found=await findLyrics(current,lyricAbort.signal,selection);
