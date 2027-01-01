@@ -320,7 +320,7 @@ try{
   await page.keyboard.press('Escape');
   await page.route('**/api/active/*',async r=>{
     await active.promise;
-    await r.fulfill({json:{source:'qq',format:'WAV',preview:true}});
+    await r.fulfill({json:{source:'qq',format:'WAV',failed:false,preview:true}});
   });
   await page.locator('[data-pref=short]').click();
   await page.locator('#controls .mainPlay').click();
@@ -350,7 +350,7 @@ try{
     song.preview=true;song.source='spotify';
     await r.fulfill({response,json:data});
   });
-  await page.route('**/api/active/*',async r=>{await full.promise;await r.fulfill({json:{source:'netease',format:'WAV',preview:false}})});
+  await page.route('**/api/active/*',async r=>{await full.promise;await r.fulfill({json:{source:'netease',format:'WAV',failed:false,preview:false}})});
   await page.route('**/api/quality/*',r=>r.fulfill({json:{source:'netease',state:'ready',tiers:['standard','high']}}));
   await page.reload();await page.locator('#account [aria-label=账号菜单]').waitFor();await badge.waitFor();
   await page.locator('#controls .mainPlay').click();

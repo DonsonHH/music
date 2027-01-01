@@ -54,7 +54,7 @@ try{
   let delivered={source:'qq',format:'FLAC',observedDuration:120,bytes:25560000,preview:false};
   await page.route('**/api/active/*',async r=>{
     await waitDetails?.promise;
-    await r.fulfill(delivered?{json:delivered}:{status:503,json:{error:'未能确认音质'}});
+    await r.fulfill(delivered?{json:{...delivered,failed:false}}:{status:503,json:{error:'未能确认音质'}});
   });
   await page.route('**/api/lyrics/*',r=>r.fulfill({json:{source:'netease',lrc:'[00:00]窗边落下一场雨\n[00:09]远处亮起第一盏灯\n[00:19]听见海风\n[00:41]沿着海岸走'}}));
   await page.goto(origin,{waitUntil:'domcontentloaded'});await page.locator('#browseHome').waitFor();

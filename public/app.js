@@ -169,7 +169,8 @@ async function request(path,data,raw,signal){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
     throw Object.assign(problem(undefined,json?.error||'连接失败'),{ref:hasRef?ref:''});
   }
-  if(path.startsWith('active/')&&(typeof json?.source!=='string'||!Object.hasOwn(sources,json.source))||
+  if(path.startsWith('active/')&&(typeof json?.source!=='string'||!Object.hasOwn(sources,json.source)||
+     typeof json.failed!=='boolean'||['restart','noRetry','preview'].some(k=>k in json&&typeof json[k]!=='boolean'))||
      path.startsWith('delegate?')&&(typeof json?.grant!=='string'||!/^[\w-]{32}$/.test(json.grant)))
     throw problem('invalid','播放服务响应不完整');
   if(path.startsWith('quality/')){
@@ -717,7 +718,7 @@ audio.onwaiting=audio.onstalled=()=>{
     if(!status.noRetry&&!lower&&!reopenQQ)return;
     resumePosition=playbackPosition()||lastPosition;
     reportQQ('interrupted');
-    cancelHandover();playKey++;playingDetails=null;
+    cancelHandover();beginRecovery();
     if(status.noRetry)return refuseReopen(status);
     restartStream(lower,source);
   }
@@ -918,10 +919,16 @@ function step(dir,ended=false){
   if(ended&&next===current.id)play(next,null,{keepQuality:true,manualSource:lockedRecording===next});
   else play(next);
 }
+function beginRecovery(){
+  // A transport retry invalidates old callbacks, but keeps confirmed preview restrictions.
+  const preview=previewKey===playKey||playingDetails?.preview||shortMedia();
+  recoveryKey=++playKey;playingDetails=null;
+  if(preview)notePreview(playKey);
+  return playKey;
+}
 async function skipSample(){
-  const key=++playKey,track=current,position=playbackPosition();
-  recoveryKey=key;
-  clearInterval(fadeTimer);audio.pause();playingDetails=null;clearLyrics();resumePosition=position;
+  const key=beginRecovery(),track=current,position=playbackPosition();
+  clearInterval(fadeTimer);audio.pause();clearLyrics();resumePosition=position;
   if(canReplaceAudio()){
     failedOnce=true;delegated=false;
     const info=await recoveryRequest(key,'active/'+track.id);
@@ -1018,7 +1025,7 @@ function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
 async function delegateRendition(attempt,load=loadRendition){
-  recoveryKey=attempt;delegated=true;
+  delegated=true;
   const reply=await recoveryRequest(attempt,'delegate',{id:current.id});
   if(attempt===playKey&&reply)load('/api/audio/'+current.id+playParams+'&grant='+reply.grant);
 }
@@ -1076,9 +1083,8 @@ audio.onerror=async()=>{
   clearWaiting();
   cancelHandover();
   resumePosition=playbackPosition()||null;
-  const attempt=++playKey;
-  recoveryKey=attempt;controlButtons();
-  playingDetails=null;updateStream();
+  const attempt=beginRecovery();
+  controlButtons();updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
     status=await recoveryRequest(attempt,'active/'+current.id);

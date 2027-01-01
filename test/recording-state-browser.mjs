@@ -201,7 +201,7 @@ const scenarios={
      await click('#now .open');
      const line=await page.locator('#verses button').filter({hasText:'netease 起点'}).elementHandle();
      const first=new URL(await audio.evaluate(a=>a.src));
-     await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',restart:true}}),{times:1});
+     await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',failed:true,restart:true}}),{times:1});
      await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
      await page.waitForFunction(take=>{
        const a=document.querySelector('audio'),u=new URL(a.src);
@@ -214,13 +214,13 @@ const scenarios={
  async restartSourceChange({page,click,search,audio}){
    await disableDockLyrics(page,click);
    let source='netease';
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source}}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source,failed:false}}));
    await page.route('**/api/lyrics/s-b?*',r=>r.fulfill({json:{source,lrc:'[00:00]'+source+' 起点'}}));
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
    await click('#now .open');await page.locator('#verses button').filter({hasText:'netease 起点'}).waitFor();
    source='qq';
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'netease',restart:true}}),{times:1});
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'netease',failed:true,restart:true}}),{times:1});
    await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
    await page.locator('#verses button').filter({hasText:'qq 起点'}).waitFor();
    assert.equal(await page.locator('#verses button').count(),1);
@@ -312,7 +312,7 @@ const scenarios={
  },
  async adaptiveEarlyWait({page,click,search,audio}){
    await autoStart(page,click);await search('授权状态');
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',observedQuality:'lossless'}}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false,observedQuality:'lossless'}}));
    await audio.evaluate(a=>{
      // A decoder can play its initial buffer before sending the first timeupdate.
      const defer=e=>e.stopImmediatePropagation();
@@ -332,7 +332,7 @@ const scenarios={
  },
  async adaptiveRefill({page,click,search,audio}){
    await autoStart(page,click,0);
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',bytes:3240000,observedDuration:81,observedQuality:'high'}}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false,bytes:3240000,observedDuration:81,observedQuality:'high'}}));
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('高品质'));
    const first=await audio.evaluate(a=>a.src);
@@ -360,7 +360,7 @@ const scenarios={
  async adaptiveLateSample({page,click,audio}){
    await page.route('**/api/active/**',r=>{
      const id=new URL(r.request().url()).pathname.split('/').pop();
-     return r.fulfill({json:{source:id==='s-b'?'qq':'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
+     return r.fulfill({json:{source:id==='s-b'?'qq':'netease',failed:false,bytes:3240000,observedDuration:81,observedQuality:'high'}});
    });
    for(const id of ['s-b','s-c']){
      if(id==='s-b')await autoStart(page,click,0);
@@ -396,7 +396,7 @@ const scenarios={
  },
  async adaptiveRegrowth({page,click,audio}){
    await autoStart(page,click,0);
-   await page.route('**/api/active/s-c?*',r=>r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}}));
+   await page.route('**/api/active/s-c?*',r=>r.fulfill({json:{source:'netease',failed:false,bytes:3240000,observedDuration:81,observedQuality:'high'}}));
    await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('高品质'));
    const first=await audio.evaluate(a=>a.src);
@@ -424,7 +424,7 @@ const scenarios={
      // Allow WebKit's failed first read to complete its normal delegation.
      if(engine==='webkit'&&await audio.evaluate(a=>!!a.error))return r.continue();
      await release.promise;
-     await r.fulfill({json:{source:'netease',bytes:3240000,observedDuration:81,observedQuality:'high'}});
+     await r.fulfill({json:{source:'netease',failed:false,bytes:3240000,observedDuration:81,observedQuality:'high'}});
    });
    await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.5);
@@ -443,7 +443,7 @@ const scenarios={
  async adaptiveWait({page,click,search,audio}){
    // The fixture is MP3. Pin the delivered tier so decoder metadata timing
    // cannot turn this lossless-to-high case into a standard-to-standard one.
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',observedQuality:'lossless'}}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false,observedQuality:'lossless'}}));
    await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5&&document.querySelector('.qualityBadge').title.includes('无损'));
    const first=await audio.evaluate(a=>a.src);
@@ -495,7 +495,7 @@ const scenarios={
      const status=page.waitForRequest('**/api/active/s-b?*');
      await page.route('**/api/active/s-b?*',async route=>{
        await hold.promise;
-       await route.fulfill({json:{source:'qq',...(mode==='refused'?{failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}:{restart:true})}});
+       await route.fulfill({json:{source:'qq',...(mode==='refused'?{failed:true,noRetry:true,reason:'limited',ref:'acbd01234567'}:{failed:true,restart:true})}});
      },{times:1});
      try{
        await audio.evaluate((a,mode)=>{
@@ -604,12 +604,15 @@ const scenarios={
    await page.waitForFunction(()=>window.shownNotices.some(text=>text.includes('播放服务暂不可用')));
    assert.equal(grants,2);
    assert(await audio.evaluate(a=>a.paused&&!new URL(a.src).searchParams.has('grant')));
-   await page.evaluate(()=>{window.shownNotices=[]});
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:['qq']}}),{times:1});
-   await click('.mainPlay');
-   await page.waitForFunction(()=>window.shownNotices.length);
-   assert.equal(grants,2,'a malformed status cannot authorize a new grant');
-   assert(await page.evaluate(()=>window.shownNotices.some(text=>text.includes('播放服务暂不可用'))));
+   for(const json of [{source:['qq'],failed:false},{source:'qq'},{source:'qq',failed:false,restart:'false'}]){
+     await page.evaluate(()=>{window.shownNotices=[]});
+     await page.route('**/api/active/s-b?*',r=>r.fulfill({json}),{times:1});
+     await click('.mainPlay');
+     await page.waitForFunction(()=>window.shownNotices.length);
+     assert.equal(grants,2,'a malformed status cannot authorize a new grant');
+     assert(await page.evaluate(()=>window.shownNotices.some(text=>text.includes('播放服务暂不可用'))));
+     assert(await audio.evaluate(a=>a.paused&&!new URL(a.src).searchParams.has('resumeOf')));
+   }
  },
  async bufferingControls({page,search,click,audio}){
    await page.emulateMedia({reducedMotion:'no-preference'});
@@ -740,7 +743,7 @@ const scenarios={
    const take=()=>audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
    const first=await take();await pick('qq');
    assert.equal(await take(),first,'pinning the current stream does not interrupt it');
-   await page.route('**/api/active/**',route=>route.fulfill({json:{source:'qq',restart:true}}));
+   await page.route('**/api/active/**',route=>route.fulfill({json:{source:'qq',failed:true,restart:true}}));
    await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
    await page.waitForFunction(id=>new URL(document.querySelector('audio').src).searchParams.get('take')!==id,first);
    assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('fallback')),'0','a manual pin takes precedence over the original request');
@@ -1479,7 +1482,7 @@ const scenarios={
    await click('[data-do=collapse]');await click('#now .open');await page.locator('#verses .active').waitFor();
    const firstLine=await page.locator('#verses button').first().elementHandle();
    const take=await audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
-   await page.route('**/api/active/**',r=>r.fulfill({json:{source:'qq',restart:true}}),{times:1});
+   await page.route('**/api/active/**',r=>r.fulfill({json:{source:'qq',failed:true,restart:true}}),{times:1});
    await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
    await page.waitForFunction(take=>{
      const a=document.querySelector('audio');
@@ -1580,7 +1583,7 @@ const scenarios={
    await page.waitForSelector('#verses .active small');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
    const url=await audio.getAttribute('src');
-   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',preview:true}}));
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false,preview:true}}));
    const checked=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
    await audio.evaluate(freezePlayback);await (await checked).finished();
    await page.waitForFunction(()=>document.querySelector('#verses')?.ariaLabel==='歌词 · QQ 音乐',null,{timeout:2500});
@@ -1601,11 +1604,12 @@ const scenarios={
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
    await page.locator('#verses small').waitFor({timeout:3500});
  },
- async translatedPreviewRace({page,click,search}){
+ async translatedPreviewRace({page,click,search,audio}){
    const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
    const hold=Promise.withResolvers(),details=Promise.withResolvers();
    await page.route('**/api/active/s-b?*',async r=>{
-     await details.promise;await r.fulfill({json:{source:'qq',preview:true}});
+     if(await audio.evaluate(a=>!!a.error))return r.continue();
+     await details.promise;await r.fulfill({json:{source:'qq',failed:false,preview:true}});
    });
    await page.route('**/api/lyrics/**',async r=>{
      const alt=r.request().url().includes('/s-c?');
@@ -1614,7 +1618,7 @@ const scenarios={
    });
    await search('授权状态');
    const pending=page.waitForRequest(r=>r.url().includes('/api/lyrics/s-c?'));
-   const response=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
+   const response=page.waitForResponse(async r=>r.url().includes('/api/active/s-b?')&&(await r.json()).preview);
    try{
      await click('main [data-track=s-b] .rowPlay');await click('#now .open');await pending;
      details.resolve();await (await response).finished();await page.waitForTimeout(80);
@@ -1623,21 +1627,39 @@ const scenarios={
    assert.equal(await page.locator('#verses .active').textContent(),'Green door');
    assert.equal(await page.locator('#verses small').count(),0);
  },
- async translatedLatePreview({page,click,search}){
+ async translatedLatePreview({page,click,search,audio}){
    const first='[00:00]Green door\n[00:12]Garden wall\n[00:12]原有译文\n[00:24]White lilies';
-   const details=Promise.withResolvers();
+   const details=Promise.withResolvers(),requests=[];
    await page.route('**/api/active/s-b?*',async r=>{
-     await details.promise;await r.fulfill({json:{source:'qq',preview:true}});
+     if(await audio.evaluate(a=>!!a.error))return r.continue();
+     await details.promise;await r.fulfill({json:{source:'qq',failed:false,preview:true}});
    });
-   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]绿门':'')}}));
+   await page.route('**/api/lyrics/**',r=>{
+     requests.push(new URL(r.request().url()).pathname);
+     return r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]绿门':'')}});
+   });
    await search('授权状态');
-   const response=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
+   const response=page.waitForResponse(async r=>r.url().includes('/api/active/s-b?')&&(await r.json()).preview);
    try{
      await click('main [data-track=s-b] .rowPlay');await click('#now .open');
      await page.waitForSelector('#verses .active small');
    }finally{details.resolve()}
    await (await response).finished();
    await page.waitForFunction(()=>document.querySelector('#verses')?.ariaLabel==='歌词 · QQ 音乐',null,{timeout:2500});
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall原有译文','White lilies']);
+   const count=requests.length,hold=Promise.withResolvers();
+   await page.route('**/api/active/s-b?*',async r=>{
+     await hold.promise;await r.fulfill({status:503,json:{error:'繁忙'}}).catch(()=>{});
+   },{times:1});
+   const checking=page.waitForRequest('**/api/active/s-b?*');
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   try{
+     await checking;await click('[data-do=collapse]');await click('#now .open');
+     assert.equal(requests.length,count,'a recovery check must retain preview restrictions');
+   }finally{hold.resolve()}
+   await page.waitForFunction(()=>document.querySelector('.mainPlay').title==='播放');
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.equal(requests.length,count,'a failed recovery check must retain preview restrictions');
    assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall原有译文','White lilies']);
  },
  async translatedSiblingPreview({page,click,search}){
