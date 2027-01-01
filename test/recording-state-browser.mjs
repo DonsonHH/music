@@ -95,7 +95,74 @@ async function disableDockLyrics(page,click){
   await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
   await page.uncheck('[data-pref=dockLyrics]');
 }
+async function fallbackLyricOrder({page,click,search,audio},order){
+ const h=handoff={started:Promise.withResolvers(),release:Promise.withResolvers()};
+ const status=Promise.withResolvers(),selection=Promise.withResolvers();
+ const manual=order==='empty'||order==='pinned';
+ let source=manual||order==='original'?'qq':'netease',statuses=0;
+ const reads=[];
+ await page.route('**/api/lyrics/**',async r=>{
+   const id=new URL(r.request().url()).pathname.split('/').pop();
+   reads.push(id);
+   if(order==='alternate')return r.fulfill({json:{source:id==='s-a'?'soda':'netease',lrc:id==='s-a'?'[00:00]备用歌词':''}});
+   if(id==='s-a'){
+     await selection.promise;
+     return r.fulfill({json:{source:'soda',lrc:order==='empty'?'':'[00:00]手选歌词'}});
+   }
+   const provider=order==='original'&&reads.length===1?'qq':source;
+   if(order==='original'&&reads.length===1)await selection.promise;
+   return r.fulfill({json:{source:provider,lrc:'[00:00]'+provider+' 起点'}});
+ });
+ const shown=text=>page.locator('#verses button').filter({hasText:text}).first().waitFor();
+ const choose=async()=>{
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');
+   const pending=page.waitForRequest('**/api/lyrics/s-a?*');
+   await click('[data-lyric-source=soda]');await pending;
+ };
+ try{
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   // Let the browser finish any grant exchange before delaying playback status.
+   await Promise.race([h.started.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('missing QQ request')),15000).unref())]);
+   await page.route('**/api/active/s-b?*',async r=>{
+     if(++statuses===1&&order==='resume')return r.fulfill({status:503,json:{}});
+     await status.promise;
+     return r.fulfill({json:{source:'netease',failed:false}});
+   });
+   const opened=page.waitForRequest('**/api/lyrics/s-b?*');
+   await click('#now .open');await opened;
+   if(order!=='original')await shown(order==='alternate'?'备用歌词':source+' 起点');
+   if(order==='pinned')await choose();
+   source='netease';h.release.resolve();
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+   if(order==='empty'){
+     selection.resolve();await choose();
+     await page.getByText('这个来源暂无歌词',{exact:true}).waitFor();
+   }
+   if(order==='resume'){
+     await page.waitForFunction(()=>document.querySelector('audio').currentTime>.4);
+     await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').paused);
+     await click('.mainPlay');
+   }
+   status.resolve();
+   await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云'));
+   selection.resolve();
+   const expected=order==='pinned'?'手选歌词':order==='alternate'?'备用歌词':'netease 起点';
+   await shown(expected);
+   await click('[data-do=collapse]');await click('#now .open');
+   await shown(expected);
+   const sequences={empty:['s-b','s-a','s-b'],pinned:['s-b','s-a'],original:['s-b','s-b'],alternate:['s-b','s-c','s-a']};
+   assert.deepEqual(reads,sequences[order]||['s-b']);
+   assert.equal(statuses,order==='resume'?2:1);
+   assert(!await audio.evaluate(a=>a.paused||!!a.error));
+ }finally{h.release.resolve();handoff=null;selection.resolve();status.resolve()}
+}
 const scenarios={
+ async earlyFallbackLyrics({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'early')},
+ async fallbackLyricsResume({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'resume')},
+ async failedLyricSelection({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'empty')},
+ async pendingLyricSelection({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'pinned')},
+ async pendingOriginalLyrics({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'original')},
+ async alternateFallbackLyrics({page,click,search,audio}){await fallbackLyricOrder({page,click,search,audio},'alternate')},
  async repeatSelection({page,click,search,pick,audio}){
    // Do not populate the shared resolver's tier cache for later cold-start cases.
    await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));

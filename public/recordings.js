@@ -511,12 +511,13 @@ async function checkTranslation(){
 }
 async function readLyrics(source,query,signal){
   const {lrc,source:provider}=await request('lyrics/'+source.id+query,undefined,false,signal);
-  if(signal.aborted||typeof lrc!=='string'||!lrc.trim())return;
+  if(signal.aborted)return;
+  const origin={provider:Object.hasOwn(sources,provider)?provider:''};
+  if(typeof lrc!=='string'||!lrc.trim())return origin;
   const lines=parseLrc(lrc,source.id.startsWith('s-')&&translatedSources.includes(provider||source.source));
-  const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
-  if(lines.length)return {lines,...origin};
+  if(lines.length)return {id:source.id,lines,...origin};
   const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
-  if(text)return {text,...origin};
+  return text?{id:source.id,text,...origin}:origin;
 }
 // Try the current stream first. A timed result outranks plain lyrics. Never
 // search for private audio automatically or leave a chain of pending requests.
@@ -525,7 +526,7 @@ async function findLyrics(track,signal,selection){
   const fallback=owner?groupFor(track.id).filter(t=>t.id!==track.id).slice(0,3):[];
   const order=pinned?[get(pinned)]:[track,...fallback];
   const deadline=Date.now()+11000;
-  let plain;
+  let result,stream;
   for(const source of order){
     if(signal.aborted||Date.now()>=deadline||!source)break;
     const primary=source.id===track.id&&!pinned;
@@ -535,14 +536,16 @@ async function findLyrics(track,signal,selection){
     const timer=setTimeout(abort,Math.min(order.length>1?3800:11000,deadline-Date.now()));
     try{
       const found=await readLyrics(source,query,ctl.signal);
-      if(found?.lines)return found;
-      if(found&&!plain)plain=found;
+      // Keep the stream we checked even when another recording supplies the text.
+      if(primary)stream=found?.provider;
+      if(found?.lines){result=found;break}
+      if(found?.text&&!result)result=found;
     }catch(err){
       if(signal.aborted)return;
       const retryAt=lyricRetryTime(err);
-      if(retryAt)return plain?{...plain,retryAt}:{busy:true,retryAt};
+      if(retryAt)return result?{...result,stream,retryAt}:{busy:true,retryAt};
     }
     finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }
-  return plain;
+  return {...result,stream};
 }
