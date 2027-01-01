@@ -384,6 +384,7 @@ function chooseLyrics(song,id){
     requestedLyrics={song,id};return loadLyrics(true);
   }
   if(requestedLyrics?.song===song)requestedLyrics=null;
+  if(lyricSource===song)clearLyrics();
   setLyricChoice(song,id);
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }
@@ -419,6 +420,13 @@ function matchedTranslations(originals,lines){
 // Only a known sibling can supply a missing translation. Its lines can
 // supplement existing cues, never replace their text, timing or seek targets.
 let translationCheck,previewKey;
+function notePreview(key){
+  if(key!==playKey)return;
+  previewKey=key;checkTranslation();
+}
+function lyricRetryTime(err){
+  return err.status===429||err.backoff?Date.now()+(err.retryMs||30000):0;
+}
 function canSupplement(){
   return owner&&!leaving&&current?.id.startsWith('s-')&&!current.preview&&!get(current.id)?.preview&&!playingDetails?.preview&&
     previewKey!==playKey&&!shortMedia()&&
@@ -426,7 +434,7 @@ function canSupplement(){
     displayedLyric===current.id&&shownLyricProvider()===current.source&&!lyricChoices.has(current.id);
 }
 function wantsTranslation(){
-  return (prefs.lyricMode==='translation'||prefs.lyricMode==='both'&&isShown(stageUI))&&
+  return (isShown(stageUI)?prefs.lyricMode!=='original':prefs.dockLyrics&&prefs.lyricMode==='translation')&&
     navigator.onLine!==false&&!saveBandwidth(navigator.connection);
 }
 function eligibleSibling(t){
@@ -435,7 +443,7 @@ function eligibleSibling(t){
 async function checkTranslation(){
   const addedBy=supplement&&get(supplement.id);
   if(!canSupplement()||addedBy&&!eligibleSibling(addedBy)){
-    translationCheck?.controller.abort();translationCheck=null;
+    translationCheck?.controller?.abort();translationCheck=null;
     if(supplement){
       const {additions}=supplement;supplement=null;
       for(const [cue] of additions)cue.translation=undefined;
@@ -443,18 +451,27 @@ async function checkTranslation(){
     }
     return;
   }
-  if(translationCheck?.retryAt&&translationCheck.retryAt<=Date.now())translationCheck=null;
-  if(lyricAbort||translationCheck||supplement||!verses.length||!wantsTranslation())return;
+  if(translationCheck?.retryAt){
+    if(translationCheck.retryAt>Date.now())return;
+    if(!translationCheck.resume)translationCheck=null;
+  }
+  const resume=translationCheck?.resume;
+  if(lyricAbort||translationCheck&&!resume||supplement||!verses.length||!wantsTranslation())return;
   const group=groupFor(current.id);
-  const siblings=translatedSources.map(name=>group.find(t=>t.source===name&&eligibleSibling(t))).filter(Boolean).slice(0,2);
+  const siblings=translatedSources.map(name=>group.find(t=>t.source===name&&eligibleSibling(t))).filter(Boolean).slice(0,2)
+    .filter(t=>!resume||t.id===resume);
   if(!siblings.length)return;
   const originals=verses.filter(c=>foreignLine(c.text));
   if(originals.length<3||originals.every(c=>c.translation)||new Set(originals.map(c=>lyricText(c.text))).size<3)return;
   // Share one budget. Leave time for a second provider if the first stalls.
-  const deadline=performance.now()+3800;
+  const deadline=performance.now()+(translationCheck?.remaining??3800);
   for(const [i,sibling] of siblings.entries()){
     const remaining=deadline-performance.now();
-    if(remaining<=0||!wantsTranslation())return;
+    if(remaining<=0)return;
+    if(!wantsTranslation()){
+      translationCheck={resume:sibling.id,remaining};
+      return;
+    }
     const stillEligible=()=>groupFor(current.id).some(t=>t.id===sibling.id&&t.source===sibling.source&&eligibleSibling(t));
     if(!stillEligible())continue;
     const controller=new AbortController();
@@ -463,8 +480,9 @@ async function checkTranslation(){
     let found;
     try{found=await readLyrics(sibling,mediaQuery(sibling,true),controller.signal)}
     catch(err){
-      if(err.status===429||err.backoff){
-        check.retryAt=Date.now()+(err.retryMs||30000);
+      check.retryAt=lyricRetryTime(err);
+      if(check.retryAt){
+        if(i||resume)check.resume=sibling.id;
         return;
       }
     }
@@ -513,7 +531,8 @@ async function findLyrics(track,signal,selection){
       if(found&&!plain)plain=found;
     }catch(err){
       if(signal.aborted)return;
-      if(err.status===429||err.backoff)return plain||{busy:true,retryMs:err.retryMs||30000};
+      const retryAt=lyricRetryTime(err);
+      if(retryAt)return plain?{...plain,retryAt}:{busy:true,retryAt};
     }
     finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }

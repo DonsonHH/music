@@ -142,7 +142,7 @@ function stage(show,alternate=false,immediate=false,{preserveDialog=false}={}){
       $('shell').inert=false;document.body.classList.remove('immersive');
       syncTransportFocus(priorFocus);
       syncThemeColor();updateLyricButton();
-      if(!prefs.dockLyrics)clearLyrics();
+      if(!prefs.dockLyrics)updateDockLyrics();
       titleLayout.disconnect();sleeve.replaceChildren();updateDockMotion();
       wash.getContext('2d')?.clearRect(0,0,wash.width,wash.height);
       for(const key of ['--c0','--c1','--c2','--art-dim'])stageUI.style.removeProperty(key);

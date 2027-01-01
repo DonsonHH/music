@@ -434,15 +434,16 @@ export class MusicDL {
     for(const group of groups)start(group,first);
     // Give fast exact hits first choice. A stalled provider must not hold
     // back a healthy provider's title-only pass for its whole timeout.
-    let gate=automatic&&title&&groups.length>1?delay(350,null,{signal:batch}).catch(()=>null):undefined;
+    const titleDelay=automatic&&title&&groups.length>1&&delay(350,null,{signal:batch}).catch(()=>null);
+    let titleReady=false;
     try{
       while(pending.size||misses.length){
-        if(!pending.size||gate===null)for(const group of misses.splice(0))start(group,title);
+        if(!pending.size||titleReady)for(const group of misses.splice(0))start(group,title);
         if(!pending.size)break;
         const next=await (pending.get(this.options.priority)||
-          Promise.race(gate&&misses.length?[...pending.values(),gate]:pending.values()));
+          Promise.race(titleDelay&&misses.length?[...pending.values(),titleDelay]:pending.values()));
         signal.throwIfAborted();
-        if(!next){gate=null;continue}
+        if(!next){titleReady=true;continue}
         const {group,query,tracks}=next;
         pending.delete(group[0]);
         if(!tracks)continue;

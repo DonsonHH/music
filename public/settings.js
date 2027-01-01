@@ -649,7 +649,7 @@ async function inspectQuality(sheet){
     return;
   }
   inspectedTiers.delete(key);
-  const params=new URLSearchParams(playParams||mediaQuery(current));
+  const attempt=playKey,params=new URLSearchParams(playParams||mediaQuery(current));
   if(retry)params.set('refresh','1');
   sheet.tiers=[];sheet.state='checking';sheet.ref='';
   if(!sheet.speed)showDial(sheet);
@@ -663,6 +663,7 @@ async function inspectQuality(sheet){
     }else key=undefined;
     sheet.source=result.source;
     if(result.state==='preview'&&!playingDetails)sheet.kind='preview';
+    if(result.state==='preview'&&result.source===current.source)notePreview(attempt);
     sheet.tiers=result.state==='ready'?Object.keys(audioLevels).filter(id=>Array.isArray(result.tiers)&&result.tiers.includes(id)):[];
     sheet.state=sheet.tiers.length?'ready':result.state==='preview'?'preview':'unknown';
     if(staleLevels===sheet.id)staleLevels='';

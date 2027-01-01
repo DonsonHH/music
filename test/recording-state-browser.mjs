@@ -91,6 +91,10 @@ function freezePlayback(a){
   a.addEventListener('loadstart',()=>{delete a.currentTime;delete a.readyState;delete a.buffered},{once:true});
   a.dispatchEvent(new Event('waiting'));return at;
 }
+async function disableDockLyrics(page,click){
+  await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+  await page.uncheck('[data-pref=dockLyrics]');
+}
 const scenarios={
  async repeatSelection({page,click,search,pick,audio}){
    // Do not populate the shared resolver's tier cache for later cold-start cases.
@@ -1040,6 +1044,7 @@ const scenarios={
    assert.equal(calls,1);
  },
  async busyStandbyLyrics({page,click,audio}){
+   await disableDockLyrics(page,click);
    let calls=0;
    await page.route('**/api/lyrics/**',r=>{
      calls++;
@@ -1058,6 +1063,29 @@ const scenarios={
    await click('[data-do=collapse]');await click('#now .open');
    await page.getByText(/歌词服务繁忙/).waitFor();
    assert.equal(calls,2,'reopening after the retry window allows a fresh lookup');
+ },
+ async plainRetry({page,click,search}){
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     requests.push(new URL(r.request().url()).pathname.split('/').pop());
+     if(requests.length===1)return r.fulfill({json:{lrc:'先保留无时间轴的文字'}});
+     if(requests.length<=3)return r.fulfill({status:503,headers:{'Retry-After':'60'},json:{}});
+     return r.fulfill({json:{lrc:'[00:00]同步文字'}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   const text=page.locator('#verses p').filter({hasText:'先保留无时间轴的文字'});
+   const reopen=async(ms=0)=>{
+     await click('[data-do=collapse]');
+     await page.evaluate(t=>{const now=Date.now();Date.now=()=>now+t},ms);
+     await click('#now .open');
+   };
+   await text.waitFor();await reopen();await text.waitFor();
+   assert.deepEqual(requests,['s-b','s-c']);
+   await reopen(61000);await page.locator('#notice').filter({hasText:'歌词服务繁忙'}).waitFor({timeout:3000});
+   await reopen();await text.waitFor();
+   assert.deepEqual(requests,['s-b','s-c','s-b'],'keep the text and respect a renewed hold');
+   await reopen(61000);await page.locator('#verses button').filter({hasText:'同步文字'}).waitFor({timeout:3000});
+   assert.deepEqual(requests,['s-b','s-c','s-b','s-b']);
  },
  async lyricUpstreamDenied({page,click,search}){
    lyricBusy={calls:[],source:'qq',status:401};
@@ -1168,6 +1196,7 @@ const scenarios={
    }finally{hold.resolve()}
  },
  async translatedRateLimit({page,click,search}){
+   await disableDockLyrics(page,click);
    const first='[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key';
    const requests=[];
    await page.route('**/api/lyrics/**',r=>{
@@ -1186,6 +1215,73 @@ const scenarios={
    await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});
    await click('#now .open');await page.getByText('蓝色玻璃',{exact:true}).first().waitFor({timeout:4000});
    assert.deepEqual(requests,['s-b','s-c','s-c'],'reopening after Retry-After retries only the missing translation');
+ },
+ async translatedSecondRetry({page,click,search}){
+   const first='[00:00]Blue house\n[00:10]Bright sun\n[00:20]Small garden';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id!=='s-alt')return r.fulfill({json:{lrc:first}});
+     if(requests.length===3)return r.fulfill({status:503,headers:{'Retry-After':'60'},json:{}});
+     return r.fulfill({json:{lrc:first+'\n[00:00]蓝房子'}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');
+   const limited=page.waitForResponse(r=>r.status()===503&&r.url().includes('/api/lyrics/s-alt?'));
+   await click('#now .open');await (await limited).finished();
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.deepEqual(requests,['s-b','s-c','s-alt']);
+   await click('[data-do=collapse]');
+   await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});
+   await click('#now .open');await page.locator('#verses small').waitFor({timeout:4000});
+   assert.deepEqual(requests,['s-b','s-c','s-alt','s-alt']);
+ },
+ async translatedPause({page,click,search}){
+   const first='[00:00]Blue house\n[00:10]Bright sun\n[00:20]Small garden';
+   const requests=[],hold=Promise.withResolvers();
+   await page.route('**/api/lyrics/**',async r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id==='s-c')await hold.promise;
+     return r.fulfill({json:{lrc:id==='s-alt'?first+'\n[00:00]蓝房子':first}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');
+   const pending=page.waitForRequest(r=>r.url().includes('/api/lyrics/s-c?'));
+   const reply=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
+   try{await click('#now .open');await pending;await click('[data-do=collapse]')}
+   finally{hold.resolve()}
+   await (await reply).finished();await page.waitForTimeout(120);
+   assert.deepEqual(requests,['s-b','s-c']);
+   await click('#now .open');await page.locator('#verses small').waitFor({timeout:3500});
+   assert.deepEqual(requests,['s-b','s-c','s-alt'],'resume at the untried provider');
+ },
+ async translatedStallPreview({page,click,search,audio}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:12]原有译文\n[00:24]White lilies';
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]绿门':'')}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForSelector('#verses .active small');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const url=await audio.getAttribute('src');
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',preview:true}}));
+   const checked=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
+   await audio.evaluate(freezePlayback);await (await checked).finished();
+   await page.waitForFunction(()=>document.querySelector('#verses')?.ariaLabel==='歌词 · QQ 音乐',null,{timeout:2500});
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall原有译文','White lilies']);
+   assert.equal(await audio.getAttribute('src'),url);
+ },
+ async translatedStandbyPreview({page,click,search,audio}){
+   const first='[00:00]Amber room\n[00:12]Garden wall\n[00:24]White lilies';
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]琥珀色的房间':'')}}));
+   await page.route('**/api/quality/s-a?*',r=>r.fulfill({json:{source:'soda',state:'preview',tiers:[]}}));
+   await search('授权状态');await click('#now .open');
+   await page.locator('#verses small').waitFor({timeout:3500});
+   const checked=page.waitForResponse(r=>r.url().includes('/api/quality/s-a?'));
+   await click('.qualityBadge');await (await checked).finished();
+   await page.waitForFunction(()=>!document.querySelector('#verses small'),null,{timeout:2500});
+   assert.equal(await audio.getAttribute('src'),null);
+   await page.keyboard.press('Escape');await click('.mainPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+   await page.locator('#verses small').waitFor({timeout:3500});
  },
  async translatedPreviewRace({page,click,search}){
    const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
@@ -1482,6 +1578,10 @@ async function run(name,test){
  };
  const pick=async source=>{await click('main .sourceChip');await click('[data-audio-source='+source+']')};
  try{
+   if(name==='translatedStandbyPreview')await page.route('**/api/library',async route=>{
+     const response=await route.fetch();
+     await route.fulfill({response,json:{...await response.json(),recent:[a]}});
+   });
    await page.route('**/api/explore?*',async route=>{
      const p=new URL(route.request().url()).searchParams;
      const reply={items:[],tracks:[],warnings:[]};
