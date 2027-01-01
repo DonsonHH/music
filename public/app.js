@@ -155,10 +155,11 @@ async function request(path,data,raw,signal){
     if(r.status>=500)throw problem('gateway','网站网关暂不可用（'+r.status+'），请重试');
     throw problem('invalid','网站响应格式异常（'+r.status+'），请重试');
   }
-  // A stalled error body must not turn a lyric backoff into a provider timeout.
-  if(path.startsWith('lyrics/')&&!r.ok&&r.status!==401&&(r.status===429||r.headers.has('retry-after'))){
+  // A stalled error body must not turn a backoff into a provider timeout.
+  if(!r.ok&&r.status!==401&&(r.status===429||r.headers.has('retry-after'))&&
+     (path.startsWith('lyrics/')||path.startsWith('active/')||path.startsWith('delegate?'))){
     r.body?.cancel().catch(()=>{});
-    throw problem('busy','歌词服务繁忙，请稍后重试');
+    throw problem('busy',path.startsWith('lyrics/')?'歌词服务繁忙，请稍后重试':'播放服务繁忙，请稍后重试');
   }
   let json;
   try{json=await r.json()}catch(err){
@@ -481,7 +482,7 @@ function progress(){
 let lastReported='',playParams='',delegated=false,resumePosition=null,wantPlayback=false,lastPosition=0,recoveryKey;
 let seekRepair,seekRetries=0,previousQuality,rangeRestarted=false,streamStarted=false,starvation,underrun,recheckBuffer;
 function cancelStarvation(){clearTimeout(starvation);starvation=null;underrun=null;recheckBuffer=null}
-let waitingSince,waitingSeek,loadingTimer;
+let waitingSince,waitingSeek,waitingBackoff,loadingTimer;
 function waitingForAudio(){
   if(waitingSince!==undefined||!wantPlayback||audio.ended||audio.error)return;
   waitingSince=performance.now();
@@ -494,7 +495,7 @@ function waitingForAudio(){
 }
 function clearWaiting(){
   cancelStarvation();
-  clearTimeout(loadingTimer);waitingSince=undefined;waitingSeek=false;
+  clearTimeout(loadingTimer);waitingSince=undefined;waitingSeek=waitingBackoff=false;
   if($('player').classList.contains('loadingAudio')){
     $('player').classList.remove('loadingAudio');controlButtons();
   }
@@ -656,7 +657,7 @@ function rememberUnderrun(source){
 audio.onwaiting=audio.onstalled=()=>{
   if(!audio.paused&&audio.readyState<3)waitingForAudio();
   if(!current?.id.startsWith('s-')||
-    starvation||recheckBuffer||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||
+    starvation||recheckBuffer||waitingBackoff||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||
     !lastPosition&&!(audio.currentTime>0))return;
   const actualSource=()=>playingDetails?.source||current.source;
   const isQQ=()=>owner&&actualSource()==='qq';
@@ -696,7 +697,14 @@ audio.onwaiting=audio.onstalled=()=>{
     if(adaptive&&!starving()&&(!isQQ()||remaining()>0))return watchBuffer();
     // A browser may report only waiting after a refused Range request.
     checks++;
-    const status=await request('active/'+current.id+playParams,undefined,false,AbortSignal.timeout?.(1500)).catch(()=>null);
+    let status;
+    try{status=await readActive(playParams,AbortSignal.timeout?.(1500))}
+    catch(err){
+      if(starvation===timer&&stalled()&&(err.status===429||err.backoff)){
+        cancelStarvation();waitingBackoff=true;
+        toast('播放服务繁忙，请稍后重试');return;
+      }
+    }
     if(key===playKey&&status?.preview&&status.source===actualSource())notePreview(key);
     if(starvation!==timer)return;
     if(!stalled())return cancelStarvation();
@@ -731,6 +739,7 @@ function restoreQuality(){
   if(!previousQuality)return false;
   const {mode,target}=previousQuality;
   previousQuality=null;
+  if(previewKey===playKey)restoredPreviewKey=playKey;
   temporaryQuality=mode===prefs.quality?'':mode;
   if(trackQuality())syncOpenQuality();
   playParams=playbackQuery(current,new URLSearchParams(playParams).get('take'),undefined,target);delegated=false;failedOnce=false;
@@ -821,7 +830,7 @@ function play(id,group,opts={}){
   const warm=upcoming?.id===id&&upcoming.media?.readyState>=1&&!upcoming.media.error&&!opts.prepared&&!opts.paused&&!opts.position&&upcoming.media;
   if(warm)upcoming.media=null;
   cancelPreload();
-  clearQQHelp();rangeRestarted=false;
+  clearQQHelp();rangeRestarted=false;activeBackoff=null;
   cancelHandover();
   if(requestedLyrics?.song!==id)requestedLyrics=null;
   if(sourceSheet)closeSource(false,true);
@@ -921,9 +930,9 @@ function step(dir,ended=false){
 }
 function beginRecovery(){
   // A transport retry invalidates old callbacks, but keeps confirmed preview restrictions.
-  const preview=previewKey===playKey||playingDetails?.preview||shortMedia();
+  const preview=previewKey===playKey||playingDetails?.preview||shortMedia(),restoring=restoredPreviewKey===playKey;
   recoveryKey=++playKey;playingDetails=null;
-  if(preview)notePreview(playKey);
+  if(preview)notePreview(playKey,restoring);
   return playKey;
 }
 async function skipSample(){
@@ -931,7 +940,7 @@ async function skipSample(){
   clearInterval(fadeTimer);audio.pause();clearLyrics();resumePosition=position;
   if(canReplaceAudio()){
     failedOnce=true;delegated=false;
-    const info=await recoveryRequest(key,'active/'+track.id);
+    const info=await recoveryRequest(key);
     if(key!==playKey||!info)return;
     setRetry(info.source);
     toast('当前来源只返回短试听，正在换源');
@@ -985,7 +994,18 @@ audio.onplaying=()=>{
   loadDetails();
   if(prefs.dockLyrics&&$('stage').hidden&&!lyricSource)loadLyrics();
 };
-let detailsKey;
+let detailsKey,activeBackoff;
+async function readActive(params,signal){
+  // A decoder error can follow a stall and start a second recovery for the same play.
+  if(activeBackoff?.until>Date.now())throw activeBackoff.error;
+  const key=playKey;
+  try{return await request('active/'+current.id+params,undefined,false,signal)}
+  catch(error){
+    if(key===playKey&&(error.status===429||error.backoff))
+      activeBackoff={error,until:Date.now()+(error.retryMs||30000)};
+    throw error;
+  }
+}
 function reopenFile(){
   resumePosition=playbackPosition();
   loadRendition('/api/audio/'+current.id+playParams);
@@ -997,10 +1017,14 @@ async function loadDetails(){
   const warm=audio.src.includes('preload=')&&audio.src;
   try{
     const params=warm?new URL(warm).search:playParams;
-    const info=await request('active/'+t.id+params,undefined,false,warm?AbortSignal.timeout?.(3000):undefined);
+    const info=await readActive(params,warm?AbortSignal.timeout?.(3000):undefined);
     if(key!==playKey||warm&&audio.src!==warm)return;
     playingDetails={...info,preview:info.preview||shortMedia()};
-    if(playingDetails.preview||info.source!==t.source)checkTranslation();
+    if(restoredPreviewKey===key&&info.source===t.source&&!info.failed&&info.preview===false&&
+       Number.isFinite(audio.duration)&&audio.duration>=60){
+      restoredPreviewKey=previewKey=undefined;checkTranslation();
+    }else if(playingDetails.preview)notePreview(key);
+    else if(info.source!==t.source)checkTranslation();
     if(streamStarted)measureSupply();
     if(playingDetails.preview||info.failed){forgetInspection(t.id);staleLevels=t.id}
     updateStream();
@@ -1017,8 +1041,11 @@ async function loadDetails(){
         else clearLyrics();
       }
     }
-  }catch{
-    if(warm&&key===playKey&&!leaving&&audio.src===warm&&!playingDetails)reopenFile();
+  }catch(err){
+    if(warm&&key===playKey&&!leaving&&audio.src===warm&&!playingDetails){
+      if(err.status===429||err.backoff){stopFailedPlayback();toast('播放服务繁忙，请稍后重试')}
+      else reopenFile();
+    }
   }finally{if(detailsKey===key)detailsKey=undefined}
 };
 function mayDelegate(){
@@ -1026,7 +1053,7 @@ function mayDelegate(){
 }
 async function delegateRendition(attempt,load=loadRendition){
   delegated=true;
-  const reply=await recoveryRequest(attempt,'delegate',{id:current.id});
+  const reply=await recoveryRequest(attempt,true);
   if(attempt===playKey&&reply)load('/api/audio/'+current.id+playParams+'&grant='+reply.grant);
 }
 function refuseReopen(status){
@@ -1049,9 +1076,9 @@ function stopFailedPlayback(){
   discovery.endPlay();
   updateStream();
 }
-async function recoveryRequest(key,path,data){
+async function recoveryRequest(key,grant=false){
   const signal=AbortSignal.timeout?.(3500);
-  try{return await request(path+playParams,data,false,signal)}
+  try{return grant?await request('delegate'+playParams,{id:current.id},false,signal):await readActive(playParams,signal)}
   catch(err){
     if(key!==playKey)return;
     // A failed site request says nothing about a provider's authorization.
@@ -1087,7 +1114,7 @@ audio.onerror=async()=>{
   controlButtons();updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
-    status=await recoveryRequest(attempt,'active/'+current.id);
+    status=await recoveryRequest(attempt);
     if(attempt!==playKey||!status)return;
     if(status.preview)notePreview(attempt);
   }

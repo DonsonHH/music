@@ -419,9 +419,10 @@ function matchedTranslations(originals,lines){
 }
 // Only a known sibling can supply a missing translation. Its lines can
 // supplement existing cues, never replace their text, timing or seek targets.
-let translationCheck,previewKey;
-function notePreview(key){
+let translationCheck,previewKey,restoredPreviewKey;
+function notePreview(key,restoring=false){
   if(key!==playKey)return;
+  restoredPreviewKey=restoring?key:undefined;
   previewKey=key;checkTranslation();
 }
 function lyricRetryTime(err){

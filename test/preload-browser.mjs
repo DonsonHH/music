@@ -153,6 +153,16 @@ try{
   await guest.locator('#audio').evaluate(a=>a.currentTime=14);
   await guest.waitForFunction(()=>{const a=document.querySelector('#audio');return !a.seeking&&!a.paused&&a.currentTime>14.1});
   console.log(engine,'play and seek after idle preload passed');
+  await guest.reload({waitUntil:'domcontentloaded'});await guest.waitForSelector('#now strong');
+  await guest.evaluate(()=>{navigator.connection.saveData=false;navigator.connection.dispatchEvent(new Event('change'))});
+  await guest.waitForFunction(()=>warmAudio[0]?.readyState>=1);
+  const cold=()=>requests.filter(r=>r.path.startsWith('audio/')&&!r.warm).length;
+  const before=cold();
+  await guest.route('**/api/active/**',r=>r.fulfill({status:429,json:{}}));
+  const refused=guest.waitForResponse(r=>r.url().includes('/api/active/')&&r.status()===429);
+  await guest.locator('.mainPlay').click();await refused;
+  await guest.waitForFunction(()=>{const a=document.querySelector('#audio');return a.paused&&!a.getAttribute('src')});
+  assert.equal(cold(),before,'a rate-limited preload must not reopen the file');
   assert.deepEqual(errors,[]);
   console.log(engine,'preload, reset, natural advance, pause, online metadata and history passed');
 }catch(e){console.error(requests,errors);throw e}

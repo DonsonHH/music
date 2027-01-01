@@ -242,6 +242,32 @@ const scenarios={
    assert.equal(checks.length,2);assert(checks[1]>=6900);
    assert(!await audio.evaluate(a=>a.getAttribute('src')));
  },
+ async adaptiveBackoff({page,click,search,audio}){
+   await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
+   const first=await audio.evaluate(a=>{
+     const send=window.fetch;
+     window.checks=0;window.cancelled=false;
+     window.fetch=async(url,opts)=>{
+       if(!url.startsWith('/api/active/')||++window.checks>1)return send(url,opts);
+       const body=new ReadableStream({
+         start(c){opts.signal.addEventListener('abort',()=>c.error(opts.signal.reason))},
+         cancel(){window.cancelled=true}
+       });
+       return new Response(body,{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
+     };
+     return a.src;
+   });
+   await audio.evaluate(freezePlayback);
+   await page.waitForFunction(()=>window.checks>0);
+   await page.waitForTimeout(1700);
+   await audio.evaluate(a=>a.dispatchEvent(new Event('stalled')));
+   await page.waitForTimeout(6400);
+   assert.deepEqual(await audio.evaluate((a,src)=>[window.checks,window.cancelled,a.src===src,!a.paused],first),[1,true,true,true]);
+   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await page.waitForFunction(()=>window.checks>1||document.querySelector('#audio').paused);
+   assert.equal(await page.evaluate(()=>window.checks),1,'a subsequent decoder error must respect the same backoff');
+ },
  async adaptiveFloor({page,click,search,audio}){
    await autoStart(page,click,.2);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
@@ -575,6 +601,30 @@ const scenarios={
    await Promise.all([page.locator('#notice').filter({hasText:/播放请求较多/}).waitFor(),chooseLevel(page,'标准')]);
    assert.deepEqual(attempts,[],'an unavailable preview check must not reopen the previous tier');
    assert(await audio.evaluate(a=>a.paused&&!a.getAttribute('src')));
+ },
+ async shortQualityRestored({page,search,pick,click,audio}){
+   const first='[00:00]Amber room\n[00:12]Garden wall\n[00:24]White lilies';
+   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]琥珀色的房间':'')}}));
+   await search('授权状态');await pick('qq');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4);
+   await audio.evaluate(a=>{
+     a.addEventListener('loadedmetadata',()=>{
+       Object.defineProperty(a,'duration',{value:20,configurable:true});
+       a.addEventListener('loadedmetadata',()=>{delete a.duration;window.restored=true},{capture:true,once:true});
+     },{capture:true,once:true});
+     const send=window.fetch;
+     window.fetch=async(url,opts)=>{
+       if(window.restored&&url.startsWith('/api/active/'))await new Promise(resolve=>window.releaseStatus=resolve);
+       return send(url,opts);
+     };
+   });
+   await click('.qualityBadge');await chooseLevel(page,'标准');await page.keyboard.press('Escape');
+   await page.waitForFunction(()=>window.releaseStatus&&document.querySelector('#audio').duration>=60);
+   await click('#now .open');await page.locator('#verses button').first().waitFor();
+   assert.equal(await page.locator('#verses small').count(),0,'keep the restriction until the restored stream is confirmed');
+   await page.evaluate(()=>window.releaseStatus());
+   await page.locator('#verses small').filter({hasText:'琥珀色的房间'}).waitFor({timeout:3500});
  },
  async grantBackoff({page,search,click,audio}){
    await search('授权状态');
@@ -1593,16 +1643,38 @@ const scenarios={
  async translatedStandbyPreview({page,click,search,audio}){
    const first='[00:00]Amber room\n[00:12]Garden wall\n[00:24]White lilies';
    await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]琥珀色的房间':'')}}));
-   await page.route('**/api/quality/s-a?*',r=>r.fulfill({json:{source:'soda',state:'preview',tiers:[]}}));
+   await page.route('**/api/quality/s-a?*',r=>new URL(r.request().url()).searchParams.has('cached')?r.fallback():
+     r.fulfill({json:{source:'soda',state:'preview',tiers:[]}}));
+   // Measure the DOM change in the page. A stalled automation process can miss the entire transition.
+   await page.evaluate(()=>{
+     const read=Response.prototype.json,verses=document.querySelector('#verses');
+     window.lyricChanges=[];
+     Response.prototype.json=async function(...args){
+       const data=await read.apply(this,args);
+       const preview=data?.state==='preview'&&this.url.includes('/api/quality/s-a?');
+       if(preview||this.url.includes('/api/lyrics/s-c?')){
+         const start=performance.now();
+         const observer=new MutationObserver(()=>{
+           const text=verses.querySelector('small')?.textContent;
+           if(preview?text!==undefined:text!=='琥珀色的房间')return;
+           observer.disconnect();window.lyricChanges.push({preview,ms:performance.now()-start});
+         });
+         observer.observe(verses,{subtree:true,childList:true});
+       }
+       return data;
+     };
+   });
    await search('授权状态');await click('#now .open');
-   await page.locator('#verses small').waitFor({timeout:3500});
-   const checked=page.waitForResponse(r=>r.url().includes('/api/quality/s-a?'));
-   await click('.qualityBadge');await (await checked).finished();
-   await page.waitForFunction(()=>!document.querySelector('#verses small'),null,{timeout:2500});
+   await page.locator('#verses small').waitFor();
+   await click('.qualityBadge');await page.waitForFunction(()=>window.lyricChanges.length===2);
+   assert.equal(await page.locator('#verses small').count(),0);
    assert.equal(await audio.getAttribute('src'),null);
    await page.keyboard.press('Escape');await click('.mainPlay');
    await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
-   await page.locator('#verses small').waitFor({timeout:3500});
+   await page.locator('#verses small').waitFor();
+   const changes=await page.evaluate(()=>window.lyricChanges);
+   assert.deepEqual(changes.map(x=>x.preview),[false,true,false]);
+   assert(changes.every(x=>x.ms<(x.preview?2500:3500)),JSON.stringify(changes));
  },
  async translatedPreviewRace({page,click,search,audio}){
    const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
