@@ -1264,7 +1264,7 @@ const scenarios={
    await click('#now .open');await page.locator('#verses small').waitFor({timeout:4000});
    assert.deepEqual(requests,['s-b','s-c','s-b','s-c']);
  },
- async translatedSecondRetry({page,click,search}){
+ async translatedSecondRetry({page,click,search,audio}){
    const first='[00:00]Blue house\n[00:10]Bright sun\n[00:20]Small garden';
    const requests=[];
    await page.route('**/api/lyrics/**',r=>{
@@ -1274,9 +1274,14 @@ const scenarios={
      if(requests.length===3)return r.fulfill({status:503,headers:{'Retry-After':'60'},json:{}});
      return r.fulfill({json:{lrc:first+'\n[00:00]蓝房子'}});
    });
-   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');
+   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'preview',tiers:[]}}));
+   await search('补齐译文');
    const limited=page.waitForResponse(r=>r.status()===503&&r.url().includes('/api/lyrics/s-alt?'));
    await click('#now .open');await (await limited).finished();
+   await click('.qualityBadge');await page.locator('#qualityMenu').filter({hasText:'试听'}).waitFor();
+   assert.equal(await audio.getAttribute('src'),null);
+   await page.keyboard.press('Escape');await click('.mainPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
    await click('[data-do=collapse]');await click('#now .open');
    assert.deepEqual(requests,['s-b','s-c','s-alt']);
    await click('[data-do=collapse]');
@@ -1626,12 +1631,13 @@ async function run(name,test){
  };
  const pick=async source=>{await click('main .sourceChip');await click('[data-audio-source='+source+']')};
  try{
-   if(name==='translatedStandbyPreview'){
+   if(name==='translatedStandbyPreview'||name==='translatedSecondRetry'){
      // An earlier case may have warmed the server's ladder for this recording.
-     await page.route('**/api/quality/s-a?*cached=1',r=>r.fulfill({json:{state:'uncached'}}));
+     const recent=name==='translatedStandbyPreview'?a:b;
+     await page.route(`**/api/quality/${recent.id}?*cached=1`,r=>r.fulfill({json:{state:'uncached'}}));
      await page.route('**/api/library',async route=>{
        const response=await route.fetch();
-       await route.fulfill({response,json:{...await response.json(),recent:[a]}});
+       await route.fulfill({response,json:{...await response.json(),recent:[recent]}});
      });
    }
    await page.route('**/api/explore?*',async route=>{

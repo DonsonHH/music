@@ -443,7 +443,10 @@ function eligibleSibling(t){
 async function checkTranslation(){
   const addedBy=supplement&&get(supplement.id);
   if(!canSupplement()||addedBy&&!eligibleSibling(addedBy)){
-    translationCheck?.controller?.abort();translationCheck=null;
+    // A standby preview can end on play. Keep the provider's retry window and cursor.
+    if(translationCheck?.controller&&!translationCheck.retryAt){
+      translationCheck.controller.abort();translationCheck=null;
+    }
     if(supplement){
       const {additions}=supplement;supplement=null;
       for(const [cue] of additions)cue.translation=undefined;
