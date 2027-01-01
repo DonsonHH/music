@@ -138,8 +138,9 @@ async function request(path,data,raw,signal){
   function problem(kind,message){
     const after=r?.headers.get('retry-after');
     const wait=after&&(/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now());
+    const limit=path.startsWith('active/')?Infinity:path.startsWith('lyrics/')?3600000:180000;
     return Object.assign(Error(message),{kind,status:r?.status||0,backoff:after!=null,
-      retryMs:Number.isFinite(wait)?Math.min(path.startsWith('lyrics/')?3600000:180000,Math.max(0,wait)):0});
+      retryMs:Number.isFinite(wait)?Math.min(limit,Math.max(0,wait)):0});
   }
   try{r=(opening&&await opening)||await fetch('/api/'+path,opts)}
   catch(err){
@@ -953,6 +954,14 @@ function shortMedia(track=current,media=audio){
   return track?.id.startsWith('s-')&&Number.isFinite(media.duration)&&media.duration>0&&media.duration<60&&
     (!track.duration||track.duration>=60||track.preview);
 }
+function reconcilePreview(){
+  if(playingDetails?.preview||shortMedia())return notePreview(playKey);
+  if(playingDetails&&playingDetails.source!==current.source)return checkTranslation();
+  if(restoredPreviewKey===playKey&&playingDetails?.preview===false&&!playingDetails.failed&&
+     Number.isFinite(audio.duration)&&audio.duration>=60){
+    restoredPreviewKey=previewKey=undefined;checkTranslation();
+  }
+}
 audio.onloadedmetadata=()=>{
   applySpeed(audio);
   if(owner&&prefs.short&&shortMedia()){skipSample();return}
@@ -1001,8 +1010,10 @@ async function readActive(params,signal){
   const key=playKey;
   try{return await request('active/'+current.id+params,undefined,false,signal)}
   catch(error){
-    if(key===playKey&&(error.status===429||error.backoff))
-      activeBackoff={error,until:Date.now()+(error.retryMs||30000)};
+    if(key===playKey&&(error.status===429||error.backoff)){
+      const until=Date.now()+(error.retryMs||30000);
+      if(!activeBackoff||until>activeBackoff.until)activeBackoff={error,until};
+    }
     throw error;
   }
 }
@@ -1019,12 +1030,8 @@ async function loadDetails(){
     const params=warm?new URL(warm).search:playParams;
     const info=await readActive(params,warm?AbortSignal.timeout?.(3000):undefined);
     if(key!==playKey||warm&&audio.src!==warm)return;
-    playingDetails={...info,preview:info.preview||shortMedia()};
-    if(restoredPreviewKey===key&&info.source===t.source&&!info.failed&&info.preview===false&&
-       Number.isFinite(audio.duration)&&audio.duration>=60){
-      restoredPreviewKey=previewKey=undefined;checkTranslation();
-    }else if(playingDetails.preview)notePreview(key);
-    else if(info.source!==t.source)checkTranslation();
+    playingDetails={...info,preview:shortMedia()||info.preview};
+    reconcilePreview();
     if(streamStarted)measureSupply();
     if(playingDetails.preview||info.failed){forgetInspection(t.id);staleLevels=t.id}
     updateStream();
@@ -1146,7 +1153,12 @@ audio.ontimeupdate=()=>{
   progress();
   if(prefs.preload)preloadAudio();
 };
-audio.ondurationchange=progress;
+audio.ondurationchange=()=>{
+  progress();
+  // The preceding stream's duration may still be visible before loadedmetadata.
+  if(shortMedia())checkTranslation();
+  else if(restoredPreviewKey===playKey&&audio.readyState>=1)reconcilePreview();
+};
 $('seek').oninput=e=>{
   if(!current)return;
   const ratio=e.target.value/1000;paint(e.target);

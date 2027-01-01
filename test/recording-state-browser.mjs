@@ -243,28 +243,38 @@ const scenarios={
    assert(!await audio.evaluate(a=>a.getAttribute('src')));
  },
  async adaptiveBackoff({page,click,search,audio}){
-   await autoStart(page,click);await search('授权状态');await click('main [data-track=s-b] .rowPlay');
-   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.5);
-   const first=await audio.evaluate(a=>{
+   await autoStart(page,click);await search('授权状态');
+   await audio.evaluate(a=>{
      const send=window.fetch;
      window.checks=0;window.cancelled=false;
      window.fetch=async(url,opts)=>{
-       if(!url.startsWith('/api/active/')||++window.checks>1)return send(url,opts);
+       if(!url.startsWith('/api/active/')||a.error)return send(url,opts);
+       if(!window.releaseDetails){
+         await new Promise(resolve=>window.releaseDetails=resolve);
+         return Response.json({},{status:429,headers:{'Retry-After':'30'}});
+       }
+       if(++window.checks>1)return send(url,opts);
        const body=new ReadableStream({
          start(c){opts.signal.addEventListener('abort',()=>c.error(opts.signal.reason))},
          cancel(){window.cancelled=true}
        });
-       return new Response(body,{status:503,headers:{'Content-Type':'application/json','Retry-After':'60'}});
+       return new Response(body,{status:503,headers:{'Content-Type':'application/json','Retry-After':'600'}});
      };
-     return a.src;
    });
+   await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>window.releaseDetails&&document.querySelector('audio').currentTime>.5);
+   const first=await audio.evaluate(a=>a.src);
    await audio.evaluate(freezePlayback);
    await page.waitForFunction(()=>window.checks>0);
    await page.waitForTimeout(1700);
+   await page.evaluate(()=>window.releaseDetails());
    await audio.evaluate(a=>a.dispatchEvent(new Event('stalled')));
    await page.waitForTimeout(6400);
    assert.deepEqual(await audio.evaluate((a,src)=>[window.checks,window.cancelled,a.src===src,!a.paused],first),[1,true,true,true]);
-   await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+   await audio.evaluate(a=>{
+     const now=Date.now();Date.now=()=>now+181000;
+     a.dispatchEvent(new Event('error'));
+   });
    await page.waitForFunction(()=>window.checks>1||document.querySelector('#audio').paused);
    assert.equal(await page.evaluate(()=>window.checks),1,'a subsequent decoder error must respect the same backoff');
  },
@@ -602,7 +612,10 @@ const scenarios={
    assert.deepEqual(attempts,[],'an unavailable preview check must not reopen the previous tier');
    assert(await audio.evaluate(a=>a.paused&&!a.getAttribute('src')));
  },
- async shortQualityRestored({page,search,pick,click,audio}){
+ async shortQualityLateDuration({page,search,pick,click,audio}){
+   await scenarios.shortQualityRestored({page,search,pick,click,audio},true);
+ },
+ async shortQualityRestored({page,search,pick,click,audio},late=false){
    const first='[00:00]Amber room\n[00:12]Garden wall\n[00:24]White lilies';
    await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
    await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]琥珀色的房间':'')}}));
@@ -615,16 +628,33 @@ const scenarios={
      },{capture:true,once:true});
      const send=window.fetch;
      window.fetch=async(url,opts)=>{
-       if(window.restored&&url.startsWith('/api/active/'))await new Promise(resolve=>window.releaseStatus=resolve);
-       return send(url,opts);
+       if(!window.restored||!url.startsWith('/api/active/'))return send(url,opts);
+       await new Promise(resolve=>window.releaseStatus=resolve);
+       const r=await send(url,opts),read=r.json.bind(r);
+       r.json=async()=>{
+         const data=await read();
+         setTimeout(()=>window.confirmed=data.preview===false&&!data.failed,0);
+         return data;
+       };
+       return r;
      };
    });
    await click('.qualityBadge');await chooseLevel(page,'标准');await page.keyboard.press('Escape');
    await page.waitForFunction(()=>window.releaseStatus&&document.querySelector('#audio').duration>=60);
    await click('#now .open');await page.locator('#verses button').first().waitFor();
    assert.equal(await page.locator('#verses small').count(),0,'keep the restriction until the restored stream is confirmed');
-   await page.evaluate(()=>window.releaseStatus());
+   if(late)await audio.evaluate(a=>{Object.defineProperty(a,'duration',{value:Infinity,configurable:true})});
+   await page.evaluate(()=>window.releaseStatus());await page.waitForFunction(()=>window.confirmed);
+   if(late){
+     assert.equal(await page.locator('#verses small').count(),0,'an unknown duration is not a full track');
+     await audio.evaluate(a=>{delete a.duration;a.dispatchEvent(new Event('durationchange'))});
+   }
    await page.locator('#verses small').filter({hasText:'琥珀色的房间'}).waitFor({timeout:3500});
+   await audio.evaluate(a=>{
+     Object.defineProperty(a,'duration',{value:20,configurable:true});
+     a.dispatchEvent(new Event('durationchange'));
+   });
+   assert.equal(await page.locator('#verses small').count(),0,'a late short duration must withdraw the supplement');
  },
  async grantBackoff({page,search,click,audio}){
    await search('授权状态');
