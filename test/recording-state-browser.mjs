@@ -30,7 +30,7 @@ async function serve(s){
  servers.push(s);s.listen(0,'127.0.0.1');await once(s,'listening');
  return 'http://127.0.0.1:'+s.address().port;
 }
-let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0,limitedCalls=0,stall;
+let gate,handoff,autoFallback=false,searchCalls=0,qqFailure=false,probeCalls=0,limitedCalls=0,stall,lyricBusy;
 const provider=await serve(createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost'),source=u.searchParams.get('source');
  if(u.pathname.endsWith('/cookies'))return res.end(JSON.stringify(qqFailure?{qq:qqFailure}:{}));
@@ -46,6 +46,11 @@ const provider=await serve(createServer(async(req,res)=>{
    return res.end('<li class="song-card" data-source="qq" data-id="B" data-name="月光曲" data-artist="星海" data-duration="81"></li>');
  }
  if(u.pathname.endsWith('/lyric')){
+   if(lyricBusy){
+     lyricBusy.calls.push(source);
+     if(source===lyricBusy.source)return res.writeHead(lyricBusy.status,lyricBusy.status===401?{}:{'retry-after':'47'}).end('private detail');
+     return res.end('[00:00]Glass house\n[00:10]Morning light\n[00:20]Empty road');
+   }
    if(gate&&source==='netease'){gate.started.resolve();await gate.hold.promise}
    if(gate&&source==='qq')return res.end('');
    return res.end('[00:00]'+source+' 起点\n[00:30]午夜');
@@ -1006,6 +1011,67 @@ const scenarios={
      await page.reload({waitUntil:'domcontentloaded',timeout:60000});await page.waitForSelector('#browseHome');
    }
  },
+ async pendingStandbyLyrics({page,click,audio}){
+   const hold=Promise.withResolvers(),calls=[];
+   await page.route('**/api/lyrics/**',async r=>{
+     calls.push(new URL(r.request().url()).pathname);
+     await hold.promise;
+     await r.fulfill({json:{lrc:'[00:00]清晨的窗户'}});
+   });
+   const pending=page.waitForRequest(r=>r.url().includes('/api/lyrics/'));
+   try{
+     await click('#now .open');await pending;
+     assert.equal(await audio.getAttribute('src'),null);
+     // Hold the reply across the play action, independently of decoder startup.
+     await page.locator('.mainPlay').first().evaluate(button=>button.click());
+     await page.waitForFunction(()=>document.querySelector('audio').hasAttribute('src'));
+   }finally{hold.resolve()}
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
+   await page.locator('#verses .active').waitFor();
+   assert.equal(await page.locator('#verses .active').textContent(),'清晨的窗户');
+   assert.equal(calls.length,1,'starting the same recording must reuse the pending lyrics');
+ },
+ async plainStandbyLyrics({page,click}){
+   let calls=0;
+   await page.route('**/api/lyrics/**',r=>{calls++;return r.fulfill({json:{lrc:'无时间轴的文字'}})});
+   await click('#now .open');await page.getByText('无时间轴的文字',{exact:true}).waitFor();
+   await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').currentTime>.15);
+   assert.equal(await page.locator('#verses p').textContent(),'无时间轴的文字');
+   assert.equal(calls,1);
+ },
+ async busyStandbyLyrics({page,click,audio}){
+   let calls=0;
+   await page.route('**/api/lyrics/**',r=>{
+     calls++;
+     return r.fulfill({status:503,headers:{'Retry-After':'600'},json:{error:'稍后重试'}});
+   });
+   await click('#now .open');await page.getByText(/歌词服务繁忙/).waitFor();
+   await audio.evaluate(a=>{
+     window.seeks=0;a.addEventListener('seeking',()=>window.seeks++);
+     const now=Date.now();Date.now=()=>now+240000;
+   });
+   await click('.mainPlay');await page.waitForFunction(()=>document.querySelector('audio').currentTime>.3);
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.equal(calls,1,'respect the full retry window across the first play');
+   assert.equal(await page.evaluate(()=>window.seeks),0,'starting from zero needs no seek');
+   await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+380000});
+   await click('[data-do=collapse]');await click('#now .open');
+   await page.getByText(/歌词服务繁忙/).waitFor();
+   assert.equal(calls,2,'reopening after the retry window allows a fresh lookup');
+ },
+ async lyricUpstreamDenied({page,click,search}){
+   lyricBusy={calls:[],source:'qq',status:401};
+   try{
+     await search('授权状态');
+     const response=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-b?'));
+     await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+     const reply=await response;
+     assert.equal(reply.status(),502);assert.doesNotMatch(await reply.text(),/private detail/);
+     await page.locator('#verses .active').waitFor();
+     assert.deepEqual(lyricBusy.calls,['qq','netease']);
+     assert(await page.locator('main .sourceChip').count());
+   }finally{lyricBusy=null}
+ },
  async translatedGroup({page,click,search,audio}){
    const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
    const paired=original+'\n[00:00]纸船\n[00:10.50]作词：示例\n[00:11]夜晚的码头\n[00:22]三扇窗';
@@ -1037,6 +1103,193 @@ const scenarios={
    assert.equal(await page.locator('#verses small').count(),0,'respect manual selection');
    assert.deepEqual(requests,['s-b','s-c','s-b']);
    assert.equal(await audio.evaluate(a=>a.src),stream);
+ },
+ async translatedAlternates({page,click,search,audio}){
+   const lrc='[00:00]Yellow desk\n[00:12]Four blank cards\n[00:24]Glass jar\n[00:34]Tulips';
+   const replies={'s-b':lrc+'\n[00:00]原有译文\n[00:12]A second voice',
+     's-c':lrc.replaceAll('[00:','[01:')+'\n[01:12]错版',
+     's-alt':lrc+'\n[00:00]不能覆盖\n[00:12]四张空白卡片\n[00:24]玻璃罐'};
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);return r.fulfill({json:{lrc:replies[id]}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForFunction(()=>document.querySelector('#verses')?.ariaLabel?.includes('译文来自酷狗音乐'),null,{timeout:5000});
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),
+     ['Yellow desk原有译文','Four blank cards四张空白卡片A second voice','Glass jar玻璃罐','Tulips']);
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.deepEqual(requests,['s-b','s-c','s-alt']);
+   assert.match(await audio.getAttribute('src'),/\/s-b\?/);
+ },
+ async translatedLateGroup({page,click,audio}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);return r.fulfill({json:{lrc:id==='s-c'?first+'\n[00:00]绿门':first}});
+   });
+   let searches=0;
+   page.on('request',r=>{if(r.url().includes('/api/explore?op=match'))searches++});
+   await click('#nav [data-view=library]');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.locator('#verses .active').waitFor();
+   assert.deepEqual(requests,['s-b']);assert.equal(searches,0);
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');
+   await page.waitForSelector('[data-lyric-source=netease]');
+   await page.waitForSelector('#verses .active small',{timeout:4000});
+   assert.equal(await page.locator('#verses .active small').textContent(),'绿门');
+   assert.deepEqual(requests,['s-b','s-c']);assert.equal(searches,1);
+   assert.match(await audio.getAttribute('src'),/\/s-b\?/);
+ },
+ async translatedBudget({page,click,search,audio}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
+   const requests=[],hold=Promise.withResolvers();
+   await page.route('**/api/lyrics/**',async r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id==='s-c'){await hold.promise;return r.abort().catch(()=>{})}
+     return r.fulfill({json:{lrc:id==='s-alt'?first+'\n[00:00]绿门':first}});
+   });
+   await page.evaluate(()=>Object.defineProperty(navigator,'connection',{value:Object.assign(new EventTarget(),{effectiveType:'2g'})}));
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.locator('#verses .active').waitFor();
+   assert.deepEqual(requests,['s-b']);
+   const url=await audio.getAttribute('src');
+   try{
+     await click('[data-do=collapse]');
+     await page.evaluate(()=>{navigator.connection.effectiveType='4g';navigator.connection.saveData=true});
+     await click('#now .open');await click('[data-do=collapse]');assert.deepEqual(requests,['s-b']);
+     await page.evaluate(()=>{navigator.connection.saveData=false});
+     await click('#now .open');
+     await page.waitForSelector('#verses .active small',{timeout:5000});
+     assert.equal(await page.locator('#verses .active small').textContent(),'绿门');
+     assert.deepEqual(requests,['s-b','s-c','s-alt']);
+     assert.equal(await audio.getAttribute('src'),url);
+   }finally{hold.resolve()}
+ },
+ async translatedRateLimit({page,click,search}){
+   const first='[00:00]Blue glass\n[00:10]A glass door\n[00:20]A small key';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     if(id==='s-c'&&requests.length===2)return r.fulfill({status:429,headers:{'Retry-After':'60'},json:{error:'请稍后重试'}});
+     if(id==='s-c')return r.fulfill({json:{lrc:first+'\n[00:00]蓝色玻璃'}});
+     return r.fulfill({json:{lrc:first}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');
+   const limited=page.waitForResponse(r=>r.status()===429&&r.url().includes('/api/lyrics/s-c?'));
+   await click('#now .open');await (await limited).finished();
+   await click('[data-do=collapse]');await click('#now .open');await page.locator('#verses .active').waitFor();
+   assert.deepEqual(requests,['s-b','s-c'],'a busy lyric endpoint must not trigger another automatic lookup');
+   await click('[data-do=collapse]');
+   await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});
+   await click('#now .open');await page.getByText('蓝色玻璃',{exact:true}).first().waitFor({timeout:4000});
+   assert.deepEqual(requests,['s-b','s-c','s-c'],'reopening after Retry-After retries only the missing translation');
+ },
+ async translatedPreviewRace({page,click,search}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
+   const hold=Promise.withResolvers(),details=Promise.withResolvers();
+   await page.route('**/api/active/s-b?*',async r=>{
+     await details.promise;await r.fulfill({json:{source:'qq',preview:true}});
+   });
+   await page.route('**/api/lyrics/**',async r=>{
+     const alt=r.request().url().includes('/s-c?');
+     if(alt)await hold.promise;
+     await r.fulfill({json:{lrc:alt?first+'\n[00:00]绿门':first}});
+   });
+   await search('授权状态');
+   const pending=page.waitForRequest(r=>r.url().includes('/api/lyrics/s-c?'));
+   const response=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
+   try{
+     await click('main [data-track=s-b] .rowPlay');await click('#now .open');await pending;
+     details.resolve();await (await response).finished();await page.waitForTimeout(80);
+   }finally{details.resolve();hold.resolve()}
+   await page.waitForTimeout(180);
+   assert.equal(await page.locator('#verses .active').textContent(),'Green door');
+   assert.equal(await page.locator('#verses small').count(),0);
+ },
+ async translatedLatePreview({page,click,search}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:12]原有译文\n[00:24]White lilies';
+   const details=Promise.withResolvers();
+   await page.route('**/api/active/s-b?*',async r=>{
+     await details.promise;await r.fulfill({json:{source:'qq',preview:true}});
+   });
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]绿门':'')}}));
+   await search('授权状态');
+   const response=page.waitForResponse(r=>r.url().includes('/api/active/s-b?'));
+   try{
+     await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+     await page.waitForSelector('#verses .active small');
+   }finally{details.resolve()}
+   await (await response).finished();
+   await page.waitForFunction(()=>document.querySelector('#verses')?.ariaLabel==='歌词 · QQ 音乐',null,{timeout:2500});
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall原有译文','White lilies']);
+ },
+ async translatedSiblingPreview({page,click,search}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:12]原有译文\n[00:24]White lilies';
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:first+(r.request().url().includes('/s-c?')?'\n[00:00]绿门':'')}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForSelector('#verses .active small');
+   await click('[data-do=collapse]');await page.fill('#query','译文试听');await page.press('#query','Enter');
+   await page.waitForFunction(()=>document.querySelector('.browseTitle h1')?.textContent.includes('译文试听')&&!document.querySelector('.browseWait'));
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall原有译文','White lilies']);
+   await click('#now .open');await page.waitForSelector('#verses .active');
+   assert.equal(await page.locator('#verses').getAttribute('aria-label'),'歌词 · QQ 音乐');
+ },
+ async translatedWords({page,click,search}){
+   const shared='[00:00]A small door\n[00:02]Amber lights\n[00:04]Three bells';
+   const original=shared+'\n[00:08]Now here\n[00:12]We’re ready\n[00:18]Red, blue!';
+   const paired=shared+'\n[00:00]木门\n[00:08]Nowhere\n[00:08]错误合词\n[00:12]Were ready\n[00:12]错误时态\n[00:18]RED   BLUE\n[00:18]红与蓝';
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:r.request().url().includes('/s-c?')?paired:original}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForSelector('#verses small');
+   assert.deepEqual(await page.locator('#verses small').allTextContents(),['木门','红与蓝']);
+ },
+ async translatedInsufficient({page,click,search}){
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     requests.push(new URL(r.request().url()).pathname);
+     return r.fulfill({json:{lrc:'[00:00]North\n[00:04]South\n[00:10]NORTH!\n[00:14]South'}});
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.locator('#verses .active').waitFor();await click('[data-do=collapse]');await click('#now .open');
+   assert.deepEqual(requests,['/api/lyrics/s-b']);
+ },
+ async translatedRepeats({page,click,search}){
+   const shared='[00:00]A paper kite\n[00:02]Three bells\n[00:04]A blue umbrella';
+   const original=shared+'\n[00:07]Hello\n[00:07.80]Hello\n[00:10]Yes\n[00:10.60]Yes\n[00:13]Turn\n[00:14]Turn\n[00:17]Light\n[00:20]Road';
+   const paired=shared+'\n[00:00]纸鸢\n[00:07.80]Hello\n[00:07.80]你好\n[00:09.1]Yes\n[00:09.1]旧句\n[00:10]Yes\n[00:10]是\n[00:10.60]Yes\n[00:10.60]对\n[00:13.5]Turn\n[00:13.5]转弯\n[00:16.25]Light\n[00:16.25]远处\n[00:17.1]Light\n[00:17.1]灯光\n[00:19.5]Road\n[00:19.5]左路\n[00:20.5]Road\n[00:20.5]右路';
+   await page.route('**/api/lyrics/**',r=>r.fulfill({json:{lrc:r.request().url().includes('/s-c?')?paired:original}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForSelector('#verses small');
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),
+     ['A paper kite纸鸢','Three bells','A blue umbrella','Hello','Hello你好','Yes是','Yes对','Turn','Turn','Light灯光','Road']);
+ },
+ async translatedBrowse({page,click,search,audio}){
+   const first='[00:00]Blue room\n[00:10]Painted steps\n[00:20]Amber light';
+   const hold=Promise.withResolvers();
+   let checks=0;
+   await page.route('**/api/lyrics/**',async r=>{
+     const alt=r.request().url().includes('/s-c?');
+     if(alt){checks++;await hold.promise}
+     await r.fulfill({json:{lrc:alt?first+'\n[00:00]蓝屋\n[00:10]彩阶':first}});
+   });
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   const pane=page.locator('#verses'),active=pane.locator('button.active');
+   const reply=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
+   try{
+     await active.press('ArrowDown');
+     await page.waitForSelector('#verses.browsing button:focus');
+   }finally{hold.resolve()}
+   await (await reply).finished();await page.waitForTimeout(120);
+   assert.equal(await pane.locator('button:focus').textContent(),'Painted steps');
+   await page.keyboard.press('Escape');
+   assert.equal(await pane.locator('button:focus').textContent(),'Blue room蓝屋');
+   assert.equal(await pane.locator('small').count(),2);
+   await click('[data-do=collapse]');await click('#now .open');
+   assert.equal(checks,1);
+   assert(await audio.evaluate(a=>!a.paused&&!a.seeking&&a.volume===0));
  },
  async translatedPreferenceRace({page,click,search}){
    const original='[00:00]The paper boat\n[00:11]Night at the pier\n[00:22]Three windows';
@@ -1179,7 +1432,36 @@ const scenarios={
    await page.waitForFunction(()=>document.querySelector('#verses .active')?.textContent.includes('qq'));
    await switchTo('soda');await page.waitForSelector('#verses .active');
    assert.match(await page.locator('#verses .active').textContent(),/soda/,'automatic lyrics must not resurrect a previous manual selection');
- }
+ },
+ async alternateLyricBusy({page,click,search}){
+   lyricBusy={calls:[],source:'netease',status:429};
+   try{
+     await search('补齐译文');
+     const response=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-c?'));
+     await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+     const reply=await response;
+     await reply.finished();await click('[data-do=collapse]');await click('#now .open');
+     assert.equal(reply.status(),429);
+     assert.equal(await reply.headerValue('retry-after'),'47');
+     assert.deepEqual(lyricBusy.calls,['qq','netease']);
+     assert.equal(await page.locator('#verses .active').textContent(),'Glass house');
+   }finally{lyricBusy=null}
+ },
+ async primaryLyricBusy({page,click,search}){
+   lyricBusy={calls:[],source:'qq',status:503};
+   try{
+     await search('授权状态');
+     const response=page.waitForResponse(r=>r.url().includes('/api/lyrics/s-b?'));
+     await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+     const reply=await response;
+     await page.locator('#verses p, #verses button').first().waitFor();
+     assert.deepEqual(lyricBusy.calls,['qq']);
+     assert.equal(reply.status(),503);
+     assert.equal(await reply.headerValue('retry-after'),'47');
+     assert.doesNotMatch(await reply.text(),/private detail/);
+     assert.match(await page.locator('#verses').textContent(),/稍后重试/);
+   }finally{lyricBusy=null}
+ },
 };
 const failures=[];
 // Share one synthetic login across isolated pages. The suite has more cases
@@ -1209,8 +1491,10 @@ async function run(name,test){
      }
      if(p.get('op')==='search'){
        let variants=[a,b,c];
-        if(['授权状态','原源恢复'].includes(p.get('q')))variants=[b,c,a];
+       if(['授权状态','原源恢复'].includes(p.get('q')))variants=[b,c,a];
+       if(p.get('q')==='补齐译文')variants=[b,c,track('s-alt','kugou'),track('s-extra','kuwo')];
        if(p.get('q')==='新候选')variants=[a];
+       if(p.get('q')==='译文试听')variants=[a,{...c,preview:true}];
        if(p.get('q')==='受限')variants=p.get('short')==='1'?[b,c]:[b,{...a,preview:true}];
        if(p.get('q')==='重试'){
          if(p.has('retry'))variants=[a];else reply.warnings=['部分来源暂不可用'];

@@ -2,7 +2,7 @@
 // nearby lines while following, never the entire lyric or an idle timeline.
 const lyricFollow=(()=>{
   const pane=$('verses'),back=$('lyricFollow'),moving=new Map();
-  let timer,cueTimer,held=false,nextCue;
+  let timer,cueTimer,held=false,nextCue,translationPending;
   // Only exceptional multi-line cues get a local size cap. Keep the cap
   // while adjacent lines move, and discard it as soon as the layout changes.
   const fitted=new Set(),layered=new Set();
@@ -52,6 +52,12 @@ const lyricFollow=(()=>{
     pane.classList.remove('browsing');back.hidden=true;clearFit();
     clearLayers();
   }
+  function showTranslation(force=false){
+    if(!translationPending||scrollUntil&&!force)return;
+    clearFit();
+    for(const [i,cue] of verses.entries())if(translationPending.has(cue))pane.children[i].innerHTML=lyricContent(cue);
+    translationPending=null;
+  }
   function clearLayers(){
     for(const row of layered)delete row.dataset.distance;
     layered.clear();
@@ -98,6 +104,7 @@ const lyricFollow=(()=>{
   }
   function sync(index,previous,instant){
     if(!isShown($('stage')))return;
+    showTranslation();
     if(instant)nextCue=null;
     schedule();
     if(index!==previous||instant){
@@ -118,6 +125,7 @@ const lyricFollow=(()=>{
     const focus=document.activeElement===back||pane.contains(document.activeElement);
     clearTimeout(timer);scrollUntil=0;held=false;back.hidden=true;
     pane.classList.remove('browsing');
+    showTranslation();
     center(Math.max(activeLine,0),!keyboardSurface);
     const line=keyboardLine(activeLine);
     if(focus)line?.focus({preventScroll:true});
@@ -159,5 +167,8 @@ const lyricFollow=(()=>{
     if(document.hidden)reset();
     else if(isShown($('stage')))syncLyrics(true);
   });
-  return {reset,sync,schedule,follow};
+  return {reset,sync,schedule,follow,translation(changes,remove=false){
+    translationPending=changes&&new Set(changes.map(([cue])=>cue));
+    if(remove)showTranslation(true);
+  }};
 })();

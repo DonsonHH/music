@@ -44,13 +44,13 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
   function pool(base,cookie,socket,retryTransient=true){
     const clients=new Map();
     const levels=new Map(),checking=new Map();
-    let renditions=new Map();
+    let renditions=new Map(),lyricHolds=new Map(),knownQQ=new Map();
     let checks=[];
     let coverSignatures=new CoverSignatures();
     function reset(){
       for(const job of checking.values())job.controller.abort();
       checking.clear();levels.clear();
-      renditions=new Map();
+      renditions=new Map();lyricHolds=new Map();knownQQ=new Map();
       clients.clear();coverSignatures.retire();
       // In-flight calls from the previous login must not refill this cache.
       coverSignatures=new CoverSignatures();
@@ -116,7 +116,7 @@ export function sources({upstream,ownerUpstream,ownerSocket,ownerSession,memberB
         const existing=clients.get(key);
         clients.delete(key);
         if(clients.size>=8)clients.delete(clients.keys().next().value);
-        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures,retryTransient,renditions});
+        const client=existing||new MusicDL(base,cookie,{...config,socket,transport:socketRequest,coverSignatures,retryTransient,renditions,lyricHolds,knownQQ});
         clients.set(key,client);
         return client;
       },

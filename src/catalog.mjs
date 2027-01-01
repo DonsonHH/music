@@ -417,10 +417,12 @@ export function createCatalog({getClient,remember,info,lookup,profileId,getBindi
     };
     if(op==='match'){
       const matches=matchingRecordings(request.seed,tracks,{priority,preview,bound});
+      client.rememberAlternates?.([request.seed,...matches],found.expires);
       return {tracks:matches.map(candidate),warnings};
     }
     const groups=merge?groupRecordings(tracks,{priority,preview,bound}):null;
     const mapped=groups?slice(groups).map(group=>{
+      client.rememberAlternates?.(group,found.expires);
       const variants=group.map(candidate);
       const cover=variants.find(t=>t.cover&&t.cover!=='/art/radio.webp')?.cover||variants[0].cover;
       return {...variants[0],cover,variants};

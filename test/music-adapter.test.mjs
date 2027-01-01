@@ -113,6 +113,37 @@ test('online lyrics retain translations and remove word clocks without introduci
   assert.equal(await client.lyrics({source:'qq',id:'plain',remoteId:'plain'},signal),'Untimed text\nTwo lines');
 });
 
+test('lyric refusals keep safe retry windows without exposing platform login errors',async t=>{
+  const client=await resolver(t,(p,res)=>{
+    const [code,after]=p.get('id').split('|');
+    res.writeHead(Number(code),after?{'Retry-After':after}:{}).end('private detail');
+  });
+  const read=(source,remoteId)=>client.lyrics({source,id:source,remoteId},signal);
+  await assert.rejects(read('qq','401'),e=>!e.status&&!e.message.includes('private'));
+  for(const [source,id,status,ms] of [
+    ['qq','429',429,30000],['netease','503|invalid',503,30000],['kugou','429|0',429,2000],
+    ['kuwo','403|86400',503,3600000],['migu','503|'+new Date(Date.now()+50000).toUTCString(),503,50000]
+  ])await assert.rejects(read(source,id),e=>e.status===status&&!e.message.includes('private')&&
+    (source==='migu'?e.retryAfter>45000&&e.retryAfter<=ms:e.retryAfter===ms));
+});
+
+test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
+  let calls=0;
+  const client=await resolver(t,(_,res)=>{
+    if(++calls===1)return res.writeHead(429,{'Retry-After':'60'}).end();
+    res.end('ok');
+  });
+  const pools=sources({upstream:'http://localhost:1/music',ownerUpstream:client.base});
+  const read=(pool,source,query='')=>pool.get(new URLSearchParams(query)).lyrics({source,id:source,remoteId:'demo'},signal);
+  await assert.rejects(read(pools.owner,'qq'),{status:429});
+  await assert.rejects(read(pools.owner,'qq','quality=standard'),e=>e.status===429&&e.retryAfter>55000);
+  assert.equal(calls,1);
+  assert.equal(await read(pools.owner,'kuwo'),'ok');
+  assert.equal(await client.lyrics({source:'qq',id:'qq',remoteId:'demo'},signal),'ok');
+  pools.owner.reset();
+  assert.equal(await read(pools.owner,'qq'),'ok');
+});
+
 test('a stalled Kugou search leaves the other providers available within the same deadline',async t=>{
   const calls=[];
   let open=0,peak=0;
@@ -156,6 +187,80 @@ test('album and playlist search isolate provider errors and cancellation stops q
 });
 
 const track={id:'s-one',source:'qq',remoteId:'1',artist:'Ada',title:'River',duration:152};
+test('a QQ miss can use the current profile’s exact search result without another lookup',async t=>{
+  const requests=[],hits=[];
+  let browsing=true;
+  const client=await resolver(t,(p,res,path)=>{
+    const source=p.get('sources')||p.get('source');
+    if(browsing)return res.end(['qq','kuwo','netease'].includes(source)?
+      song(source).replace('152',source==='netease'?'156':'152'):'没有找到');
+    requests.push(path==='search'?'search':source);
+    if(path==='search')return res.end('没有找到');
+    if(source==='qq')return res.writeHead(404,{'content-type':'text/plain','content-length':17}).end('Failed to get URL');
+    res.writeHead(200,{'content-type':'audio/mpeg'}).end(source);
+  },{retryTransient:true,priority:'auto'});
+  const catalog=createCatalog({getClient:()=>client,remember:t=>hits.push(t),info:t=>t});
+  await catalog.explore(new URLSearchParams({q:'River'}));browsing=false;
+  const qq=hits.find(t=>t.source==='qq');
+  const take=n=>({...qq,id:qq.id+'@'+n,originalId:qq.id});
+  assert.equal(await (await client.stream(take('fresh'),null,signal)).text(),'kuwo');
+  assert.deepEqual(requests,['qq','kuwo']);
+  requests.length=0;
+  await assert.rejects(client.stream({...take('edit'),title:'River (Live)'},null,signal));
+  assert.deepEqual(requests,['qq','search','search']);
+  const other=new MusicDL(client.base,'',{retryTransient:true,priority:'auto'});
+  requests.length=0;await assert.rejects(other.stream(take('other'),null,signal));
+  assert.deepEqual(requests,['qq','search','search']);
+});
+test('a failed QQ fallback search does not repeat a busy provider for the title-only pass',async()=>{
+  const seen=[];
+  const client=new MusicDL('http://localhost/music','',{retryTransient:true,socket:'fixture',priority:'auto',transport:async(_,u)=>{
+    const p=u.searchParams,source=p.get('sources');
+    if(!source)return p.get('source')==='qq'?new Response(null,{status:404}):new Response('ready',{headers:{'content-type':'audio/mpeg'}});
+    seen.push([source,p.get('q')]);
+    if(source==='netease')return new Response(null,{status:429,headers:{'retry-after':'60'}});
+    if(source==='kugou')throw Error('disconnected');
+    return new Response(p.get('q')==='River'?song('kuwo'):'没有找到');
+  }});
+  assert.equal(await (await client.stream(track,null,signal)).text(),'ready');
+  assert.deepEqual(seen.filter(([,q])=>q==='River'),[['kuwo','River']]);
+});
+test('a busy alternate is skipped for the rest of the current playback resolution',async()=>{
+  for(const status of [429,503]){
+    const seen=[];
+    const client=new MusicDL('http://localhost/music','',{retryTransient:true,socket:'fixture',priority:'auto',transport:async(_,u)=>{
+      const p=u.searchParams,source=p.get('sources');
+      if(source){
+        seen.push([source,p.get('q')]);
+        return new Response(source==='netease'?song(source)+song(source).replace('id="9"','id="10"'):'没有找到');
+      }
+      seen.push([p.get('source'),'stream']);
+      if(p.get('source')==='qq')return new Response(null,{status:404});
+      return new Response(null,{status,headers:status===503?{'retry-after':'6'}:{}});
+    }});
+    await assert.rejects(client.stream(track,null,signal));
+    assert.deepEqual(seen.filter(([s])=>s==='netease'),[['netease','River Ada'],['netease','stream']]);
+  }
+});
+test('an unrelated stalled provider cannot block a healthy title-only QQ match',async()=>{
+  const seen=[];
+  let cancelled=false;
+  const client=new MusicDL('http://localhost/music','',{retryTransient:true,socket:'fixture',priority:'auto',transport:async(_,u,init)=>{
+    const p=u.searchParams,source=p.get('sources');
+    if(!source)return p.get('source')==='qq'?new Response(null,{status:404}):new Response('ready',{headers:{'content-type':'audio/mpeg'}});
+    seen.push([source,p.get('q')]);
+    if(source==='kugou')return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{
+      cancelled=true;reject(init.signal.reason);
+    },{once:true}));
+    return new Response(source==='kuwo'&&p.get('q')==='River'?song(source):'没有找到');
+  }});
+  const timer=setTimeout(()=>{},2000);
+  try{
+    assert.equal(await (await client.stream(track,null,AbortSignal.timeout(1700))).text(),'ready');
+    assert.equal(cancelled,true);
+    assert.deepEqual(seen.filter(([s])=>s==='kugou'),[['kugou','River Ada']]);
+  }finally{clearTimeout(timer)}
+});
 test('slow private QQ can yield to a verified full alternative before its deadline, never on a locked source',async t=>{
   const log=[],dropped=Promise.withResolvers();
   let phase='slow';

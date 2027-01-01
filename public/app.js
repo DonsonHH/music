@@ -139,7 +139,7 @@ async function request(path,data,raw,signal){
     const after=r?.headers.get('retry-after');
     const wait=after&&(/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now());
     return Object.assign(Error(message),{kind,status:r?.status||0,backoff:after!=null,
-      retryMs:Number.isFinite(wait)?Math.min(180000,Math.max(0,wait)):0});
+      retryMs:Number.isFinite(wait)?Math.min(path.startsWith('lyrics/')?3600000:180000,Math.max(0,wait)):0});
   }
   try{r=(opening&&await opening)||await fetch('/api/'+path,opts)}
   catch(err){
@@ -811,9 +811,10 @@ function play(id,group,opts={}){
   if(sourceSheet)closeSource(false,true);
   lockedRecording=opts.manualSource?id:'';
   sourceReturn=opts.rollback||null;
-  const hasTimeline=verses.length&&!lyricAbort&&(current?.id===id&&!audio.getAttribute('src')&&lyricSource===id||
-    displayedLyric&&lyricChoices.get(id)===displayedLyric);
-  if(hasTimeline)lyricSource=id;else clearLyrics();
+  const standby=current?.id===id&&!audio.getAttribute('src')&&lyricSource===id;
+  const pinned=displayedLyric&&lyricChoices.get(id)===displayedLyric&&!lyricAbort;
+  if(!standby&&!pinned)clearLyrics();
+  else lyricSource=id;
   if(current?.id!==id)setSurface($('notice'),false);
   const retry=!opts.restoring&&owner&&audio.error&&current?.id===id&&id.startsWith('s-');
   if(group){
@@ -922,6 +923,7 @@ function shortMedia(track=current,media=audio){
 audio.onloadedmetadata=()=>{
   applySpeed(audio);
   if(owner&&prefs.short&&shortMedia()){skipSample();return}
+  if(shortMedia())checkTranslation();
   if(resumePosition!==null)requestSeek(resumePosition);
   updateStream();
   if(!wantPlayback){
@@ -974,6 +976,7 @@ async function loadDetails(){
     const info=await request('active/'+t.id+params,undefined,false,warm?AbortSignal.timeout?.(3000):undefined);
     if(key!==playKey||warm&&audio.src!==warm)return;
     playingDetails={...info,preview:info.preview||shortMedia()};
+    if(playingDetails.preview||info.source!==t.source)checkTranslation();
     if(streamStarted)measureSupply();
     if(playingDetails.preview||info.failed){forgetInspection(t.id);staleLevels=t.id}
     updateStream();
@@ -998,7 +1001,11 @@ async function delegateRendition(attempt){
   delegated=true;
   try{
     const {grant}=await request('delegate'+playParams,{id:current.id});
-    if(attempt===playKey)retryRendition('/api/audio/'+current.id+playParams+'&grant='+grant);
+    if(attempt===playKey){
+      const src='/api/audio/'+current.id+playParams+'&grant='+grant;
+      // A first WebKit grant changes only the transport, not the song.
+      if(streamStarted)retryRendition(src);else loadRendition(src);
+    }
     return true;
   }catch{return attempt!==playKey}
 }
@@ -1040,19 +1047,21 @@ audio.onerror=async()=>{
     audio.error?.code===3?'invalid':audio.error?.code===2?'network':'unavailable');
   clearWaiting();
   cancelHandover();
-  resumePosition=playbackPosition();
+  resumePosition=playbackPosition()||null;
   const attempt=++playKey;
-  playingDetails=null;switched=false;clearLyrics();updateStream();
+  playingDetails=null;switched=false;updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
     status=await request('active/'+current.id+playParams).catch(()=>null);
     if(attempt!==playKey)return;
+    if(status?.preview){previewKey=attempt;checkTranslation()}
   }
   // WebKit's first cookie-less read says nothing about a recording's tiers.
   const restart=status?.restart&&!rangeRestarted;
   const rejected=status?.failed||status?.ref;
   if(!status?.noRetry&&!restart&&(!rejected||playParams.includes('retry=manual'))&&
      mayDelegate()&&!delegated&&playParams.includes('scope=owner')&&await delegateRendition(attempt))return;
+  clearLyrics();
   forgetInspection(current.id);staleLevels=current.id;
   if(status?.noRetry)return refuseReopen(status);
   if(restart)return restartStream();
@@ -1139,25 +1148,34 @@ function parseLrc(lrc,orderedReadings){
   return lines.sort((a,b)=>a.time-b.time);
 }
 const lyricLead=cue=>prefs.lyricMode==='translation'&&cue.translation||cue.text;
-function lyricRow(cue,i){
-  const {text,secondary,translation}=cue;
+function lyricContent(cue){
+  const {secondary,translation}=cue;
   const extras=translation&&prefs.lyricMode==='translation'?[]:
     translation&&prefs.lyricMode==='both'?[translation,...secondary]:secondary;
   const detail=extras.map(value=>'<small dir="auto">'+esc(value)+'</small>').join('');
-  const role=creditLine.test(text)?' class="credit"':'';
-  return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+esc(lyricLead(cue))+detail+'</button>';
+  return esc(lyricLead(cue))+detail;
+}
+function lyricRow(cue,i){
+  const role=creditLine.test(cue.text)?' class="credit"':'';
+  return '<button dir="auto" tabindex="'+(i?-1:0)+'" data-do="line:'+i+'"'+role+'>'+lyricContent(cue)+'</button>';
 }
 function renderLyrics(){
   if(!verses.length)return;
+  lyricFollow.translation();
   lyricFollow.reset();
   $('verses').innerHTML=verses.map(lyricRow).join('');
   paintLyricSource();
   syncLyrics(true);
   checkTranslation();
 }
-let lyricSource='',lyricAbort;
+let lyricSource='',lyricAbort,lyricRetryAt=0;
+function cancelLyrics(){
+  lyricAbort?.abort();lyricAbort=null;lyricKey++;
+  translationCheck?.controller.abort();translationCheck=null;
+}
 function clearLyrics(){
-  lyricAbort?.abort();lyricAbort=null;lyricSource=displayedLyric=lyricProvider=translationProvider='';lyricKey++;
+  cancelLyrics();lyricSource=displayedLyric=lyricProvider='';supplement=null;lyricRetryAt=0;
+  lyricFollow.translation();
   lyricFollow.reset();
   verses=[];activeLine=-1;scrollUntil=0;$('verses').replaceChildren();$('verses').tabIndex=0;
   paintDockLine();paintLyricSource();
@@ -1202,11 +1220,11 @@ function updateDockLyrics(){
 }
 async function loadLyrics(force=false){
   if(!current||leaving)return;
-  if(!force&&lyricSource===current.id){syncLyrics(true);checkTranslation();return}
+  if(!force&&lyricSource===current.id&&(!lyricRetryAt||Date.now()<lyricRetryAt)){syncLyrics(true);checkTranslation();return}
   const selection=requestedLyrics?.song===current.id?requestedLyrics:null;
   const retained=lyricSource===current.id&&displayedLyric;
   if(!retained)clearLyrics();
-  else{lyricAbort?.abort();lyricKey++}
+  else cancelLyrics();
   lyricSource=current.id;lyricAbort=new AbortController();
   const seq=lyricKey,id=current.id;
   if(!retained)$('verses').textContent='…';
@@ -1214,21 +1232,23 @@ async function loadLyrics(force=false){
   if(seq!==lyricKey||id!==current?.id||leaving)return;
   lyricAbort=null;
   if(selection&&selection===requestedLyrics)requestedLyrics=null;
+  const busy='歌词服务繁忙，请稍后重试';
+  if(found?.busy&&retained){paintLyricSource();toast(busy);return}
   if(!found&&selection){
     paintLyricSource();toast('这个来源暂无歌词');
     if(retained)return;
     return loadLyrics(true);
   }
-  if(found&&selection)setLyricChoice(id,selection.id);
+  if(found?.id&&selection)setLyricChoice(id,selection.id);
   displayedLyric=found?.id||'';
   lyricProvider=found?.provider||'';
-  translationProvider='';
+  supplement=null;lyricRetryAt=found?.busy?Date.now()+found.retryMs:0;
   verses=found?.lines||[];activeLine=-1;
   $('verses').tabIndex=verses.length?-1:0;
   if(verses.length)return renderLyrics();
   paintLyricSource();
   lyricFollow.reset();
-  $('verses').innerHTML=`<p>${esc(found?.text||'纯音乐 · 暂无歌词')}</p>`;
+  $('verses').innerHTML=`<p>${esc(found?.busy?busy:found?.text||'纯音乐 · 暂无歌词')}</p>`;
   $('verses').scrollTop=0;paintDockLine();
 }
 function syncLyrics(force=false){

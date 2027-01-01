@@ -144,6 +144,10 @@ export function providerCover(value,source,signatures){
   }
   return image;
 }
+function retryDelay(after){
+  const ms=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
+  return Math.min(3600000,Math.max(2000,Number.isFinite(ms)?ms:30000));
+}
 export async function smallText(response,limit){
   if(!response.ok){await response.body?.cancel();throw Error('upstream');}
   let size=0;const parts=[];
@@ -347,6 +351,8 @@ export class MusicDL {
     this.base=u.href.replace(/\/$/,'');
     this.options=options;
     this.coverSignatures=options.coverSignatures||new CoverSignatures();
+    this.lyricHolds=options.lyricHolds||new Map();
+    this.knownQQ=options.knownQQ||new Map();
     this.observed=new Map();
     this.headers=cookie?{cookie:'music_dl_session='+cookie}:{};
     this.resolved=new Map();this.failures=new Map();this.pending=new Map();this.replayed=new Set();
@@ -398,20 +404,50 @@ export class MusicDL {
     return found.slice(0,60);
   }
   rank(t){return t.source===this.options.priority?0:1}
-  async *replacements(query,sources,signal){
-    const stop=new AbortController();
-    const searchSignal=AbortSignal.any([signal,stop.signal,AbortSignal.timeout(5500)]);
-    // The private transports already search one platform at a time per
-    // request. Consume completed responses while other platforms are busy.
+  rememberAlternates(group,expires){
+    const qq=group.find(t=>t.source==='qq');
+    if(!qq||!this.options.retryTransient)return;
+    const tracks=group.filter(t=>t.duration&&qq.duration&&platforms.includes(t.source)&&same(qq,t));
+    this.knownQQ.delete(qq.id);
+    if(!tracks.length)return;
+    if(this.knownQQ.size>=128)this.knownQQ.delete(this.knownQQ.keys().next().value);
+    this.knownQQ.set(qq.id,{tracks,expires});
+  }
+  async *replacements(t,sources,signal,busy){
+    // Reuse only this profile's recent matches. Playback still validates
+    // the current metadata, filters, access and first audio byte.
+    const automatic=t.source==='qq'&&this.options.retryTransient&&this.options.priority==='auto';
+    const known=automatic&&this.knownQQ.get(t.originalId||t.id);
+    if(known?.expires>Date.now()&&t.duration)yield known.tracks.filter(x=>sources.includes(x.source));
+    const [first,title]=[...new Set([matchQuery(t),t.title])].filter(safeQuery);
+    if(!first||!sources.length)return;
+    const stop=new AbortController(),pending=new Map(),misses=[];
+    const batch=AbortSignal.any([signal,stop.signal]);
+    const start=(group,query)=>{
+      group=group.filter(source=>!busy.has(source));
+      if(!group.length)return;
+      const searchSignal=AbortSignal.any([batch,AbortSignal.timeout(5500)]);
+      pending.set(group[0],this.search(query,searchSignal,group)
+        .then(tracks=>({group,query,tracks}),()=>({group})));
+    };
     const groups=this.options.socket?sources.map(source=>[source]):[sources];
-    const pending=new Map(groups.map(group=>[group[0],this.search(query,searchSignal,group)
-      .then(tracks=>({source:group[0],tracks}),()=>({source:group[0],tracks:[]}))]));
+    for(const group of groups)start(group,first);
+    // Give fast exact hits first choice. A stalled provider must not hold
+    // back a healthy provider's title-only pass for its whole timeout.
+    let gate=automatic&&title&&groups.length>1?delay(350,null,{signal:batch}).catch(()=>null):undefined;
     try{
-      while(pending.size){
-        const preferred=pending.get(this.options.priority);
-        const {source,tracks}=await (preferred||Promise.race(pending.values()));
-        signal.throwIfAborted();pending.delete(source);
+      while(pending.size||misses.length){
+        if(!pending.size||gate===null)for(const group of misses.splice(0))start(group,title);
+        if(!pending.size)break;
+        const next=await (pending.get(this.options.priority)||
+          Promise.race(gate&&misses.length?[...pending.values(),gate]:pending.values()));
+        signal.throwIfAborted();
+        if(!next){gate=null;continue}
+        const {group,query,tracks}=next;
+        pending.delete(group[0]);
+        if(!tracks)continue;
         if(tracks.length)yield tracks;
+        if(title&&query===first)misses.push(group);
       }
     }finally{stop.abort()}
   }
@@ -472,8 +508,19 @@ export class MusicDL {
   }
   async lyrics(t,signal){
     const active=this.active(t);
+    const hold=this.lyricHolds.get(active.source);
+    const busy=(status,retryAfter)=>Object.assign(Error('歌词服务繁忙，请稍后重试'),{status,retryAfter});
+    const now=Date.now();
+    if(hold?.until>now)throw busy(hold.status,hold.until-now);
     const format=translatedSources.includes(active.source)?'auto':'line';
     const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
+    if(!r.ok&&(r.status===429||r.headers.has('retry-after'))){
+      const status=r.status===429?429:503,retryAfter=retryDelay(r.headers.get('retry-after'));
+      const until=Date.now()+retryAfter;
+      if(until>(this.lyricHolds.get(active.source)?.until||0))this.lyricHolds.set(active.source,{status,until});
+      await r.body?.cancel();
+      throw busy(status,retryAfter);
+    }
     const lrc=await smallText(r,512000);
     // The resolver's line format discards translations. Keep the first
     // clock on each raw row so older players never seek to individual words.
@@ -651,7 +698,7 @@ export class MusicDL {
     const canRace=this.options.retryTransient&&current.source==='qq'&&current===t&&!retry&&!continuation&&
       this.options.fallback!==false&&this.options.priority!=='qq'&&!this.observed.has(t.id)&&
       (!range||/^bytes=0+-/.test(range))&&!!matchQuery(t);
-    const attempt=async(candidate,attemptSignal=signal)=>{
+    const attempt=async(candidate,attemptSignal=signal,busy)=>{
       const primaryTrace=candidate===current&&trace;
       let phase='headers';
       const firstByte=new AbortController();
@@ -715,14 +762,12 @@ export class MusicDL {
         }else response=await open();
         if(!response)return;
         if(budget.aborted){await response.body?.cancel();budget.throwIfAborted()}
+        if(!response.ok&&(response.status===429||response.headers.has('retry-after')))busy?.add(candidate.source);
         if(primaryTrace&&!response.ok){
           primaryTrace.upstream=response.status;primaryTrace.phase='headers';
           const after=response.headers.get('retry-after');
           if([401,403,404,410,429].includes(response.status)||after!==null)primaryTrace.noRetry=true;
-          if(after!==null){
-            const ms=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
-            primaryTrace.retryAfter=Math.min(3600000,Math.max(2000,Number.isFinite(ms)?ms:30000));
-          }
+          if(after!==null)primaryTrace.retryAfter=retryDelay(after);
           primaryTrace.reason=response.status===429?'limited':[401,403].includes(response.status)?'denied':
             response.status===404?'missing':response.status===416?'range':'upstream';
           // The pinned resolver maps every failed URL lookup to this one
@@ -813,24 +858,23 @@ export class MusicDL {
     const previous=this.resolutions(t).get(t.id);
     const tried=new Set(retry&&previous?.expires>Date.now()?previous.tried:[]);
     if(current.id!==t.id)tried.add(current.id);
+    if(tried.size>=3)return null;
     const priority=this.options.priority;
     const pool=Object.hasOwn(sourceNames,priority)?[priority,...platforms]:platforms;
     const otherSources=[...new Set(pool)].filter(s=>s!==current.source&&s!==t.source&&
       (!previewSource(s)||this.options.short===false)).slice(0,4);
-    for(const query of new Set([matchQuery(t),t.title])){
-      if(!safeQuery(query))continue;
-      for await(const alternatives of this.replacements(query,otherSources,signal)){
-        const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))
-          .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
-        for(const alt of matches){
-          if(tried.size>=3)break;
-          tried.add(alt.id);
-          const response=await attempt(alt,signal);
-          if(!response)continue;
-          if(response.status===416){await response.body?.cancel();continue}
-          return {track:alt,response,tried:[...tried]};
-        }
+    const busy=new Set();
+    for await(const alternatives of this.replacements(t,otherSources,signal,busy)){
+      const matches=alternatives.filter(other=>same(current,other)&&same(t,other)&&!tried.has(other.id)&&allowedTrack(other,this.options))
+        .sort((a,b)=>this.rank(a)-this.rank(b)||Math.abs(a.duration-t.duration)-Math.abs(b.duration-t.duration));
+      for(const alt of matches){
         if(tried.size>=3)break;
+        if(busy.has(alt.source))continue;
+        tried.add(alt.id);
+        const response=await attempt(alt,signal,busy);
+        if(!response)continue;
+        if(response.status===416){await response.body?.cancel();continue}
+        return {track:alt,response,tried:[...tried]};
       }
       if(tried.size>=3)break;
     }

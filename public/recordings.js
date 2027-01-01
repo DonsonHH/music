@@ -9,7 +9,7 @@ function applyAvailability(track,variant){
     track.preview=variant.preview;
   }
 }
-let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',lyricProvider='',translationProvider='',requestedLyrics;
+let sourceSheet,sourceReturn,lockedRecording='',displayedLyric='',lyricProvider='',supplement,requestedLyrics;
 function groupFor(id){
   if(!owner)return [];
   const set=recordingGroups.get(id);
@@ -33,6 +33,7 @@ function registerGroup(items){
     recordingGroups.delete(id);recordingGroups.set(id,group);
   }
   while(recordingGroups.size>2400)recordingGroups.delete(recordingGroups.keys().next().value);
+  if(ids.includes(current?.id)||ids.includes(supplement?.id))checkTranslation();
 }
 function sourceImages(track){
   const covers=[track.cover];
@@ -69,7 +70,7 @@ function shownLyricProvider(){
 }
 function paintLyricSource(){
   const source=shownLyricProvider(),label=(sources[source]||'自动')+
-    (translationProvider&&prefs.lyricMode!=='original'?' · 译文来自'+sources[translationProvider]:'');
+    (supplement&&prefs.lyricMode!=='original'?' · 译文来自'+sources[supplement.source]:'');
   $('verses').setAttribute('aria-label',source?'歌词 · '+label:'歌词');
   if(sourceSheet?.mode==='lyrics'&&sourceSheet.id===current?.id){
     const note=sourcePicker.querySelector('[data-choice=auto] small');
@@ -101,7 +102,7 @@ function resetSources(){
     delete track.bound;
     if(basePreview.has(track)){track.preview=basePreview.get(track);basePreview.delete(track)}
   }
-  lyricProvider=translationProvider=displayedLyric=lockedRecording='';sourceReturn=requestedLyrics=null;
+  lyricProvider=displayedLyric=lockedRecording='';supplement=sourceReturn=requestedLyrics=null;
   paintLyricSource();
 }
 function placeSource(){
@@ -386,54 +387,110 @@ function chooseLyrics(song,id){
   setLyricChoice(song,id);
   toast('歌词 · '+(id==='auto'?'自动':sources[get(id).source]));
 }
+// Preserve word boundaries and apostrophes: "now here" and "nowhere" differ.
+const lyricText=text=>text.normalize('NFKC').toLowerCase().replace(/’/g,"'").replace(/[^\p{L}\p{M}\p{N}']+/gu,' ').trim();
+function matchedTranslations(originals,lines){
+  const groups=new Map(),additions=[];
+  for(const cue of originals){
+    const line=lyricText(cue.text);
+    if(!groups.has(line))groups.set(line,{primary:[],other:[]});
+    groups.get(line).primary.push(cue);
+  }
+  for(const cue of lines)if(foreignLine(cue.text))groups.get(lyricText(cue.text))?.other.push(cue);
+  // Timelines are sorted. Only mutual, unambiguous nearest neighbours
+  // qualify, so an earlier repeat cannot consume a later exact match.
+  const distance=(a,b)=>b?Math.round(Math.abs(a.time-b.time)*1e6):Infinity;
+  let matches=0;
+  for(const {primary,other} of groups.values()){
+    if(!other.length)continue;
+    let j=0,matched=false;
+    for(const [i,cue] of primary.entries()){
+      while(distance(cue,other[j+1])<distance(cue,other[j]))j++;
+      const candidate=other[j],d=distance(cue,candidate);
+      if(d>1e6||d>=distance(cue,other[j-1])||d>=distance(cue,other[j+1])||d>=distance(candidate,primary[i-1])||
+        d>=distance(candidate,primary[i+1]))continue;
+      matched=true;
+      if(candidate.translation&&!cue.translation)additions.push([cue,candidate.translation]);
+    }
+    if(matched)matches++;
+  }
+  return matches>=3?additions:[];
+}
 // Only a known sibling can supply a missing translation. Its lines can
 // supplement existing cues, never replace their text, timing or seek targets.
-let translationChecked;
+let translationCheck,previewKey;
+function canSupplement(){
+  return owner&&!leaving&&current?.id.startsWith('s-')&&!current.preview&&!get(current.id)?.preview&&!playingDetails?.preview&&
+    previewKey!==playKey&&!shortMedia()&&
+    (!playingDetails?.source||playingDetails.source===current.source)&&
+    displayedLyric===current.id&&shownLyricProvider()===current.source&&!lyricChoices.has(current.id);
+}
+function wantsTranslation(){
+  return (prefs.lyricMode==='translation'||prefs.lyricMode==='both'&&isShown(stageUI))&&
+    navigator.onLine!==false&&!saveBandwidth(navigator.connection);
+}
+function eligibleSibling(t){
+  return t.source!==current.source&&!t.preview&&t.duration&&current.duration&&Math.abs(t.duration-current.duration)<=3;
+}
 async function checkTranslation(){
-  if(!owner||!current?.id.startsWith('s-')||lyricAbort||translationChecked===lyricKey||
-    !verses.length||displayedLyric!==current.id||shownLyricProvider()!==current.source||lyricChoices.has(current.id)||
-    prefs.lyricMode==='original'||prefs.lyricMode==='both'&&!isShown(stageUI)||current.preview||playingDetails?.preview||
-    navigator.onLine===false||saveBandwidth(navigator.connection))return;
+  const addedBy=supplement&&get(supplement.id);
+  if(!canSupplement()||addedBy&&!eligibleSibling(addedBy)){
+    translationCheck?.controller.abort();translationCheck=null;
+    if(supplement){
+      const {additions}=supplement;supplement=null;
+      for(const [cue] of additions)cue.translation=undefined;
+      paintLyricSource();lyricFollow.translation(additions,true);syncLyrics(true);
+    }
+    return;
+  }
+  if(translationCheck?.retryAt&&translationCheck.retryAt<=Date.now())translationCheck=null;
+  if(lyricAbort||translationCheck||supplement||!verses.length||!wantsTranslation())return;
   const group=groupFor(current.id);
-  if(group.length<2||verses.some(c=>c.translation))return;
-  const sibling=translatedSources.map(name=>group.find(t=>t.source===name&&t.source!==current.source&&
-    !t.preview&&t.duration&&current.duration&&Math.abs(t.duration-current.duration)<=3)).find(Boolean);
-  if(!sibling)return;
-  const key=text=>lookupText(text).replace(/[^\p{L}\p{N}]/gu,'');
+  const siblings=translatedSources.map(name=>group.find(t=>t.source===name&&eligibleSibling(t))).filter(Boolean).slice(0,2);
+  if(!siblings.length)return;
   const originals=verses.filter(c=>foreignLine(c.text));
-  if(originals.length<3)return;
-  translationChecked=lyricKey;
-  const controller=lyricAbort=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),3800);
-  const found=await findLyrics(current,controller.signal,{id:sibling.id});
-  clearTimeout(timer);
-  if(lyricAbort!==controller)return;
-  lyricAbort=null;
-  if(controller.signal.aborted||!found?.lines||leaving)return;
-  // Index by original text so a nearby credit or backing voice cannot
-  // mask the right cue. Consume repeated lines in chronological order.
-  const candidates=new Map(),matches=new Set(),additions=[];
-  for(let i=found.lines.length-1;i>=0;i--){
-    const cue=found.lines[i];
-    if(!foreignLine(cue.text))continue;
-    const line=key(cue.text);
-    if(!candidates.has(line))candidates.set(line,[]);
-    candidates.get(line).push(cue);
+  if(originals.length<3||originals.every(c=>c.translation)||new Set(originals.map(c=>lyricText(c.text))).size<3)return;
+  // Share one budget. Leave time for a second provider if the first stalls.
+  const deadline=performance.now()+3800;
+  for(const [i,sibling] of siblings.entries()){
+    const remaining=deadline-performance.now();
+    if(remaining<=0||!wantsTranslation())return;
+    const stillEligible=()=>groupFor(current.id).some(t=>t.id===sibling.id&&t.source===sibling.source&&eligibleSibling(t));
+    if(!stillEligible())continue;
+    const controller=new AbortController();
+    const check=translationCheck={controller};
+    const timer=setTimeout(()=>controller.abort(),remaining/(siblings.length-i));
+    let found;
+    try{found=await readLyrics(sibling,mediaQuery(sibling,true),controller.signal)}
+    catch(err){
+      if(err.status===429||err.backoff){
+        check.retryAt=Date.now()+(err.retryMs||30000);
+        return;
+      }
+    }
+    finally{clearTimeout(timer)}
+    if(translationCheck!==check||!canSupplement())return;
+    if(controller.signal.aborted||!found?.lines||found.provider&&found.provider!==sibling.source||!stillEligible())continue;
+    const additions=matchedTranslations(originals,found.lines);
+    if(!additions.length)continue;
+    for(const [cue,text] of additions)cue.translation=text;
+    supplement={id:sibling.id,source:sibling.source,additions};
+    if(prefs.lyricMode!=='original'){
+      paintLyricSource();
+      lyricFollow.translation(additions);
+      syncLyrics(true);
+    }
+    return;
   }
-  for(const cue of originals){
-    const line=key(cue.text),rows=candidates.get(line);
-    if(!rows)continue;
-    while(rows.length&&rows.at(-1).time<cue.time-1)rows.pop();
-    if(!rows.length||rows.at(-1).time>cue.time+1)continue;
-    const other=rows.pop();
-    matches.add(line);
-    if(other.translation)additions.push([cue,other.translation]);
-  }
-  if(matches.size<3||!additions.length)return;
-  if($('verses').contains(document.activeElement)||scrollUntil){translationChecked=undefined;return}
-  for(const [cue,text] of additions)cue.translation=text;
-  translationProvider=found.provider||sibling.source;
-  if(prefs.lyricMode!=='original')renderLyrics();
+}
+async function readLyrics(source,query,signal){
+  const {lrc,source:provider}=await request('lyrics/'+source.id+query,undefined,false,signal);
+  if(signal.aborted||typeof lrc!=='string'||!lrc.trim())return;
+  const lines=parseLrc(lrc,source.id.startsWith('s-')&&translatedSources.includes(provider||source.source));
+  const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
+  if(lines.length)return {lines,...origin};
+  const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
+  if(text)return {text,...origin};
 }
 // Try the current stream first. A timed result outranks plain lyrics. Never
 // search for private audio automatically or leave a chain of pending requests.
@@ -451,15 +508,13 @@ async function findLyrics(track,signal,selection){
     signal.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(abort,Math.min(order.length>1?3800:11000,deadline-Date.now()));
     try{
-      const {lrc,source:provider}=await request('lyrics/'+source.id+query,undefined,false,ctl.signal);
+      const found=await readLyrics(source,query,ctl.signal);
+      if(found?.lines)return found;
+      if(found&&!plain)plain=found;
+    }catch(err){
       if(signal.aborted)return;
-      if(typeof lrc!=='string'||!lrc.trim())continue;
-      const lines=parseLrc(lrc,source.id.startsWith('s-')&&translatedSources.includes(provider||source.source));
-      const origin={id:source.id,provider:Object.hasOwn(sources,provider)?provider:''};
-      if(lines.length)return {lines,...origin};
-      const text=lrc.replace(/^\s*\[(?:by|ti|ar|al|offset|length|re|ve):[^\]]*\]\s*$/gim,'').trim();
-      if(text&&!plain)plain={text,...origin};
-    }catch{if(signal.aborted)return}
+      if(err.status===429||err.backoff)return plain||{busy:true,retryMs:err.retryMs||30000};
+    }
     finally{clearTimeout(timer);signal.removeEventListener('abort',abort)}
   }
   return plain;

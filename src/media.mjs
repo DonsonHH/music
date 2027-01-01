@@ -99,6 +99,7 @@ export async function serveMedia(req,res,kind,track,context){
       if(context.trace&&source&&source!==track.source)context.trace.info.actual=source;
       try{return json(res,{lrc:await dl.lyrics(track,signal),source})}
       catch(e){
+        if(e.retryAfter>0)res.setHeader('Retry-After',String(Math.ceil(e.retryAfter/1000)));
         if(context.trace&&['TimeoutError','AbortError'].includes(e.name)&&!signal.aborted)context.trace.info.kind='timeout';
         throw e;
       }
