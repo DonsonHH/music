@@ -819,7 +819,8 @@ function play(id,group,opts={}){
   lockedRecording=opts.manualSource?id:'';
   sourceReturn=opts.rollback||null;
   const standby=current?.id===id&&!audio.getAttribute('src')&&lyricSource===id;
-  const pinned=displayedLyric&&lyricChoices.get(id)===displayedLyric&&!lyricAbort;
+  const pinned=displayedLyric&&lyricChoices.get(id)===displayedLyric&&!lyricAbort&&
+    shownLyricProvider()===get(displayedLyric)?.source;
   if(!standby&&!pinned)clearLyrics();
   else lyricSource=id;
   if(current?.id!==id)setSurface($('notice'),false);

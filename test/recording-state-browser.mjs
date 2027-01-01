@@ -741,7 +741,8 @@ const scenarios={
    }finally{qqFailure=false}
  },
  async qqRecovery({page,search,click,audio}){
-   qqFailure='fixture-fallback';probeCalls=0;
+   // This case counts a fresh probe even when another fallback ran seconds ago.
+   qqFailure='fixture-recovery';probeCalls=0;
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
@@ -1172,6 +1173,31 @@ const scenarios={
    assert.match(await audio.getAttribute('src'),/\/s-c\?/);
    assert.equal(await page.locator('#now .dockLine').textContent(),'The paper boat','pinned lyrics must not inherit automatic translations');
    assert.equal(requests.length,count,'reuse the pinned original');
+ },
+ async translatedPinnedProvider({page,click,search}){
+   const requests=[];
+   page.on('request',r=>{
+     const u=new URL(r.url());
+     if(u.pathname==='/api/lyrics/s-b')requests.push(u.searchParams.get('fallback'));
+   });
+   await search('授权状态');await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   await click('#now .open');
+   await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease 起点'));
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=qq]');
+   await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('qq 起点'));
+   await click('[data-do=collapse]');
+   qqFailure='fixture-fallback';
+   try{
+     await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&
+       document.querySelector('#now .dockLine').textContent==='netease 起点');
+   }finally{qqFailure=false}
+   const count=requests.length;
+   await click('main [data-track=s-c] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').src.includes('/s-c?')&&
+     document.querySelector('audio').currentTime>.1&&document.querySelector('#now .dockLine')?.textContent);
+   assert.equal(await page.locator('#now .dockLine').textContent(),'qq 起点','the substitute must not pass for the pinned provider');
+   assert.deepEqual(requests.slice(count),['0']);
  },
  async translatedAlternates({page,click,search,audio}){
    const lrc='[00:00]Yellow desk\n[00:12]Four blank cards\n[00:24]Glass jar\n[00:34]Tulips';
