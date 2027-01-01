@@ -169,6 +169,9 @@ async function request(path,data,raw,signal){
     if(r.status===401&&owner&&(path!=='account'||json?.error!=='当前密码不正确'))clearSession();
     throw Object.assign(problem(undefined,json?.error||'连接失败'),{ref:hasRef?ref:''});
   }
+  if(path.startsWith('active/')&&(typeof json?.source!=='string'||!Object.hasOwn(sources,json.source))||
+     path.startsWith('delegate?')&&(typeof json?.grant!=='string'||!/^[\w-]{32}$/.test(json.grant)))
+    throw problem('invalid','播放服务响应不完整');
   if(path.startsWith('quality/')){
     if(r.headers.has('x-music-levels-ttl'))json.remainingMs=Number(r.headers.get('x-music-levels-ttl'));
     json.inspectionVersion=r.headers.get('x-music-levels-version');
@@ -652,7 +655,8 @@ function rememberUnderrun(source){
 audio.onwaiting=audio.onstalled=()=>{
   if(!audio.paused&&audio.readyState<3)waitingForAudio();
   if(!current?.id.startsWith('s-')||
-    starvation||recheckBuffer||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||!lastPosition)return;
+    starvation||recheckBuffer||rangeRestarted||!streamStarted||!wantPlayback||audio.paused||audio.readyState>=3||
+    !lastPosition&&!(audio.currentTime>0))return;
   const actualSource=()=>playingDetails?.source||current.source;
   const isQQ=()=>owner&&actualSource()==='qq';
   const starving=()=>{
@@ -920,13 +924,11 @@ async function skipSample(){
   clearInterval(fadeTimer);audio.pause();playingDetails=null;clearLyrics();resumePosition=position;
   if(canReplaceAudio()){
     failedOnce=true;delegated=false;
-    try{
-      const info=await request('active/'+track.id+playParams,undefined,false,AbortSignal.timeout?.(3500));
-      if(key!==playKey)return;
-      setRetry(info.source||track.source);
-      toast('当前来源只返回短试听，正在换源');
-      retryRendition('/api/audio/'+track.id+playParams);return;
-    }catch{if(key!==playKey)return}
+    const info=await recoveryRequest(key,'active/'+track.id);
+    if(key!==playKey||!info)return;
+    setRetry(info.source);
+    toast('当前来源只返回短试听，正在换源');
+    return retryRendition('/api/audio/'+track.id+playParams);
   }
   if(restoreQuality()||restoreRecording())return;
   stopMedia();toast('已跳过不足 60 秒的试听，可在筛选中调整');
@@ -1015,17 +1017,10 @@ async function loadDetails(){
 function mayDelegate(){
   return owner&&/AppleWebKit/.test(navigator.userAgent)&&!/(Chrome|Chromium|CriOS)/.test(navigator.userAgent);
 }
-async function delegateRendition(attempt){
+async function delegateRendition(attempt,load=loadRendition){
   recoveryKey=attempt;delegated=true;
-  const signal=AbortSignal.timeout?.(3500);
-  try{
-    const {grant}=await request('delegate'+playParams,{id:current.id},false,signal);
-    if(attempt===playKey){
-      const src='/api/audio/'+current.id+playParams+'&grant='+grant;
-      // A first WebKit grant changes only the transport, not the song.
-      if(streamStarted)retryRendition(src);else loadRendition(src);
-    }
-  }catch(err){if(attempt===playKey)recoveryFailed(err,signal)}
+  const reply=await recoveryRequest(attempt,'delegate',{id:current.id});
+  if(attempt===playKey&&reply)load('/api/audio/'+current.id+playParams+'&grant='+reply.grant);
 }
 function refuseReopen(status){
   if(owner&&streamStarted&&canReplaceAudio()){
@@ -1033,7 +1028,7 @@ function refuseReopen(status){
     // first cookie-less request would otherwise see the old refusal again.
     failedOnce=true;
     setRetry(status.source||current.source);
-    if(delegated&&mayDelegate())return delegateRendition(playKey);
+    if(delegated&&mayDelegate())return delegateRendition(playKey,retryRendition);
     delegated=false;
     return retryRendition('/api/audio/'+current.id+playParams);
   }
@@ -1047,11 +1042,16 @@ function stopFailedPlayback(){
   discovery.endPlay();
   updateStream();
 }
-function recoveryFailed(err,signal){
-  // A failed site request says nothing about a provider's authorization.
-  stopFailedPlayback();
-  toast(signal?.aborted?'恢复播放连接超时，请稍后重试':err.status===429?'播放请求较多，请稍后再试':
-    err.status?'播放服务暂不可用，请稍后重试':'连接中断，请稍后重试');
+async function recoveryRequest(key,path,data){
+  const signal=AbortSignal.timeout?.(3500);
+  try{return await request(path+playParams,data,false,signal)}
+  catch(err){
+    if(key!==playKey)return;
+    // A failed site request says nothing about a provider's authorization.
+    stopFailedPlayback();
+    toast(signal?.aborted?'恢复播放连接超时，请稍后重试':err.status===429?'播放请求较多，请稍后再试':
+      err.status?'播放服务暂不可用，请稍后重试':'连接中断，请稍后重试');
+  }
 }
 function playbackFailure(ref,reason,source=current.source){
   stopFailedPlayback();
@@ -1081,15 +1081,9 @@ audio.onerror=async()=>{
   playingDetails=null;updateStream();
   let status;
   if(owner&&current.id.startsWith('s-')){
-    const signal=AbortSignal.timeout?.(3500);
-    try{
-      status=await request('active/'+current.id+playParams,undefined,false,signal);
-    }catch(err){
-      if(attempt!==playKey)return;
-      return recoveryFailed(err,signal);
-    }
-    if(attempt!==playKey)return;
-    if(status?.preview)notePreview(attempt);
+    status=await recoveryRequest(attempt,'active/'+current.id);
+    if(attempt!==playKey||!status)return;
+    if(status.preview)notePreview(attempt);
   }
   // WebKit's first cookie-less read says nothing about a recording's tiers.
   const restart=status?.restart&&!rangeRestarted;

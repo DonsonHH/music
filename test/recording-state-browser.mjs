@@ -310,6 +310,26 @@ const scenarios={
      assert(['high','standard'].includes(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality'))),'do not bounce straight back to lossless');
    }finally{stall=null}
  },
+ async adaptiveEarlyWait({page,click,search,audio}){
+   await autoStart(page,click);await search('授权状态');
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',observedQuality:'lossless'}}));
+   await audio.evaluate(a=>{
+     // A decoder can play its initial buffer before sending the first timeupdate.
+     const defer=e=>e.stopImmediatePropagation();
+     a.addEventListener('timeupdate',defer,true);
+     a.addEventListener('waiting',e=>{
+       if(!e.isTrusted)a.removeEventListener('timeupdate',defer,true);
+     });
+   });
+   await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.25&&document.querySelector('.qualityBadge').title.includes('无损'));
+   const at=await audio.evaluate(freezePlayback);
+   await page.waitForFunction(at=>{
+     const a=document.querySelector('audio');
+     return a.src.includes('resumeOf=')&&!a.paused&&!a.seeking&&a.currentTime>at+.1;
+   },at,{timeout:6500});
+   assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('quality')),'high');
+ },
  async adaptiveRefill({page,click,search,audio}){
    await autoStart(page,click,0);
    await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',bytes:3240000,observedDuration:81,observedQuality:'high'}}));
@@ -538,21 +558,58 @@ const scenarios={
      if(!manual){await page.reload();await page.waitForSelector('#browseHome')}
    }
  },
+ async shortQualityBackoff({page,search,click,audio}){
+   await page.route('**/api/quality/s-b?*',r=>r.fulfill({json:{source:'qq',state:'ready',tiers:['standard','high']}}));
+   await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#audio').currentTime>.4&&document.querySelector('.qualityBadge').title.includes('QQ'));
+   const attempts=[];
+   await audio.evaluate(a=>{
+     a.addEventListener('loadedmetadata',()=>Object.defineProperty(a,'duration',{value:20,configurable:true}),{capture:true,once:true});
+   });
+   await page.route('**/api/active/s-b?*',async r=>{
+     if(!await audio.evaluate(a=>a.duration===20))return r.continue();
+     page.on('request',req=>{if(/\/api\/(audio\/|delegate|platform)/.test(req.url()))attempts.push(req.method())});
+     return r.fulfill({status:429,headers:{'Retry-After':'60'},json:{error:'播放请求较多，请稍后再试'}});
+   });
+   await click('.qualityBadge');
+   await Promise.all([page.locator('#notice').filter({hasText:/播放请求较多/}).waitFor(),chooseLevel(page,'标准')]);
+   assert.deepEqual(attempts,[],'an unavailable preview check must not reopen the previous tier');
+   assert(await audio.evaluate(a=>a.paused&&!a.getAttribute('src')));
+ },
  async grantBackoff({page,search,click,audio}){
    await search('授权状态');
-   await page.evaluate(()=>Object.defineProperty(navigator,'userAgent',{value:'AppleWebKit'}));
+   await page.evaluate(()=>{
+     Object.defineProperty(navigator,'userAgent',{value:'AppleWebKit'});
+     // Capture the visible toast before a slow media process returns control to the test.
+     const notice=document.querySelector('#notice');
+     window.shownNotices=[];
+     new MutationObserver(()=>{
+       if(!notice.hidden&&notice.getClientRects().length)window.shownNotices.push(notice.innerText);
+     }).observe(notice,{attributes:true,childList:true});
+   });
    let grants=0;
    await page.route('**/api/audio/s-b?*',r=>r.fulfill({status:404}));
    await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:'qq',failed:false}}));
    await page.route('**/api/delegate?*',r=>{
      grants++;
+     if(grants===2)return r.fulfill({json:{}});
      return r.fulfill({status:429,headers:{'Retry-After':'60'},json:{error:'播放请求较多，请稍后再试'}});
    });
    await click('main [data-track=s-b] .rowPlay');
-   await page.locator('#notice').filter({hasText:/播放请求较多/}).waitFor();
+   await page.waitForFunction(()=>window.shownNotices.some(text=>text.includes('播放请求较多')));
    assert.equal(grants,1);
    assert(await audio.evaluate(a=>a.paused&&!new URL(a.src).searchParams.has('retry')));
    assert.equal(await page.locator('.mainPlay').getAttribute('aria-label'),'播放');
+   await click('.mainPlay');
+   await page.waitForFunction(()=>window.shownNotices.some(text=>text.includes('播放服务暂不可用')));
+   assert.equal(grants,2);
+   assert(await audio.evaluate(a=>a.paused&&!new URL(a.src).searchParams.has('grant')));
+   await page.evaluate(()=>{window.shownNotices=[]});
+   await page.route('**/api/active/s-b?*',r=>r.fulfill({json:{source:['qq']}}),{times:1});
+   await click('.mainPlay');
+   await page.waitForFunction(()=>window.shownNotices.length);
+   assert.equal(grants,2,'a malformed status cannot authorize a new grant');
+   assert(await page.evaluate(()=>window.shownNotices.some(text=>text.includes('播放服务暂不可用'))));
  },
  async bufferingControls({page,search,click,audio}){
    await page.emulateMedia({reducedMotion:'no-preference'});
@@ -683,7 +740,7 @@ const scenarios={
    const take=()=>audio.evaluate(a=>new URL(a.src).searchParams.get('take'));
    const first=await take();await pick('qq');
    assert.equal(await take(),first,'pinning the current stream does not interrupt it');
-   await page.route('**/api/active/**',route=>route.fulfill({json:{restart:true}}));
+   await page.route('**/api/active/**',route=>route.fulfill({json:{source:'qq',restart:true}}));
    await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
    await page.waitForFunction(id=>new URL(document.querySelector('audio').src).searchParams.get('take')!==id,first);
    assert.equal(await audio.evaluate(a=>new URL(a.src).searchParams.get('fallback')),'0','a manual pin takes precedence over the original request');
@@ -1430,6 +1487,21 @@ const scenarios={
    },take);
    assert(await firstLine.evaluate(el=>el.isConnected),'restarting the same recording must keep its original lines');
    assert.deepEqual(requests,['s-b','s-c'],'a busy lyric endpoint must not trigger another automatic lookup');
+   if(!await audio.evaluate(a=>new URL(a.src).searchParams.has('grant'))){
+     // Exercise a first grant after playback starts, even on a decoder that sends cookies.
+     await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').readyState>=3&&!document.querySelector('audio').seeking);
+     await page.evaluate(()=>Object.defineProperty(navigator,'userAgent',{value:'AppleWebKit'}));
+     await page.route('**/api/audio/s-b?*',r=>{
+       const url=new URL(r.request().url());url.searchParams.delete('grant');
+       return r.continue({url:url.href});
+     });
+     await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
+     await page.waitForFunction(()=>{
+       const a=document.querySelector('audio');return a.src.includes('grant=')&&!a.paused&&a.currentTime>.1;
+     });
+     assert(await firstLine.evaluate(el=>el.isConnected),'a first grant on the same recording must preserve lyrics');
+     assert.deepEqual(requests,['s-b','s-c'],'a transport change must preserve Retry-After');
+   }
    await click('[data-do=collapse]');
    await page.evaluate(()=>{const now=Date.now();Date.now=()=>now+61000});
    await click('#now .open');await page.getByText('蓝色玻璃',{exact:true}).first().waitFor({timeout:4000});
