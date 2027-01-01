@@ -1022,7 +1022,7 @@ function reopenFile(){
   loadRendition('/api/audio/'+current.id+playParams);
 }
 async function loadDetails(){
-  const t=current,key=playKey;
+  const t=current,key=playKey,priorLyrics=lyricKey;
   if(!t||playingDetails||leaving||key===detailsKey)return;
   detailsKey=key;
   const warm=audio.src.includes('preload=')&&audio.src;
@@ -1044,7 +1044,9 @@ async function loadDetails(){
     if(key===playKey&&info.source!==(lyricStream||t.source)){
       if(info.source!==t.source)toast('已自动切换到'+sources[info.source]+'的同名版本');
       if(!lyricChoices.has(t.id)){
-        if(!stageUI.hidden||prefs.dockLyrics)loadLyrics(true);
+        // Lyrics requested after the stream opened already use this take's resolved source.
+        if(lyricSource===t.id&&lyricKey!==priorLyrics)lyricStream=info.source;
+        else if(!stageUI.hidden||prefs.dockLyrics)loadLyrics(true);
         else clearLyrics();
       }
     }

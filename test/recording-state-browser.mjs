@@ -194,12 +194,18 @@ const scenarios={
  },
  async substituteRestart({page,click,search,audio}){
    qqFailure='fixture-fallback';
+   const lyrics=Promise.withResolvers();
+   let reads=0;
+   await page.route('**/api/lyrics/s-b?*',async r=>{
+     reads++;await lyrics.promise;await r.continue();
+   });
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.5);
-     qqFailure=false;
+     qqFailure=false;lyrics.resolve();
      await click('#now .open');
      const line=await page.locator('#verses button').filter({hasText:'netease 起点'}).elementHandle();
+     assert.equal(reads,1,'the pending dock request already follows the fallback stream');
      const first=new URL(await audio.evaluate(a=>a.src));
      await page.route('**/api/active/**',r=>r.fulfill({json:{source:'netease',failed:true,restart:true}}),{times:1});
      await audio.evaluate(a=>a.dispatchEvent(new Event('error')));
@@ -209,7 +215,8 @@ const scenarios={
          document.querySelector('.qualityBadge').title.includes('网易云')&&a.currentTime>.5&&!a.seeking&&!a.paused;
      },first.searchParams.get('take'),{timeout:12000});
      assert(await line.evaluate(el=>el.isConnected),'a resumed substitute keeps its own lyrics');
-   }finally{qqFailure=false}
+     assert.equal(reads,1);
+   }finally{lyrics.resolve();qqFailure=false}
  },
  async restartSourceChange({page,click,search,audio}){
    await disableDockLyrics(page,click);
@@ -972,11 +979,21 @@ const scenarios={
  async qqRecovery({page,search,click,audio}){
    // This case counts a fresh probe even when another fallback ran seconds ago.
    qqFailure='fixture-recovery';probeCalls=0;
+   const status=Promise.withResolvers();
+   let reads=0;
+   page.on('request',r=>{if(r.url().includes('/api/lyrics/s-b?'))reads++});
+   await page.route('**/api/active/s-b?*',async r=>{
+     if(!await audio.evaluate(a=>!!a.error))await status.promise;
+     await r.continue();
+   });
    try{
      await search('授权状态');await click('main [data-track=s-b] .rowPlay');
+     await page.waitForFunction(()=>document.querySelector('#now .dockLine')?.textContent.includes('netease'));
+     status.resolve();
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('网易云')&&document.querySelector('audio').currentTime>.1);
      await click('#now .open');
      await page.waitForFunction(()=>document.querySelector('#verses button')?.textContent.includes('netease'));
+     assert.equal(reads,1,'late status must reuse the completed fallback lyrics');
      const auto=page.locator('#sourcePicker [data-choice=auto]');
      const ensureSource=async()=>{
        assert.match(await page.locator('#verses').getAttribute('aria-label'),/网易云/);
@@ -1008,7 +1025,7 @@ const scenarios={
      qqFailure=false;
      await search('原源恢复');await click('main [data-track=s-b] .rowPlay');
      await page.waitForFunction(()=>document.querySelector('.qualityBadge').title.includes('QQ')&&document.querySelector('audio').currentTime>.1);
-   }finally{qqFailure=false}
+   }finally{status.resolve();qqFailure=false}
  },
  async qqLimited({page,search,pick,audio,click}){
    qqFailure='limited';probeCalls=0;limitedCalls=0;
