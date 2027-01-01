@@ -899,7 +899,7 @@ export async function relay(up,res,head,isCover=false,signal,onReadError){
   res.statusCode=up.status;
   if(head||!up.body||up.status===416){
     if(up.status===416)res.removeHeader('content-length');
-    await up.body?.cancel();return res.end();
+    discardBody(up);return res.end();
   }
   const source=Readable.fromWeb(up.body);
   // Observe origin failures before pipeline destroys the response. A reader

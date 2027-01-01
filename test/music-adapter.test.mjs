@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
+import {createServer,ServerResponse} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {Writable} from 'node:stream';
 import {openLibrary} from '../src/library.mjs';
 import {createCatalog} from '../src/catalog.mjs';
-import {MusicDL,safeCover,providerCover} from '../src/upstream.mjs';
+import {MusicDL,safeCover,providerCover,relay} from '../src/upstream.mjs';
 import {sources} from '../src/sources.mjs';
 import {serveMedia} from '../src/media.mjs';
 import {downloads} from '../src/downloads.mjs';
@@ -196,6 +196,18 @@ for(const [status,reason] of [[200,'invalid'],[404,'missing']])test(`a reset ${s
   await assert.rejects(client.stream(track,null,signal,false,null,trace));
   assert.equal(calls,1);
   assert.equal(trace.info.reason,reason);
+});
+
+test('a reset body cannot turn an out-of-range response or HEAD into a gateway error',async()=>{
+  for(const [method,status] of [['GET',416],['HEAD',206]]){
+    const res=new ServerResponse({method});
+    const range=status===416?'bytes */80':'bytes 0-3/80';
+    await relay(resetResponse(status,{'content-range':range,'content-length':'4'}),res,method==='HEAD');
+    assert.equal(res.statusCode,status);
+    assert.equal(res.getHeader('content-range'),range);
+    assert.equal(res.getHeader('content-length'),status===416?undefined:'4');
+    assert.equal(res.writableEnded,true);
+  }
 });
 
 test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
