@@ -507,14 +507,14 @@ export class MusicDL {
     const hold=retryAfter??(noRetry&&(t.originalId||continuation||reason==='limited'||reason==='denied')?30000:2000);
     this.failures.set(t.id,{until:now+hold,restartUntil:restart?now+30000:0,reportUntil:ref?now+Math.max(30000,hold):0,ref,interrupted,reason,noRetry});
   }
-  async lyrics(t,signal){
+  async lyrics(t,signal,timeout=10000){
     const active=this.active(t);
     const hold=this.lyricHolds.get(active.source);
     const busy=(status,retryAfter)=>Object.assign(Error('歌词服务繁忙，请稍后重试'),{status,retryAfter});
     const now=Date.now();
     if(hold?.until>now)throw busy(hold.status,hold.until-now);
     const format=translatedSources.includes(active.source)?'auto':'line';
-    const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(10000)]));
+    const r=await this.request('lyric',{...metadata(active),format},AbortSignal.any([signal,AbortSignal.timeout(timeout)]));
     if(!r.ok&&(r.status===429||r.headers.has('retry-after'))){
       const status=r.status===429?429:503,retryAfter=retryDelay(r.headers.get('retry-after'));
       const until=Date.now()+retryAfter;

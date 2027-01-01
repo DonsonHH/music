@@ -1188,9 +1188,10 @@ const scenarios={
  },
  async translatedBudget({page,click,search,audio}){
    const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
-   const requests=[],hold=Promise.withResolvers();
+   const requests=[],hold=Promise.withResolvers(),budgets=[];
    await page.route('**/api/lyrics/**',async r=>{
-     const id=new URL(r.request().url()).pathname.split('/').pop();
+     const url=new URL(r.request().url()),id=url.pathname.split('/').pop();
+     budgets.push(url.searchParams.get('supplementMs'));
      requests.push(id);
      if(id==='s-c'){await hold.promise;return r.abort().catch(()=>{})}
      return r.fulfill({json:{lrc:id==='s-alt'?first+'\n[00:00]绿门':first}});
@@ -1209,8 +1210,36 @@ const scenarios={
      await page.waitForSelector('#verses .active small',{timeout:5000});
      assert.equal(await page.locator('#verses .active small').textContent(),'绿门');
      assert.deepEqual(requests,['s-b','s-c','s-alt']);
+     assert.equal(budgets[0],null);
+     assert(budgets[1]<=1900&&budgets.slice(1).every(ms=>Number.isInteger(Number(ms))&&ms>0&&ms<=3800),budgets);
      assert.equal(await audio.getAttribute('src'),url);
    }finally{hold.resolve()}
+ },
+ async translatedExpired({page,click,search}){
+   const first='[00:00]Green door\n[00:12]Garden wall\n[00:24]White lilies';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     return r.fulfill({json:{lrc:first+(id==='s-c'?'\n[00:00]绿门':'')}});
+   });
+   await page.evaluate(()=>{
+     const json=Response.prototype.json;
+     Response.prototype.json=async function(){
+       const value=await json.call(this);
+       if(this.url.includes('/api/lyrics/s-c?')){
+         // The tab resumes after the deadline, before its timer can run.
+         const now=performance.now.bind(performance);
+         performance.now=()=>now()+4000;
+         setTimeout(()=>window.returnedLyrics=true,0);
+       }
+       return value;
+     };
+   });
+   await search('补齐译文');await click('main [data-track=s-b] .rowPlay');await click('#now .open');
+   await page.waitForFunction(()=>window.returnedLyrics);
+   assert.deepEqual(await page.locator('#verses button').allTextContents(),['Green door','Garden wall','White lilies']);
+   assert.deepEqual(requests,['s-b','s-c']);
  },
  async translatedRateLimit({page,click,search,audio}){
    await disableDockLyrics(page,click);

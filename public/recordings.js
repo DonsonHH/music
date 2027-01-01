@@ -480,9 +480,12 @@ async function checkTranslation(){
     if(!stillEligible())continue;
     const controller=new AbortController();
     const check=translationCheck={controller};
-    const timer=setTimeout(()=>controller.abort(),remaining/(siblings.length-i));
+    // A suspended tab can delay both the abort timer and response handling.
+    const budget=Math.ceil(remaining/(siblings.length-i));
+    const until=Math.min(deadline,performance.now()+budget);
+    const timer=setTimeout(()=>controller.abort(),budget);
     let found;
-    try{found=await readLyrics(sibling,mediaQuery(sibling,true),controller.signal)}
+    try{found=await readLyrics(sibling,mediaQuery(sibling,true)+'&supplementMs='+budget,controller.signal)}
     catch(err){
       check.retryAt=lyricRetryTime(err);
       if(check.retryAt){
@@ -492,9 +495,9 @@ async function checkTranslation(){
     }
     finally{clearTimeout(timer)}
     if(translationCheck!==check||!canSupplement())return;
-    if(controller.signal.aborted||!found?.lines||found.provider&&found.provider!==sibling.source||!stillEligible())continue;
+    if(controller.signal.aborted||performance.now()>=until||!found?.lines||found.provider&&found.provider!==sibling.source||!stillEligible())continue;
     const additions=matchedTranslations(originals,found.lines);
-    if(!additions.length)continue;
+    if(!additions.length||performance.now()>=until)continue;
     for(const [cue,text] of additions)cue.translation=text;
     supplement={id:sibling.id,source:sibling.source,additions};
     if(prefs.lyricMode!=='original'){

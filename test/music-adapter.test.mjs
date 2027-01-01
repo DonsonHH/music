@@ -127,6 +127,27 @@ test('lyric refusals keep safe retry windows without exposing platform login err
     (source==='migu'?e.retryAfter>45000&&e.retryAfter<=ms:e.retryAfter===ms));
 });
 
+test('supplemental lyrics release their slot even when the browser cannot cancel',async t=>{
+  let calls=0;
+  const client=await resolver(t,(_,res)=>{
+    calls++;
+    if(calls===1)res.write('partial');
+    const timer=setTimeout(()=>res.end('done'),650);
+    res.once('close',()=>clearTimeout(timer));
+  });
+  const pool={lyrics:0,get:()=>client};
+  const read=query=>serveMedia({},null,'lyrics',{id:'s-a',source:'qq',remoteId:'demo'},
+    {personal:true,pool,signal,params:new URLSearchParams(query),json:(_,result)=>result});
+  for(const invalid of ['','-1','0','1.5','3801','1e3']){
+    await assert.rejects(read('supplementMs='+invalid),{status:400});
+  }
+  assert.equal(calls,0);
+  await assert.rejects(read('supplementMs=250'),err=>['TimeoutError','AbortError'].includes(err.name));
+  assert.equal(pool.lyrics,0);
+  assert.deepEqual(await read(''),{source:'qq',lrc:'done'});
+  assert.equal(calls,2);
+});
+
 test('lyric backoff follows the actual provider across quality settings and stays local to one profile',async t=>{
   let calls=0;
   const client=await resolver(t,(_,res)=>{

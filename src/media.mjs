@@ -93,11 +93,13 @@ export async function serveMedia(req,res,kind,track,context){
   try{
     if(!personal)await pool.requireAnonymous(dl,signal);
     if(kind==='lyrics'){
+      const budget=params.get('supplementMs');
+      if(budget!==null&&(!/^[1-9]\d{0,3}$/.test(budget)||Number(budget)>3800))fail(400,'歌词等待时间无效');
       // Capture the provider when the request starts. Another rendition may
       // already have taken over by the time a slow lyric response returns.
       const source=personal?dl.active(track).source:undefined;
       if(context.trace&&source&&source!==track.source)context.trace.info.actual=source;
-      try{return json(res,{lrc:await dl.lyrics(track,signal),source})}
+      try{return json(res,{lrc:await dl.lyrics(track,signal,budget===null?undefined:Number(budget)),source})}
       catch(e){
         if(e.retryAfter>0)res.setHeader('Retry-After',String(Math.ceil(e.retryAfter/1000)));
         if(context.trace&&['TimeoutError','AbortError'].includes(e.name)&&!signal.aborted)context.trace.info.kind='timeout';
