@@ -1149,6 +1149,30 @@ const scenarios={
    assert.deepEqual(requests,['s-b','s-c','s-b']);
    assert.equal(await audio.evaluate(a=>a.src),stream);
  },
+ async translatedPinnedDock({page,click,search,audio}){
+   const first='[00:00]The paper boat\n[00:25]A blue doorway\n[00:50]Three windows';
+   const requests=[];
+   await page.route('**/api/lyrics/**',r=>{
+     const id=new URL(r.request().url()).pathname.split('/').pop();
+     requests.push(id);
+     return r.fulfill({json:id==='s-c'?{lrc:first+'\n[00:00]纸船',source:'netease'}:{lrc:first,source:'qq'}});
+   });
+   await search('授权状态');await click('#nav [data-view=library]');await click('main [data-track=s-c] .rowPlay');
+   await click('#now .open');await page.waitForSelector('#verses .active small');
+   await click('.qualityBadge');await click('#qualityMenu [data-source-mode=lyrics]');await click('[data-lyric-source=qq]');
+   await page.waitForFunction(()=>document.querySelector('#verses')?.getAttribute('aria-label')==='歌词 · QQ 音乐');
+   await click('[data-do=collapse]');await click('#account [data-do=preferences]');await click('[data-do="tab:appearance"]');
+   await page.getByRole('combobox',{name:'歌词显示'}).click();
+   await page.getByRole('option',{name:'仅译文',exact:true}).click();
+   await click('#nav [data-view=library]');await click('main [data-track=s-b] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('#now .dockLine').textContent==='纸船');
+   const count=requests.length;
+   await click('main [data-track=s-c] .rowPlay');
+   await page.waitForFunction(()=>document.querySelector('audio').currentTime>.1);
+   assert.match(await audio.getAttribute('src'),/\/s-c\?/);
+   assert.equal(await page.locator('#now .dockLine').textContent(),'The paper boat','pinned lyrics must not inherit automatic translations');
+   assert.equal(requests.length,count,'reuse the pinned original');
+ },
  async translatedAlternates({page,click,search,audio}){
    const lrc='[00:00]Yellow desk\n[00:12]Four blank cards\n[00:24]Glass jar\n[00:34]Tulips';
    const replies={'s-b':lrc+'\n[00:00]原有译文\n[00:12]A second voice',

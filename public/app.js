@@ -832,6 +832,7 @@ function play(id,group,opts={}){
   if(!queue.includes(id))queue.push(id);
   current=get(id);failedOnce=false;playKey++;
   playingDetails=null;delegated=false;previousQuality=opts.previousQuality;
+  if(pinned)checkTranslation();
   if(!opts.keepQuality)temporaryQuality='';
   const take=opts.take||(opts.qualityChange?new URLSearchParams(playParams).get('take'):null);
   playParams=playbackQuery(current,take,undefined,opts.autoTarget);resumePosition=opts.position??null;lastPosition=resumePosition||0;
